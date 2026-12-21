@@ -1,25 +1,23 @@
-# Every push to main (or master) is a release, end to end:
-#   1. version  - the next version: VERSION, or one patch above the newest v* tag when VERSION is
-#                 already released (so every push gets a new version for flint's auto-update)
-#   2. test     - the whole of ci.yml on Linux, macOS and Windows; nothing ships if any of it fails
-#   3. build    - release builds for linux-x86_64, macos-arm64 (ad-hoc signed .zip and .dmg) and
-#                 windows-x86_64 (.zip), stamped with that version
-#   4. publish  - tag vVERSION on the commit and a GitHub release with the archives, install.sh,
-#                 install.ps1, VERSION and SHA256SUMS. flint's updater and install.sh read
-#                 https://github.com/flint-editor/flint/releases/latest, so installs update to it.
-# To ship a minor or major version, set VERSION (e.g. 0.1.0) in the commit.
+# Pushing a version tag (vX.Y.Z) builds and publishes that release; nothing else does:
+#   build    - release builds for linux-x86_64, macos-arm64 (ad-hoc signed .zip and .dmg) and
+#              windows-x86_64 (.zip), stamped with the tag's version
+#   publish  - a GitHub release for the tag with the archives, install.sh, install.ps1, VERSION and
+#              SHA256SUMS. flint's updater and install.sh read
+#              https://github.com/flint-editor/flint/releases/latest, so installs update to it.
+# The tests do not run here: main is protected, and a pull request merges only after ci.yml (build
+# and tests on Linux, macOS and Windows) has passed on it, so a tag is put on tested code.
+# Release: git tag v0.1.0 && git push origin v0.1.0  (a tag with a dash, v0.1.0-rc1, is a prerelease)
 name: release
 
 on:
   push:
-    branches: [main, master]
-  workflow_dispatch:
+    tags: ['v*']
 
 permissions:
   contents: write
 
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -28,32 +26,14 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - id: v
         run: |
-          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
-          import re, subprocess
-          def key(v):
-              return tuple(int(x) for x in re.match(r"(\d+)\.(\d+)\.(\d+)", v).groups())
-          base = open("VERSION").read().strip().split("-")[0]
-          tags = [t[1:] for t in subprocess.run(["git", "tag", "-l", "v*"], capture_output=True, text=True).stdout.split()
-                  if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
-          latest = max(tags, key=key) if tags else None
-          v = base
-          if latest and key(base) <= key(latest):
-              a, b, c = key(latest)
-              v = f"{a}.{b}.{c + 1}"
-          print(f"version={v}")
-          EOF
-          cat "$GITHUB_OUTPUT"
-
-  test:
-    uses: ./.github/workflows/ci.yml
+          v=${GITHUB_REF_NAME#v}
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || { echo "tag $GITHUB_REF_NAME is not vX.Y.Z"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
   linux:
-    needs: [version, test]
+    needs: [version]
     runs-on: ubuntu-24.04
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -83,7 +63,7 @@ jobs:
           if-no-files-found: error
 
   macos:
-    needs: [version, test]
+    needs: [version]
     runs-on: macos-15
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -116,7 +96,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    needs: [version, test]
+    needs: [version]
     runs-on: windows-2022
     env:
       VERSION: ${{ needs.version.outputs.version }}
@@ -177,7 +157,7 @@ jobs:
           (cd dist && sha256sum flint-* > SHA256SUMS && cat SHA256SUMS)
       - name: Release notes
         run: |
-          prev=$(git tag -l 'v*' --sort=-v:refname | head -n 1)
+          prev=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)
           {
             echo "## flint $VERSION"
             echo
@@ -190,12 +170,14 @@ jobs:
             echo "A running flint updates itself (Settings, Check now)."
             echo
             echo "### Changes"
-            git log --no-merges --format='- %s' ${prev:+"$prev.."}"$GITHUB_SHA"
+            git log --no-merges --format='- %s' ${prev:+"$prev.."}"$GITHUB_REF_NAME"
           } > notes.md
           cat notes.md
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --draft --title "flint $VERSION" --notes-file notes.md dist/*
-          gh release edit "v$VERSION" --draft=false --latest
+          pre=; case $VERSION in *-*) pre=--prerelease ;; esac
+          # shellcheck disable=SC2086 # pre is empty or one flag
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "flint $VERSION" --notes-file notes.md $pre dist/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false

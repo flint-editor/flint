@@ -376,7 +376,7 @@ rx_boundary:
 
 # rx_seq(s, p, pend) -> rax where p..pend (one alternative) matching at s ends, or 0
 rx_seq:
-    PROLOGUE 32 + 8 * RX_GROUP_MAX  # [rsp] times, [rsp+8] least, [rsp+16] most, [rsp+24] the rest, then a group's starts
+    PROLOGUE 32 + 8*RX_GROUP_MAX  # [rsp] times, [rsp+8] least, [rsp+16] most, [rsp+24] the rest, then a group's starts
     mov rbx, rdi
     mov r12, rsi
     mov r13, rdx

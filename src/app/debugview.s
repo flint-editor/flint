@@ -3,6 +3,12 @@
 # the debugger's commands (F5 and friends, keys.s)
 .include "flint.inc"
 
+# defined before their first use: llvm-mc (Windows) takes no forward value as an immediate
+.equ RW_BAR_MS, 1200            # the progress bar's time across
+.equ ID_TW_EVAL, 0x5e0235
+.equ ID_TW_FILTER, 0x5e0237
+.equ TW_SIDE_N, 5
+
 .equ DV_SECTIONS, 4
 .equ DV_HISTORY_MAX, 100
 .equ ID_DCON_INPUT, 0x5e0001
@@ -4701,7 +4707,6 @@ rw_spin_icon:
 # rw_spin_phase() -> eax where the spinner is now, 0 to 63 round (one every RW_SPIN_MS, a turn in
 #   RW_SPIN_MS * 64); it moves
 .equ RW_SPIN_MS, 15
-.equ RW_BAR_MS, 1200            # the progress bar's time across
 .equ RW_ANIM_MS, 16             # a frame this often while one of them shows
 FN rw_spin_phase
     sub rsp, 8
@@ -5482,8 +5487,6 @@ FN cmd_debug_toggle_inline_values
 .equ ID_TW, 0x5e0200            # + toolbar entry
 .equ ID_TW_SUB, 0x5e0230        # + 0 Threads & Variables, 1 Console
 .equ ID_TW_THREAD, 0x5e0234
-.equ ID_TW_EVAL, 0x5e0235
-.equ ID_TW_FILTER, 0x5e0237
 .equ ID_TW_SIDE, 0x5e0218       # + the console's side bar's entry
 .equ ID_TW_CHIP, 0x5e0240       # + slot: a session's chip; + DS_MAX + slot: its x
 .equ TWB_MAX, 16
@@ -7524,7 +7527,6 @@ tw_bar:                         # icon (0: a separator), condition, command, too
     .quad cmd_debug_mute_breakpoints, .Ltw_mute
     .long IC_EYE, TWC_INLINE
     .quad cmd_debug_toggle_inline_values, .Ltw_inline
-.equ TW_SIDE_N, 5
 tw_side_run:                    # a run without the debugger: Rerun and Stop, then tw_side's
     .long IC_DBG_RERUN, TWC_ANY
     .quad tw_rerun, .Ltw_rerun

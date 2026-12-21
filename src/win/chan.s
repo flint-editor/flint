@@ -8,7 +8,7 @@
 .equ CP_HIGH, 4194304           # bytes an end may have waiting for its reader before writes wait
 
 STRUCT
-F CP_buf, 2 * SB_SIZE           # [end]: what that end has to read
+F CP_buf, 2*SB_SIZE           # [end]: what that end has to read
 F CP_off, 16                    # [end]: how much of it was read
 F CP_refs, 8                    # [end]: descriptors of that end
 F CP_shut, 8                    # [end]: 1 once that end writes no more (shutdown or closed)
