@@ -1,0 +1,55 @@
+field=~/work/alpha/
+> Open ~/work/alpha
+  Open ~/work/alpha in a new window
+  src/
+field=~/work/alpha/../
+> Open ~/work
+  Open ~/work in a new window
+  alpha/
+  beta/
+  Gamma/
+field=~/work/alpha/../b
+  Open ~/work
+  Open ~/work in a new window
+> beta/
+field=~/work/beta/
+> Open ~/work/beta
+  Open ~/work/beta in a new window
+tabs=1 active=a.txt line=1 col=2 sel=0 dirty=1 lang=none focus=5 theme=flint-dark
+project=~/work/alpha
+tabs=1 active=a.txt line=1 col=2 sel=0 dirty=1 lang=none focus=0 theme=flint-dark
+Open Folder…
+Open File…
+-
+Gamma
+notes
+beta
+-
+Add Folder to Workspace…
+-
+Connect to Host…
+Attach to Container…
+none
+tabs=1 active=a.txt line=1 col=2 sel=0 dirty=1 lang=none focus=5 theme=flint-dark
+project=~/notes
+tabs=0 focus=0 theme=flint-dark
+Open Folder…
+Open File…
+-
+alpha
+Gamma
+beta
+-
+Add Folder to Workspace…
+-
+Connect to Host…
+Attach to Container…
+project=~/work/alpha
+tabs=1 active=a.txt line=1 col=2 sel=0 dirty=0 lang=none focus=0 theme=flint-dark
+xone
+
+<eod>
+field=~/work/alpha/zz
+project=~/work/alpha
+project=~/work/Gamma
+tabs=0 focus=0 theme=flint-dark

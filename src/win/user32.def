@@ -1,0 +1,44 @@
+LIBRARY user32.dll
+EXPORTS
+GetWindowPlacement
+SetWindowPlacement
+    MessageBoxW
+    GetKeyboardState
+    SetKeyboardState
+    BeginPaint
+    CloseClipboard
+    CreateWindowExW
+    DefWindowProcW
+    DispatchMessageW
+    EmptyClipboard
+    EndPaint
+    FillRect
+    GetClipboardData
+    GetDC
+    GetDpiForWindow
+    GetKeyState
+    IsIconic
+    IsZoomed
+    LoadCursorW
+    MsgWaitForMultipleObjectsEx
+    OpenClipboard
+    PeekMessageW
+    RegisterClassExW
+    RegisterClipboardFormatW
+    ReleaseCapture
+    ReleaseDC
+    SetCapture
+    SetClipboardData
+    SetCursor
+    SetForegroundWindow
+    SetProcessDpiAwarenessContext
+    SetWindowPos
+    SetWindowTextW
+    ShowWindow
+    TranslateMessage
+    UpdateWindow
+    MapVirtualKeyW
+    LoadIconW
+    SendMessageW
+    DestroyWindow
+    IsClipboardFormatAvailable

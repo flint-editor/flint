@@ -1,0 +1,14 @@
+[package]
+name = "wasmtest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+flint-ext = { path = "@SDK@" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+panic = "abort"

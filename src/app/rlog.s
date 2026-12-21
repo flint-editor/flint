@@ -1,0 +1,1828 @@
+# log views (feature view-log): append-only lines with a severity and SGR colors, kept in a ring of
+# the last 10000 lines and 4 MB, following the tail; find, selection (lines with the keys or a click,
+# characters by dragging) and copy. A log is drawn
+# in the editor's monospaced face; only the lines in view are drawn. Lines are numbered from the
+# first ever appended, so the cursor and the selection stay on their lines as old ones drop.
+.include "flint.inc"
+
+.equ LOG_LINES, 10000
+.equ LOG_BYTES, 4194304
+.equ ID_LOG, 0x5c0000            # + slot << 8: a log's ui ids (+0 body, +1 scrollbar, +2 find)
+
+# a line
+STRUCT
+F LL_ptr, 8             # owned: its text, control characters gone but SGR sequences kept
+F LL_len, 4
+F LL_sev, 4             # LS_*
+F LL_cells, 4           # its characters as drawn (no SGR sequences): the rows it takes when wrapped
+F LL_rule, 4            # 1: a divider: dashes across its row (log_rule_last)
+ENDSTRUCT LL_SIZE
+.equ LS_NONE, 0
+.equ LS_TRACE, 1
+.equ LS_DEBUG, 2
+.equ LS_INFO, 3
+.equ LS_WARN, 4
+.equ LS_ERROR, 5
+
+# a log
+STRUCT
+F LG_ring, 8            # LL * LOG_LINES, allocated with the first line
+F LG_seq, 8             # lines ever appended: line k is ring[k % LOG_LINES] while k >= seq - count
+F LG_count, 8
+F LG_bytes, 8
+F LG_dropped, 8         # lines dropped to keep the limits
+F LG_scroll, 4          # pixels
+F LG_follow, 4          # 1: the view stays on the last line
+F LG_cur, 8             # the cursor's line (absolute), -1
+F LG_anchor, 8          # the selection's other end, -1 when only the cursor is selected
+F LG_find, TF_SIZE      # the find field
+F LG_findopen, 4
+F LG_slot, 4            # its instance (ui ids)
+F LG_match, 8           # the line of the current match, -1
+F LG_rect, 16           # where its lines were last drawn
+F LG_drag, 4
+F LG_hscroll, 4         # pixels sideways: a line longer than the view is read to its end
+F LG_wide, 4            # the widest line last drawn
+F LG_wrap, 4            # 1: a line longer than the view goes on in the next row
+F LG_cols, 4            # the characters a row holds, as last drawn
+F LG_w64, 4             # the width of 64 characters, as last drawn
+F LG_face, 8            # the face its lines are drawn in, 0: the editor's monospaced face
+F LG_s_line0, 8         # the characters selected with the pointer: from where it was pressed (a line
+F LG_s_line1, 8         # and a character in it) to where it is; the same place: the cursor's line
+F LG_s_col0, 4
+F LG_s_col1, 4
+F LG_s_on, 4            # 1 while the selection was made with the pointer
+F LG_s_pad, 4
+ENDSTRUCT LG_SIZE
+
+.bss
+.p2align 3
+lg_tmp: .zero SB_SIZE           # a line being cleaned, the copied lines
+lg_face: .quad 0                # the face of the log being drawn or keyed (lg_use)
+lg_find_tmp: .zero SB_SIZE      # a line without its SGR sequences, for find
+
+.text
+
+# log_new(slot) -> LG*
+FN log_new
+    push rbx
+    mov ebx, edi
+    mov edi, LG_SIZE
+    call mem_alloc
+    mov [rax + LG_slot], ebx
+    mov dword ptr [rax + LG_follow], 1
+    mov qword ptr [rax + LG_face], 0
+    mov qword ptr [rax + LG_cur], -1
+    mov qword ptr [rax + LG_anchor], -1
+    mov qword ptr [rax + LG_match], -1
+    pop rbx
+    ret
+
+# log_set_face(LG*, FACE*): its lines in that face (the terminal's, for the Debug Console and Test
+#   Results), 0 the editor's monospaced one
+FN log_set_face
+    mov [rdi + LG_face], rsi
+    mov dword ptr [rip + g_dirty], 1
+    ret
+
+# lg_use(rdi = LG*): lg_face is the log's face (keeps every register but rax)
+lg_use:
+    mov rax, [rdi + LG_face]
+    test rax, rax
+    jnz 1f
+    lea rax, [rip + g_face_code]
+1:  mov [rip + lg_face], rax
+    ret
+
+# log_drop_last(LG*): its newest line goes (a line still growing is put back with log_append)
+FN log_drop_last
+    push rbx
+    mov rbx, rdi
+    cmp qword ptr [rbx + LG_count], 0
+    je 9f
+    mov rsi, [rbx + LG_seq]
+    dec rsi
+    call line_at
+    mov ecx, [rax + LL_len]
+    sub [rbx + LG_bytes], rcx
+    mov rdi, [rax + LL_ptr]
+    mov qword ptr [rax + LL_ptr], 0
+    call mem_free
+    dec qword ptr [rbx + LG_seq]
+    dec qword ptr [rbx + LG_count]
+    mov dword ptr [rip + g_dirty], 1
+9:  pop rbx
+    ret
+
+# log_rule_last(LG*): its newest line (an empty one) is a divider, dashes across its row (the Debug
+#   Console's Format Logs: where a line's rows end)
+FN log_rule_last
+    cmp qword ptr [rdi + LG_count], 0
+    je 1f
+    mov rsi, [rdi + LG_seq]
+    dec rsi
+    sub rsp, 8
+    call line_at
+    add rsp, 8
+    mov dword ptr [rax + LL_rule], 1
+    mov dword ptr [rip + g_dirty], 1
+1:  ret
+
+# log_set_wrap(LG*, on): long lines wrap (1) or run on past the view, read by scrolling sideways (0)
+FN log_set_wrap
+    cmp [rdi + LG_wrap], esi
+    je 1f
+    mov [rdi + LG_wrap], esi
+    mov dword ptr [rdi + LG_hscroll], 0
+    mov dword ptr [rip + g_dirty], 1
+1:  ret
+
+# log_rows(LG*) -> rax the rows its lines take (a wrapped line more than one)
+FN log_rows
+    jmp rows
+
+# log_hscroll(LG*) -> eax the pixels its lines are scrolled sideways
+FN log_hscroll
+    mov eax, [rdi + LG_hscroll]
+    ret
+
+# log_print_rect(LG*, sb, label cstr): "LABEL X Y W H" and a newline: where its lines were last drawn
+FN log_print_rect
+    PROLOGUE
+    mov rbx, rdi
+    mov r12, rsi
+    mov rdi, r12
+    mov rsi, rdx
+    call sb_push_cstr
+    xor r13d, r13d
+1:  mov rdi, r12
+    mov esi, ' '
+    call sb_push_byte
+    mov rdi, r12
+    movsxd rsi, dword ptr [rbx + LG_rect + r13*4]
+    call sb_push_u64
+    inc r13
+    cmp r13, 4
+    jb 1b
+    mov rdi, r12
+    mov esi, 10
+    call sb_push_byte
+    EPILOGUE
+
+# log_clear(LG*): no lines (the numbering goes on)
+FN log_clear
+    PROLOGUE
+    mov rbx, rdi
+    test rbx, rbx
+    jz 9f
+1:  cmp qword ptr [rbx + LG_count], 0
+    je 2f
+    mov rdi, rbx
+    call drop_oldest
+    jmp 1b
+2:  mov qword ptr [rbx + LG_dropped], 0
+    mov dword ptr [rbx + LG_scroll], 0
+    mov dword ptr [rbx + LG_follow], 1
+    mov qword ptr [rbx + LG_cur], -1
+    mov qword ptr [rbx + LG_anchor], -1
+    mov qword ptr [rbx + LG_match], -1
+    mov dword ptr [rbx + LG_s_on], 0
+    mov dword ptr [rip + g_dirty], 1
+9:  EPILOGUE
+
+# log_free(LG*)
+FN log_free
+    push rbx
+    mov rbx, rdi
+    test rbx, rbx
+    jz 9f
+    call log_clear
+    mov rdi, [rbx + LG_ring]
+    call mem_free
+    lea rdi, [rbx + LG_find + TF_sb]
+    call sb_free
+    mov rdi, rbx
+    call mem_free
+9:  pop rbx
+    ret
+
+# line_at(LG*, k) -> rax LL* of absolute line k (assumed kept)
+line_at:
+    mov rax, rsi
+    xor edx, edx
+    mov ecx, LOG_LINES
+    div rcx
+    imul rax, rdx, LL_SIZE
+    add rax, [rdi + LG_ring]
+    ret
+
+# first_line(LG*) -> rax the absolute number of the oldest line kept
+first_line:
+    mov rax, [rdi + LG_seq]
+    sub rax, [rdi + LG_count]
+    ret
+
+# drop_oldest(LG*)
+drop_oldest:
+    push rbx
+    mov rbx, rdi
+    call first_line
+    mov rsi, rax
+    mov rdi, rbx
+    call line_at
+    mov ecx, [rax + LL_len]
+    sub [rbx + LG_bytes], rcx
+    mov rdi, [rax + LL_ptr]
+    mov qword ptr [rax + LL_ptr], 0
+    call mem_free
+    dec qword ptr [rbx + LG_count]
+    inc qword ptr [rbx + LG_dropped]
+    pop rbx
+    ret
+
+# log_append(LG*, sev, ptr, len): one line, cleaned: tabs as spaces, SGR sequences kept, other
+#   escapes and control characters dropped; old lines drop past the limits
+FN log_append
+    PROLOGUE
+    mov rbx, rdi
+    mov r12d, esi
+    mov r13, rdx
+    mov r14, rcx
+    cmp qword ptr [rbx + LG_ring], 0
+    jne 1f
+    mov edi, LL_SIZE * LOG_LINES
+    call mem_alloc
+    mov [rbx + LG_ring], rax
+1:  lea rdi, [rip + lg_tmp]
+    call sb_clear
+    xor r15d, r15d
+2:  cmp r15, r14
+    jae 6f
+    movzx eax, byte ptr [r13 + r15]
+    cmp eax, 27
+    je 3f
+    cmp eax, 9
+    je 21f
+    cmp eax, 0x20
+    jb 5f
+    cmp eax, 0x7f
+    je 5f
+    lea rdi, [rip + lg_tmp]
+    mov esi, eax
+    call sb_push_byte
+    jmp 5f
+21: lea rdi, [rip + lg_tmp]     # a tab: spaces to the next stop of 4
+    mov esi, ' '
+    call sb_push_byte
+    test qword ptr [rip + lg_tmp + SB_len], 3
+    jnz 21b
+    jmp 5f
+3:  # ESC [ digits ; ... m is kept; any other escape goes with its sequence
+    lea rcx, [r15 + 1]
+    cmp rcx, r14
+    jae 6f
+    cmp byte ptr [r13 + rcx], ']'
+    jne 39f
+35: inc rcx                     # OSC: up to BEL or ESC backslash
+    cmp rcx, r14
+    jae 6f
+    cmp byte ptr [r13 + rcx], 7
+    je 34f
+    cmp byte ptr [r13 + rcx], 27
+    jne 35b
+    inc rcx
+    jmp 34f
+39: cmp byte ptr [r13 + rcx], '['
+    jne 4f
+    inc rcx
+31: cmp rcx, r14
+    jae 6f
+    movzx eax, byte ptr [r13 + rcx]
+    cmp eax, ';'
+    je 32f
+    lea edx, [rax - '0']
+    cmp edx, 9
+    jbe 32f
+    cmp eax, 'm'
+    je 33f
+    cmp eax, 0x40               # a final byte of another sequence: dropped
+    jae 34f
+32: inc rcx
+    jmp 31b
+33: lea rdx, [rcx + 1]
+    sub rdx, r15
+    lea rsi, [r13 + r15]
+    lea rdi, [rip + lg_tmp]
+    push rcx
+    push rcx
+    call sb_push
+    pop rcx
+    pop rcx
+34: mov r15, rcx
+    jmp 5f
+4:  mov r15, rcx                # ESC and the next byte
+5:  inc r15
+    jmp 2b
+6:  # room: the count and the bytes
+    mov rax, [rip + lg_tmp + SB_len]
+    add rax, [rbx + LG_bytes]
+    cmp rax, LOG_BYTES
+    jbe 7f
+    cmp qword ptr [rbx + LG_count], 0
+    je 7f
+    mov rdi, rbx
+    call drop_oldest
+    jmp 6b
+7:  cmp qword ptr [rbx + LG_count], LOG_LINES
+    jb 8f
+    mov rdi, rbx
+    call drop_oldest
+    jmp 7b
+8:  mov rdi, [rip + lg_tmp + SB_ptr]
+    mov rsi, [rip + lg_tmp + SB_len]
+    call cells
+    mov r13d, eax
+    mov rdi, [rip + lg_tmp + SB_ptr]
+    mov rsi, [rip + lg_tmp + SB_len]
+    test rdi, rdi
+    jnz 81f
+    lea rdi, [rip + .Lempty]
+81: call mem_dup
+    mov r15, rax
+    mov rdi, rbx
+    mov rsi, [rbx + LG_seq]
+    call line_at
+    mov [rax + LL_ptr], r15
+    mov rcx, [rip + lg_tmp + SB_len]
+    mov [rax + LL_len], ecx
+    mov [rax + LL_sev], r12d
+    mov [rax + LL_cells], r13d
+    mov dword ptr [rax + LL_rule], 0
+    add [rbx + LG_bytes], rcx
+    inc qword ptr [rbx + LG_seq]
+    inc qword ptr [rbx + LG_count]
+    mov dword ptr [rip + g_dirty], 1
+    EPILOGUE
+
+# log_sev_word(ptr, len) -> eax LS_* + 1, 0 when the word is not a severity
+FN log_sev_word
+    PROLOGUE
+    mov r12, rdi
+    mov r13, rsi
+    xor ebx, ebx
+1:  lea rax, [rip + sev_words]
+    mov rdx, [rax + rbx*8]
+    test rdx, rdx
+    jz 8f
+    mov rdi, r12
+    mov rsi, r13
+    call str_eq_cstr
+    test eax, eax
+    jnz 2f
+    inc ebx
+    jmp 1b
+2:  lea eax, [rbx + 1]
+    EPILOGUE
+8:  xor eax, eax
+    EPILOGUE
+
+# ---------------- drawing ----------------
+
+# row_h() -> eax a line's height
+row_h:
+    mov rax, [rip + lg_face]
+    mov eax, [rax + FACE_lineh]
+    add eax, [rip + g_mt + 4*MI_2]
+    ret
+
+# rows(LG*) -> rax rows drawn: the lines (a wrapped one may take several), and one saying how many
+#   dropped
+rows:
+    mov rsi, [rdi + LG_seq]
+# row_of(LG*, k) -> rax the row line k starts at
+row_of:
+    PROLOGUE
+    mov rbx, rdi
+    mov r12, rsi
+    call first_line
+    mov r13, rax
+    xor r14d, r14d
+    cmp qword ptr [rbx + LG_dropped], 0
+    je 1f
+    inc r14
+1:  cmp dword ptr [rbx + LG_wrap], 0
+    jne 2f
+    mov rax, r12
+    sub rax, r13
+    add rax, r14
+    EPILOGUE
+2:  cmp r13, r12
+    jae 3f
+    mov rdi, rbx
+    mov rsi, r13
+    call line_at
+    mov rdi, rbx
+    mov rsi, rax
+    call line_rows
+    add r14, rax
+    inc r13
+    jmp 2b
+3:  mov rax, r14
+    EPILOGUE
+
+# line_rows(LG*, LL*) -> rax the rows the line takes: 1, or wrapped one for each LG_cols characters
+line_rows:
+    mov eax, 1
+    cmp dword ptr [rdi + LG_wrap], 0
+    je 9f
+    mov ecx, [rdi + LG_cols]
+    cmp ecx, 1
+    jge 1f
+    mov ecx, 1
+1:  mov eax, [rsi + LL_cells]
+    add eax, ecx
+    dec eax
+    xor edx, edx
+    div ecx
+    cmp eax, 1
+    jge 9f
+    mov eax, 1
+9:  ret
+
+# line_at_row(LG*, row) -> rax the line drawn in that row (-1: the row saying how many dropped; past
+#   the end: the last line), rdx the row the line starts at. The log has a line.
+line_at_row:
+    PROLOGUE
+    mov rbx, rdi
+    mov r12, rsi
+    call first_line
+    mov r13, rax                # the line
+    xor r14d, r14d              # its first row
+    cmp qword ptr [rbx + LG_dropped], 0
+    je 1f
+    test r12, r12
+    jnz 11f
+    mov rax, -1
+    xor edx, edx
+    EPILOGUE
+11: inc r14
+1:  mov r15, [rbx + LG_seq]
+    cmp dword ptr [rbx + LG_wrap], 0
+    jne 2f
+    mov rax, r12
+    sub rax, r14
+    add rax, r13
+    cmp rax, r15
+    jb 12f
+    lea rax, [r15 - 1]
+12: mov rdx, rax
+    sub rdx, r13
+    add rdx, r14
+    EPILOGUE
+2:  lea rax, [r13 + 1]
+    cmp rax, r15
+    jae 3f
+    mov rdi, rbx
+    mov rsi, r13
+    call line_at
+    mov rdi, rbx
+    mov rsi, rax
+    call line_rows
+    lea rcx, [r14 + rax]
+    cmp r12, rcx
+    jb 3f
+    mov r14, rcx
+    inc r13
+    jmp 2b
+3:  mov rax, r13
+    mov rdx, r14
+    EPILOGUE
+
+# cells(ptr, len) -> eax the characters drawn: its bytes but SGR sequences and UTF-8 continuations
+cells:
+    xor eax, eax
+    xor ecx, ecx
+1:  cmp rcx, rsi
+    jae 9f
+    movzx edx, byte ptr [rdi + rcx]
+    inc rcx
+    cmp edx, 27
+    je 3f
+    and edx, 0xc0
+    cmp edx, 0x80
+    je 1b
+    inc eax
+    jmp 1b
+3:  cmp rcx, rsi
+    jae 9f
+    movzx edx, byte ptr [rdi + rcx]
+    inc rcx
+    cmp edx, 'm'
+    jne 3b
+    jmp 1b
+9:  ret
+
+# log_draw(LG*, x, y, w, h, focused): the find field when open, the lines in view, the scrollbar;
+#   clicks and drags select lines, the wheel scrolls (and stops following until End)
+FN log_draw
+    PROLOGUE 80
+    call lg_use
+    mov rbx, rdi
+    mov [rsp], esi
+    mov [rsp + 4], edx
+    mov [rsp + 8], ecx
+    mov [rsp + 12], r8d
+    mov [rsp + 16], r9d
+    mov eax, [rbx + LG_slot]
+    shl eax, 8
+    add eax, ID_LOG
+    mov [rsp + 20], eax         # ids
+    # the find field over the lines
+    cmp dword ptr [rbx + LG_findopen], 0
+    je 1f
+    lea rax, [rip + .Lfind_ph]
+    push rax
+    push rax
+    lea rdi, [rbx + LG_find]
+    mov esi, [rsp + 16]
+    add esi, [rip + g_mt + 4*MI_8]
+    mov edx, [rsp + 16 + 4]
+    add edx, [rip + g_mt + 4*MI_2]
+    mov ecx, [rsp + 16 + 8]
+    sub ecx, [rip + g_mt + 4*MI_32]
+    M r8d, MI_24
+    mov r9d, [rsp + 16 + 16]
+    call ui_textfield
+    add rsp, 16
+    M eax, MI_28
+    add [rsp + 4], eax
+    sub [rsp + 12], eax
+1:  mov eax, [rsp]
+    mov [rbx + LG_rect], eax
+    mov eax, [rsp + 4]
+    mov [rbx + LG_rect + 4], eax
+    mov eax, [rsp + 8]
+    mov [rbx + LG_rect + 8], eax
+    mov eax, [rsp + 12]
+    mov [rbx + LG_rect + 12], eax
+    mov eax, [rsp + 8]          # the characters a row holds
+    sub eax, [rip + g_mt + 4*MI_8]
+    sub eax, [rip + g_mt + 4*MI_8]
+    sub eax, [rip + g_mt + 4*MI_12]
+    jns 11f
+    xor eax, eax
+11: mov r13d, eax
+    mov rdi, [rip + lg_face]    # by the width of 64 characters: a face's advance is not whole pixels,
+    lea rsi, [rip + .Lzeros]    # and a row of whole ones ran past the view's end
+    mov edx, 64
+    call text_width
+    mov ecx, eax
+    cmp ecx, 64
+    jge 12f
+    mov ecx, 64
+12: mov [rbx + LG_w64], ecx
+    mov eax, r13d
+    shl eax, 6
+    xor edx, edx
+    div ecx
+    dec eax                     # and a character's room before the scrollbar
+    cmp eax, 1
+    jge 13f
+    mov eax, 1
+13: mov [rbx + LG_cols], eax
+    call row_h
+    mov r12d, eax
+    mov rdi, rbx
+    call rows
+    imul eax, r12d
+    mov [rsp + 24], eax         # content height
+    # the wheel stops following; following keeps the end in view
+    mov edi, [rsp]
+    mov esi, [rsp + 4]
+    mov edx, [rsp + 8]
+    mov ecx, [rsp + 12]
+    call ui_in
+    test eax, eax
+    jz 2f
+    mov eax, [rip + g_scroll_x] # sideways: to the end of the widest line in view
+    add [rbx + LG_hscroll], eax
+    mov eax, [rip + g_scroll_y]
+    test eax, eax
+    jz 2f
+    add [rbx + LG_scroll], eax
+    mov dword ptr [rbx + LG_follow], 0
+2:  mov eax, [rbx + LG_wide]
+    add eax, [rip + g_mt + 4*MI_8]
+    add eax, [rip + g_mt + 4*MI_8]
+    add eax, [rip + g_mt + 4*MI_12]
+    sub eax, [rsp + 8]
+    jns 201f
+    xor eax, eax
+201: cmp [rbx + LG_hscroll], eax
+    jle 202f
+    mov [rbx + LG_hscroll], eax
+202: cmp dword ptr [rbx + LG_hscroll], 0
+    jge 203f
+    mov dword ptr [rbx + LG_hscroll], 0
+203: mov dword ptr [rbx + LG_wide], 0
+    cmp dword ptr [rbx + LG_wrap], 0
+    je 204f
+    mov dword ptr [rbx + LG_hscroll], 0
+204:
+    mov eax, [rsp + 24]
+    sub eax, [rsp + 12]
+    jns 21f
+    xor eax, eax
+21: cmp dword ptr [rbx + LG_follow], 0
+    je 22f
+    mov [rbx + LG_scroll], eax
+22: cmp [rbx + LG_scroll], eax
+    jl 23f
+    mov [rbx + LG_scroll], eax
+    mov dword ptr [rbx + LG_follow], 1     # at the end again: it follows
+23: cmp dword ptr [rbx + LG_scroll], 0
+    jge 24f
+    mov dword ptr [rbx + LG_scroll], 0
+24: # the pointer: a press selects a line (Shift extends), a drag extends
+    mov edi, [rsp + 20]
+    mov esi, [rsp]
+    mov edx, [rsp + 4]
+    mov ecx, [rsp + 8]
+    sub ecx, [rip + g_mt + 4*MI_12]
+    mov r8d, [rsp + 12]
+    call ui_btn
+    mov [rsp + 28], eax
+    test eax, UB_HELD
+    jz 3f
+    mov eax, [rip + g_my]       # the row under the pointer
+    sub eax, [rsp + 4]
+    add eax, [rbx + LG_scroll]
+    test eax, eax
+    jns 25f
+    xor eax, eax
+25: xor edx, edx
+    div r12d
+    mov esi, eax
+    mov [rsp + 32], eax
+    cmp qword ptr [rbx + LG_count], 0
+    je 3f
+    mov rdi, rbx
+    call line_at_row
+    cmp rax, -1
+    je 3f                       # the dropped-lines row
+    mov r13, rax
+    # the character under the pointer: the selection runs from the one pressed on to it
+    xor ecx, ecx
+    cmp dword ptr [rbx + LG_wrap], 0
+    je 251f
+    mov ecx, [rsp + 32]         # wrapped: the rows of the line above the pointer's hold characters
+    sub ecx, edx
+    jns 250f
+    xor ecx, ecx
+250: imul ecx, [rbx + LG_cols]
+251: mov eax, [rip + g_mx]
+    sub eax, [rsp]
+    sub eax, [rip + g_mt + 4*MI_8]
+    add eax, [rbx + LG_hscroll]
+    jns 252f
+    xor eax, eax
+252: shl eax, 6
+    mov esi, [rbx + LG_w64]
+    cmp esi, 64
+    jge 253f
+    mov esi, 64
+253: mov edx, esi
+    shr edx, 1
+    add eax, edx
+    xor edx, edx
+    div esi
+    cmp dword ptr [rbx + LG_wrap], 0
+    je 254f
+    cmp eax, [rbx + LG_cols]
+    jle 254f
+    mov eax, [rbx + LG_cols]
+254: add eax, ecx
+    mov [rbx + LG_s_col1], eax
+    mov [rbx + LG_s_line1], r13
+    test dword ptr [rsp + 28], UB_PRESS
+    jz 257f
+    test dword ptr [rip + g_mods], MOD_SHIFT
+    jz 256f
+    cmp dword ptr [rbx + LG_s_on], 0
+    jne 257f
+    mov rcx, [rbx + LG_cur]     # Shift on lines selected with the keys: from the cursor's line
+    cmp rcx, -1
+    jne 255f
+    mov rcx, r13
+255: mov [rbx + LG_s_line0], rcx
+    mov dword ptr [rbx + LG_s_col0], 0
+    jmp 257f
+256: mov [rbx + LG_s_line0], r13
+    mov [rbx + LG_s_col0], eax
+257: mov dword ptr [rbx + LG_s_on], 1
+    test dword ptr [rsp + 28], UB_PRESS
+    jz 28f
+    mov qword ptr [rbx + LG_anchor], -1
+    test dword ptr [rip + g_mods], MOD_SHIFT
+    jz 29f
+28: cmp qword ptr [rbx + LG_anchor], -1
+    jne 29f
+    mov rax, [rbx + LG_cur]
+    cmp r13, rax
+    je 29f
+    mov [rbx + LG_anchor], rax
+29: mov [rbx + LG_cur], r13
+    mov dword ptr [rip + g_dirty], 1
+3:  # the lines in view, from the one the first row in view belongs to
+    mov edi, [rsp]
+    mov esi, [rsp + 4]
+    mov edx, [rsp + 8]
+    mov ecx, [rsp + 12]
+    call gfx_clip_push
+    mov eax, [rbx + LG_scroll]
+    xor edx, edx
+    div r12d
+    mov r13d, eax               # first row
+    mov r14d, [rsp + 4]
+    sub r14d, [rbx + LG_scroll] # the y of row 0
+    cmp qword ptr [rbx + LG_count], 0
+    jne 31f
+    cmp qword ptr [rbx + LG_dropped], 0
+    je .Lld_done
+    mov rdi, rbx                # nothing but "N earlier lines dropped"
+    mov esi, r14d
+    lea rdx, [rsp]
+    call dropped_row
+    jmp .Lld_done
+31: mov rdi, rbx
+    mov rsi, r13
+    call line_at_row
+    mov r15, rax                # the line
+    imul edx, r12d
+    add r14d, edx               # its y
+    cmp r15, -1
+    jne .Lld_row
+    mov rdi, rbx                # "N earlier lines dropped"
+    mov esi, r14d
+    lea rdx, [rsp]
+    call dropped_row
+    add r14d, r12d
+    mov rdi, rbx
+    call first_line
+    mov r15, rax
+.Lld_row:
+    cmp r15, [rbx + LG_seq]
+    jae .Lld_done
+    mov eax, [rsp + 4]
+    add eax, [rsp + 12]
+    cmp r14d, eax
+    jge .Lld_done
+    mov rdi, rbx
+    mov rsi, r15
+    mov edx, r14d
+    lea rcx, [rsp]
+    call draw_line
+    mov rdi, rbx
+    mov rsi, r15
+    call line_at
+    mov rdi, rbx
+    mov rsi, rax
+    call line_rows
+    imul eax, r12d
+    add r14d, eax
+    inc r15
+    jmp .Lld_row
+.Lld_done:
+    call gfx_clip_pop
+    mov eax, [rsp + 12]
+    push rax
+    mov eax, [rsp + 8 + 24]
+    push rax
+    mov edi, [rsp + 16 + 20]
+    inc edi
+    mov esi, [rsp + 16]
+    add esi, [rsp + 16 + 8]
+    M eax, MI_12
+    sub esi, eax
+    mov edx, [rsp + 16 + 4]
+    mov ecx, eax
+    mov r8d, [rsp + 16 + 12]
+    lea r9, [rbx + LG_scroll]
+    call ui_scrollbar
+    add rsp, 16
+    mov eax, [rip + g_active]   # dragging the thumb away from the end stops following
+    mov ecx, [rsp + 20]
+    inc ecx
+    cmp eax, ecx
+    jne 9f
+    mov dword ptr [rbx + LG_follow], 0
+9:  EPILOGUE
+
+# dropped_row(LG*, y, frame*): the first row, when lines dropped
+dropped_row:
+    PROLOGUE 48
+    mov rbx, rdi
+    mov r12d, esi
+    mov r13, rdx
+    lea rdi, [rsp]
+    mov rsi, [rbx + LG_dropped]
+    call fmt_u64
+    lea rdi, [rsp + rax]
+    lea rsi, [rip + .Ldropped]
+    call cstr_copy
+    call row_h
+    mov ecx, eax
+    lea rdi, [rip + g_face_small]
+    mov esi, [r13]
+    add esi, [rip + g_mt + 4*MI_8]
+    mov edx, r12d
+    lea r8, [rsp]
+    COLOR r9d, T_MUTED
+    call ui_text_c
+    EPILOGUE
+
+# draw_line(LG*, k, y, frame*): line k: the selection behind it, then its text in its severity's
+#   color with SGR colors applied, the current find match's line marked
+draw_line:
+    PROLOGUE 80
+    mov rbx, rdi
+    mov r12, rsi
+    mov r13d, edx
+    mov r15, rcx
+    call line_at
+    mov rdi, rbx
+    mov rsi, rax
+    call line_rows
+    mov [rsp + 36], eax         # the rows it takes
+    mov eax, [rbx + LG_cols]
+    cmp dword ptr [rbx + LG_wrap], 0
+    jne 0f
+    mov eax, 0x7fffffff
+0:  mov [rsp + 40], eax         # the characters a row holds
+    mov dword ptr [rsp + 44], 0 # those in the row being drawn
+    # characters selected with the pointer: behind those of them in this line, row by row
+    mov rdi, rbx
+    call sel_range
+    test eax, eax
+    jz .Ldl_lines
+    cmp r12, r8
+    jl 3f
+    cmp r12, r10
+    jg 3f
+    xor eax, eax
+    cmp r12, r8
+    jne 1f
+    mov eax, r9d
+1:  mov [rsp + 48], eax         # from this character
+    mov [rsp + 52], r11d        # to before this one
+    cmp r12, r10
+    je 2f
+    mov rdi, rbx                # not the last line: to its end, and the line break
+    mov rsi, r12
+    call line_at
+    mov eax, [rax + LL_cells]
+    inc eax
+    mov [rsp + 52], eax
+2:  mov dword ptr [rsp + 56], 0 # the row
+.Ldl_row:
+    mov eax, [rsp + 56]
+    cmp eax, [rsp + 36]
+    jge 3f
+    mov ecx, [rsp + 40]
+    imul eax, ecx               # the row's first character
+    mov edx, eax
+    add edx, ecx                # and the next row's
+    mov esi, [rsp + 48]
+    cmp esi, eax
+    cmovl esi, eax
+    mov edi, [rsp + 52]
+    cmp edi, edx
+    cmovg edi, edx
+    cmp esi, edi
+    jge .Ldl_next
+    sub edi, esi
+    sub esi, eax
+    mov ecx, [rbx + LG_w64]
+    imul esi, ecx
+    sar esi, 6
+    imul edi, ecx
+    sar edi, 6
+    mov r9d, edi
+    mov r10d, esi
+    call row_h
+    mov ecx, eax
+    imul eax, [rsp + 56]
+    add eax, r13d
+    mov esi, eax
+    mov edi, [r15]
+    add edi, [rip + g_mt + 4*MI_8]
+    sub edi, [rbx + LG_hscroll]
+    add edi, r10d
+    mov edx, r9d
+    COLOR r8d, T_SELECTION
+    call gfx_fill
+.Ldl_next:
+    inc dword ptr [rsp + 56]
+    jmp .Ldl_row
+.Ldl_lines:
+    # selected: between the anchor and the cursor (or the cursor alone)
+    mov rax, [rbx + LG_cur]
+    mov rcx, [rbx + LG_anchor]
+    cmp rcx, -1
+    jne 1f
+    mov rcx, rax
+1:  cmp rax, rcx
+    jle 2f
+    xchg rax, rcx
+2:  cmp r12, rax
+    jl 3f
+    cmp r12, rcx
+    jg 3f
+    cmp qword ptr [rbx + LG_cur], -1
+    je 3f
+    call row_h
+    imul eax, [rsp + 36]
+    mov ecx, eax
+    mov edi, [r15]
+    mov esi, r13d
+    mov edx, [r15 + 8]
+    COLOR r8d, T_SELECTION
+    call gfx_fill
+3:  cmp r12, [rbx + LG_match]
+    jne 4f
+    call row_h
+    imul eax, [rsp + 36]
+    mov ecx, eax
+    mov edi, [r15]
+    mov esi, r13d
+    M edx, MI_3
+    COLOR r8d, T_ACCENT
+    call gfx_fill
+4:  mov rdi, rbx
+    mov rsi, r12
+    call line_at
+    mov r14, rax
+    cmp dword ptr [r14 + LL_rule], 0
+    je 40f
+    call row_h                  # a divider: dashes across the middle of its row
+    sar eax, 1
+    add eax, r13d
+    mov [rsp + 20], eax
+    mov r12d, [r15]
+    add r12d, [rip + g_mt + 4*MI_8]
+    mov eax, [r15]
+    add eax, [r15 + 8]
+    sub eax, [rip + g_mt + 4*MI_12]
+    sub eax, [rip + g_mt + 4*MI_8]
+    mov [rsp + 16], eax
+41: cmp r12d, [rsp + 16]
+    jge 40f
+    mov edi, r12d
+    mov esi, [rsp + 20]
+    M edx, MI_4
+    M ecx, MI_1
+    COLOR r8d, T_MUTED
+    call gfx_fill
+    add r12d, [rip + g_mt + 4*MI_8]
+    jmp 41b
+40: mov eax, [r14 + LL_sev]
+    lea rcx, [rip + sev_colors]
+    mov eax, [rcx + rax*4]
+    lea rcx, [rip + g_theme]
+    mov eax, [rcx + rax*4]
+    mov [rsp], eax              # the base color
+    mov [rsp + 4], eax          # the current color
+    mov eax, [r15]
+    add eax, [rip + g_mt + 4*MI_8]
+    sub eax, [rbx + LG_hscroll]
+    mov [rsp + 8], eax          # x
+    mov dword ptr [rsp + 32], 0 # the line's width
+    mov [rsp + 24], rbx
+    call row_h
+    mov rcx, [rip + lg_face]
+    sub eax, [rcx + FACE_ascent]
+    sub eax, [rcx + FACE_descent]
+    sar eax, 1
+    add eax, r13d
+    add eax, [rcx + FACE_ascent]
+    mov [rsp + 12], eax         # baseline
+    mov r12, [r14 + LL_ptr]
+    mov r13d, [r14 + LL_len]
+    xor ebx, ebx                # the segment's start
+    xor ecx, ecx
+5:  cmp ecx, r13d
+    jae 8f
+    cmp byte ptr [r12 + rcx], 27
+    je 6f
+    inc ecx
+    jmp 5b
+6:  mov [rsp + 16], ecx
+    mov edx, ecx                # the text before the sequence
+    sub edx, ebx
+    call seg
+    mov ecx, [rsp + 16]
+    add ecx, 2                  # ESC [
+    xor edx, edx                # the number being read
+61: cmp ecx, r13d
+    jae 8f
+    movzx eax, byte ptr [r12 + rcx]
+    inc ecx
+    cmp eax, ';'
+    je 62f
+    cmp eax, 'm'
+    je 62f
+    sub eax, '0'
+    imul edx, edx, 10
+    add edx, eax
+    jmp 61b
+62: push rax
+    push rcx
+    mov edi, edx
+    call sgr
+    pop rcx
+    pop rax
+    xor edx, edx
+    cmp eax, 'm'
+    jne 61b
+    mov ebx, ecx
+    jmp 5b
+8:  mov edx, r13d
+    sub edx, ebx
+    call seg
+    mov rax, [rsp + 24]         # the widest line drawn: how far the view scrolls sideways
+    mov ecx, [rsp + 32]
+    cmp ecx, [rax + LG_wide]
+    jle 9f
+    mov [rax + LG_wide], ecx
+9:  EPILOGUE
+
+# seg(): edx bytes from ebx of the line (draw_line's frame) in the current color
+seg:
+    test edx, edx
+    jle 9f
+    push rdx                    # the bytes left
+    push rcx
+1:  mov ecx, [rsp + 16 + 8 + 40] # the characters the row still holds
+    sub ecx, [rsp + 16 + 8 + 44]
+    jg 2f
+    call row_h                  # none: the next row, from the line's start
+    add [rsp + 16 + 8 + 12], eax
+    mov eax, [r15]
+    add eax, [rip + g_mt + 4*MI_8]
+    mov [rsp + 16 + 8 + 8], eax
+    mov dword ptr [rsp + 16 + 8 + 44], 0
+    jmp 1b
+2:  xor eax, eax                # the bytes of that many characters
+    xor r8d, r8d
+    lea rsi, [r12 + rbx]
+3:  cmp eax, [rsp + 8]
+    jae 5f
+    movzx edi, byte ptr [rsi + rax]
+    and edi, 0xc0
+    cmp edi, 0x80
+    je 4f                       # a continuation byte goes with its character
+    cmp r8d, ecx
+    jae 5f
+    inc r8d
+4:  inc eax
+    jmp 3b
+5:  add [rsp + 16 + 8 + 44], r8d
+    sub [rsp + 8], eax
+    mov [rsp + 16 + 8 + 20], eax
+    mov rdi, [rip + lg_face]
+    mov esi, [rsp + 16 + 8 + 8]
+    mov edx, [rsp + 16 + 8 + 12]
+    lea rcx, [r12 + rbx]
+    mov r8d, eax
+    mov r9d, [rsp + 16 + 8 + 4]
+    call text_draw
+    mov [rsp + 16 + 8 + 8], eax
+    mov rdi, [rip + lg_face]    # its width, also of what the clip left undrawn
+    lea rsi, [r12 + rbx]
+    mov edx, [rsp + 16 + 8 + 20]
+    call text_width
+    add [rsp + 16 + 8 + 32], eax
+    add ebx, [rsp + 16 + 8 + 20]
+    cmp dword ptr [rsp + 8], 0
+    jg 1b
+    pop rcx
+    pop rdx
+9:  ret
+
+# sgr(n): one SGR parameter on the current color (draw_line's frame: it pushes two words first)
+sgr:
+    test edi, edi
+    jz 1f
+    cmp edi, 39
+    je 1f
+    cmp edi, SGR_SYN            # flint's own: a syntax class's color from the theme
+    jb 3f
+    sub edi, SGR_SYN
+    cmp edi, C_COUNT
+    jae 9f
+    lea rax, [rip + g_theme]
+    mov eax, [rax + rdi*4 + 4*T_SYN]
+    mov [rsp + 8 + 16 + 4], eax
+    ret
+3:  cmp edi, 30
+    jb 9f
+    cmp edi, 37
+    jbe 2f
+    cmp edi, 90
+    jb 9f
+    cmp edi, 97
+    ja 9f
+    sub edi, 90 - 8 - 30        # bright: terminal colors 8..15
+2:  sub edi, 30
+    lea rax, [rip + g_theme]
+    mov eax, [rax + rdi*4 + 4*T_TERM]
+    mov [rsp + 8 + 16 + 4], eax # draw_line's current color (past the return and its two pushes)
+    ret
+1:  mov eax, [rsp + 8 + 16]     # its base color
+    mov [rsp + 8 + 16 + 4], eax
+9:  ret
+
+# ---------------- keys ----------------
+
+# log_key(LG*, keysym, cp, mods) -> eax 1 when taken: lines with the arrows (Shift extends),
+#   Page Up/Down, Home, End (follows again), Ctrl+F the find field (Enter, F3 next, Shift+Enter
+#   previous, Escape closes it), Ctrl+C copies the selected lines
+FN log_key
+    PROLOGUE 16
+    call lg_use
+    mov rbx, rdi
+    mov r12d, esi
+    mov r13d, edx
+    mov r14d, ecx
+    cmp dword ptr [rbx + LG_findopen], 0
+    je 1f
+    cmp r12d, KEY_ESCAPE
+    jne 101f
+    mov dword ptr [rbx + LG_findopen], 0
+    jmp .Llk_yes
+101:cmp r12d, KEY_RETURN
+    je 102f
+    cmp r12d, KEY_F1 + 2        # F3
+    jne 103f
+102:mov rdi, rbx
+    mov esi, 1
+    test r14d, MOD_SHIFT
+    jz 104f
+    mov esi, -1
+104:call log_find_next
+    jmp .Llk_yes
+103:lea rdi, [rbx + LG_find]
+    mov esi, r12d
+    mov edx, r13d
+    mov ecx, r14d
+    call tf_key
+    test eax, eax
+    jnz .Llk_yes
+1:  test r14d, MOD_CTRL
+    jz 2f
+    cmp r13d, 'f'
+    jne 11f
+    mov dword ptr [rbx + LG_findopen], 1
+    lea rdi, [rbx + LG_find]
+    call tf_select_all
+    jmp .Llk_yes
+11: cmp r13d, 'c'
+    jne .Llk_no
+    mov rdi, rbx
+    call log_copy
+    jmp .Llk_yes
+2:  cmp r12d, KEY_F1 + 2
+    jne 21f
+    mov rdi, rbx
+    mov esi, 1
+    test r14d, MOD_SHIFT
+    jz 20f
+    mov esi, -1
+20: call log_find_next
+    jmp .Llk_yes
+21: mov rax, [rbx + LG_cur]
+    cmp rax, -1
+    jne 22f
+    mov rdi, rbx                # no cursor yet: the last line
+    mov rax, [rbx + LG_seq]
+    dec rax
+22: mov r15, rax
+    cmp r12d, KEY_UP
+    jne 3f
+    dec r15
+    jmp .Llk_move
+3:  cmp r12d, KEY_DOWN
+    jne 4f
+    inc r15
+    jmp .Llk_move
+4:  cmp r12d, KEY_PAGEUP
+    jne 5f
+    call page
+    sub r15, rax
+    jmp .Llk_move
+5:  cmp r12d, KEY_PAGEDOWN
+    jne 6f
+    call page
+    add r15, rax
+    jmp .Llk_move
+6:  cmp r12d, KEY_HOME
+    jne 7f
+    mov rdi, rbx
+    call first_line
+    mov r15, rax
+    mov dword ptr [rbx + LG_follow], 0
+    jmp .Llk_move
+7:  cmp r12d, KEY_END
+    jne .Llk_no
+    mov r15, [rbx + LG_seq]
+    dec r15
+    mov dword ptr [rbx + LG_follow], 1
+    jmp .Llk_move
+.Llk_move:
+    mov rdi, rbx
+    call first_line
+    cmp r15, rax
+    jge 81f
+    mov r15, rax
+81: mov rax, [rbx + LG_seq]
+    dec rax
+    cmp r15, rax
+    jle 82f
+    mov r15, rax
+82: test r14d, MOD_SHIFT
+    jz 83f
+    cmp qword ptr [rbx + LG_anchor], -1
+    jne 84f
+    mov rax, [rbx + LG_cur]
+    mov [rbx + LG_anchor], rax
+    jmp 84f
+83: mov qword ptr [rbx + LG_anchor], -1
+84: mov dword ptr [rbx + LG_s_on], 0
+    mov [rbx + LG_cur], r15
+    mov rdi, rbx
+    mov rsi, r15
+    call scroll_to
+.Llk_yes:
+    mov dword ptr [rip + g_dirty], 1
+    mov eax, 1
+    EPILOGUE
+.Llk_no:
+    xor eax, eax
+    EPILOGUE
+
+# page() -> rax lines in the last drawn rectangle, at least 1 (rbx the log)
+page:
+    call row_h
+    mov ecx, eax
+    mov eax, [rbx + LG_rect + 12]
+    xor edx, edx
+    div ecx
+    cmp eax, 1
+    jge 1f
+    mov eax, 1
+1:  ret
+
+# scroll_to(LG*, k): line k in view (following stops unless it is the last line)
+scroll_to:
+    PROLOGUE
+    mov rbx, rdi
+    mov r12, rsi
+    call row_of
+    mov r13, rax                # its first row
+    mov rdi, rbx
+    mov rsi, r12
+    call line_at
+    mov rdi, rbx
+    mov rsi, rax
+    call line_rows
+    mov r14d, eax               # and how many it takes
+    call row_h
+    mov ecx, eax
+    mov esi, r13d
+    imul esi, ecx
+    imul ecx, r14d
+    cmp esi, [rbx + LG_scroll]
+    jge 2f
+    mov [rbx + LG_scroll], esi
+    mov dword ptr [rbx + LG_follow], 0
+    jmp 9f
+2:  add esi, ecx
+    sub esi, [rbx + LG_rect + 12]
+    cmp esi, [rbx + LG_scroll]
+    jle 9f
+    mov [rbx + LG_scroll], esi
+9:  EPILOGUE
+
+# log_find_next(LG*, dir): the next (1) or previous (-1) line holding the find text, from the
+#   current match (or the cursor), wrapping; it becomes the cursor's line, in view
+FN log_find_next
+    PROLOGUE 16
+    call lg_use
+    mov rbx, rdi
+    mov r12d, esi
+    cmp qword ptr [rbx + LG_count], 0
+    je 9f
+    cmp qword ptr [rbx + LG_find + TF_sb + SB_len], 0
+    je 9f
+    mov r13, [rbx + LG_match]
+    cmp r13, -1
+    jne 1f
+    mov r13, [rbx + LG_cur]
+    cmp r13, -1
+    jne 1f
+    mov r13, [rbx + LG_seq]
+1:  mov r14, [rbx + LG_count]   # lines to try
+2:  test r14, r14
+    jz 9f
+    dec r14
+    movsxd rax, r12d
+    add r13, rax
+    mov rdi, rbx
+    call first_line
+    cmp r13, rax
+    jge 3f
+    mov r13, [rbx + LG_seq]
+    dec r13
+3:  cmp r13, [rbx + LG_seq]
+    jl 4f
+    mov r13, rax
+4:  mov rdi, rbx
+    mov rsi, r13
+    call line_at
+    mov rdi, [rax + LL_ptr]     # the text shown: its SGR sequences left out
+    mov esi, [rax + LL_len]
+    lea rdx, [rip + lg_find_tmp]
+    call strip_sgr
+    mov rdi, [rip + lg_find_tmp + SB_ptr]
+    mov rsi, [rip + lg_find_tmp + SB_len]
+    mov rdx, [rbx + LG_find + TF_sb + SB_ptr]
+    mov rcx, [rbx + LG_find + TF_sb + SB_len]
+    call str_ifind
+    test rax, rax
+    js 2b
+    mov [rbx + LG_match], r13
+    mov [rbx + LG_cur], r13
+    mov dword ptr [rbx + LG_s_on], 0
+    mov qword ptr [rbx + LG_anchor], -1
+    mov rdi, rbx
+    mov rsi, r13
+    call scroll_to
+    mov dword ptr [rip + g_dirty], 1
+9:  EPILOGUE
+
+# strip_sgr(ptr, len, sb): the text without its SGR sequences into the buffer (cleared first)
+strip_sgr:
+    PROLOGUE
+    mov r12, rdi
+    mov r13, rsi
+    mov r14, rdx
+    mov rdi, r14
+    call sb_clear
+    xor ebx, ebx
+1:  cmp rbx, r13
+    jae 9f
+    movzx eax, byte ptr [r12 + rbx]
+    cmp eax, 27
+    jne 3f
+2:  inc rbx                     # up to its m
+    cmp rbx, r13
+    jae 9f
+    cmp byte ptr [r12 + rbx], 'm'
+    jne 2b
+    inc rbx
+    jmp 1b
+3:  mov rcx, rbx                # a stretch without ESC
+4:  inc rcx
+    cmp rcx, r13
+    jae 5f
+    cmp byte ptr [r12 + rcx], 27
+    jne 4b
+5:  push rcx
+    push rcx
+    mov rdi, r14
+    lea rsi, [r12 + rbx]
+    mov rdx, rcx
+    sub rdx, rbx
+    call sb_push
+    pop rcx
+    pop rcx
+    mov rbx, rcx
+    jmp 1b
+9:  EPILOGUE
+
+# sel_range(LG*) -> eax 1 when characters are selected with the pointer: r8 the first's line and
+#   r9d its place in it, r10 and r11d the line and place of the one after the last
+sel_range:
+    xor eax, eax
+    cmp dword ptr [rdi + LG_s_on], 0
+    je 9f
+    mov r8, [rdi + LG_s_line0]
+    mov r9d, [rdi + LG_s_col0]
+    mov r10, [rdi + LG_s_line1]
+    mov r11d, [rdi + LG_s_col1]
+    cmp r8, r10
+    jl 2f
+    jg 1f
+    cmp r9d, r11d
+    je 9f
+    jl 2f
+1:  xchg r8, r10
+    xchg r9d, r11d
+2:  mov eax, 1
+9:  ret
+
+# log_print_sel(LG*, sb): "sel LINE.CHAR-LINE.CHAR" and a newline when characters are selected with
+#   the pointer (tests)
+FN log_print_sel
+    PROLOGUE
+    mov rbx, rsi
+    call sel_range
+    test eax, eax
+    jz 9f
+    mov r12, r8
+    mov r13d, r9d
+    mov r14, r10
+    mov r15d, r11d
+    mov rdi, rbx
+    lea rsi, [rip + .Ld_sel]
+    call sb_push_cstr
+    mov rdi, rbx
+    mov rsi, r12
+    call sb_push_u64
+    mov rdi, rbx
+    mov esi, '.'
+    call sb_push_byte
+    mov rdi, rbx
+    mov esi, r13d
+    call sb_push_u64
+    mov rdi, rbx
+    mov esi, '-'
+    call sb_push_byte
+    mov rdi, rbx
+    mov rsi, r14
+    call sb_push_u64
+    mov rdi, rbx
+    mov esi, '.'
+    call sb_push_byte
+    mov rdi, rbx
+    mov esi, r15d
+    call sb_push_u64
+    mov rdi, rbx
+    mov esi, 10
+    call sb_push_byte
+9:  EPILOGUE
+
+# copy_chars(LG*): the characters selected with the pointer, without SGR sequences, to the clipboard
+copy_chars:
+    PROLOGUE 32
+    mov rbx, rdi
+    call sel_range
+    mov r12, r8
+    mov r13, r10
+    mov [rsp], r9d
+    mov [rsp + 4], r11d
+    mov [rsp + 8], r8
+    mov rdi, rbx
+    call first_line
+    cmp r12, rax
+    jge 1f
+    mov r12, rax
+1:  lea rdi, [rip + lg_tmp]
+    call sb_clear
+2:  cmp r12, r13
+    jg 8f
+    cmp r12, [rbx + LG_seq]
+    jge 8f
+    xor eax, eax
+    cmp r12, [rsp + 8]
+    jne 21f
+    mov eax, [rsp]
+21: mov [rsp + 16], eax
+    mov eax, 0x7fffffff
+    cmp r12, r13
+    jne 22f
+    mov eax, [rsp + 4]
+22: mov [rsp + 20], eax
+    mov rdi, rbx
+    mov rsi, r12
+    call line_at
+    mov r14, [rax + LL_ptr]
+    mov r15d, [rax + LL_len]
+    mov dword ptr [rsp + 24], -1    # the character the byte is of
+    xor ecx, ecx
+4:  cmp ecx, r15d
+    jae 5f
+    movzx eax, byte ptr [r14 + rcx]
+    cmp eax, 27
+    jne 41f
+42: inc ecx
+    cmp ecx, r15d
+    jae 5f
+    cmp byte ptr [r14 + rcx], 'm'
+    jne 42b
+    inc ecx
+    jmp 4b
+41: mov edx, eax
+    and edx, 0xc0
+    cmp edx, 0x80
+    je 43f
+    inc dword ptr [rsp + 24]
+43: mov edx, [rsp + 24]
+    cmp edx, [rsp + 16]
+    jl 44f
+    cmp edx, [rsp + 20]
+    jge 44f
+    push rcx
+    push rcx
+    lea rdi, [rip + lg_tmp]
+    mov esi, eax
+    call sb_push_byte
+    pop rcx
+    pop rcx
+44: inc ecx
+    jmp 4b
+5:  cmp r12, r13
+    je 51f
+    lea rdi, [rip + lg_tmp]
+    mov esi, 10
+    call sb_push_byte
+51: inc r12
+    jmp 2b
+8:  mov rdi, [rip + lg_tmp + SB_ptr]
+    mov rsi, [rip + lg_tmp + SB_len]
+    test rsi, rsi
+    jz 9f
+    xor edx, edx
+    call ed_clip_set
+    call editor_clip_result
+9:  EPILOGUE
+
+# log_copy(LG*): the characters selected with the pointer, else the selected lines (or the
+#   cursor's), without SGR sequences, to the clipboard
+FN log_copy
+    PROLOGUE
+    mov rbx, rdi
+    call sel_range
+    test eax, eax
+    jz 0f
+    mov rdi, rbx
+    call copy_chars
+    EPILOGUE
+0:
+    mov r12, [rbx + LG_cur]
+    cmp r12, -1
+    je 9f
+    mov r13, [rbx + LG_anchor]
+    cmp r13, -1
+    jne 1f
+    mov r13, r12
+1:  cmp r12, r13
+    jle 2f
+    xchg r12, r13
+2:  mov rdi, rbx
+    call first_line
+    cmp r12, rax
+    jge 21f
+    mov r12, rax
+21: lea rdi, [rip + lg_tmp]
+    call sb_clear
+3:  cmp r12, r13
+    jg 6f
+    cmp r12, [rbx + LG_seq]
+    jge 6f
+    mov rdi, rbx
+    mov rsi, r12
+    call line_at
+    mov r14, [rax + LL_ptr]
+    mov r15d, [rax + LL_len]
+    xor ecx, ecx
+4:  cmp ecx, r15d
+    jae 5f
+    movzx eax, byte ptr [r14 + rcx]
+    cmp eax, 27                 # an SGR sequence: up to its m
+    jne 41f
+42: inc ecx
+    cmp ecx, r15d
+    jae 5f
+    cmp byte ptr [r14 + rcx], 'm'
+    jne 42b
+    inc ecx
+    jmp 4b
+41: push rcx
+    push rcx
+    lea rdi, [rip + lg_tmp]
+    mov esi, eax
+    call sb_push_byte
+    pop rcx
+    pop rcx
+    inc ecx
+    jmp 4b
+5:  lea rdi, [rip + lg_tmp]
+    mov esi, 10
+    call sb_push_byte
+    inc r12
+    jmp 3b
+6:  mov rdi, [rip + lg_tmp + SB_ptr]
+    mov rsi, [rip + lg_tmp + SB_len]
+    test rsi, rsi
+    jz 9f
+    xor edx, edx
+    call ed_clip_set
+    call editor_clip_result
+9:  EPILOGUE
+
+# log_toggle_follow(LG*), log_open_find(LG*): the header's Follow and Find
+FN log_toggle_follow
+    xor dword ptr [rdi + LG_follow], 1
+    mov dword ptr [rip + g_dirty], 1
+    ret
+FN log_open_find
+    mov dword ptr [rdi + LG_findopen], 1
+    mov dword ptr [rip + g_dirty], 1
+    ret
+FN log_following
+    mov eax, [rdi + LG_follow]
+    ret
+
+# log_field(LG*) -> rax its find field while open (pasting goes there), or 0
+FN log_field
+    xor eax, eax
+    test rdi, rdi
+    jz 1f
+    cmp dword ptr [rdi + LG_findopen], 0
+    je 1f
+    lea rax, [rdi + LG_find]
+1:  ret
+
+# log_dump(LG*, sb): "lines=N dropped=D follow=F cur=C sel=A-B find=TEXT match=M" and a line per
+#   line in view: "line K SEV TEXT" (TEXT without SGR sequences)
+FN log_dump
+    PROLOGUE 16
+    call lg_use
+    mov rbx, rdi
+    mov r12, rsi
+    mov rdi, r12
+    lea rsi, [rip + .Ld_lines]
+    call sb_push_cstr
+    mov rdi, r12
+    mov rsi, [rbx + LG_count]
+    call sb_push_u64
+    mov rdi, r12
+    lea rsi, [rip + .Ld_dropped]
+    call sb_push_cstr
+    mov rdi, r12
+    mov rsi, [rbx + LG_dropped]
+    call sb_push_u64
+    mov rdi, r12
+    lea rsi, [rip + .Ld_follow]
+    call sb_push_cstr
+    mov rdi, r12
+    mov esi, [rbx + LG_follow]
+    call sb_push_u64
+    mov rdi, r12
+    lea rsi, [rip + .Ld_cur]
+    call sb_push_cstr
+    mov rsi, [rbx + LG_cur]
+    call push_signed
+    mov rdi, r12
+    lea rsi, [rip + .Ld_anchor]
+    call sb_push_cstr
+    mov rsi, [rbx + LG_anchor]
+    call push_signed
+    mov rdi, r12
+    lea rsi, [rip + .Ld_match]
+    call sb_push_cstr
+    mov rsi, [rbx + LG_match]
+    call push_signed
+    mov rdi, r12
+    lea rsi, [rip + .Ld_find]
+    call sb_push_cstr
+    cmp dword ptr [rbx + LG_findopen], 0
+    je 1f
+    mov rdi, r12
+    mov rsi, [rbx + LG_find + TF_sb + SB_ptr]
+    mov rdx, [rbx + LG_find + TF_sb + SB_len]
+    call sb_push
+1:  mov rdi, r12
+    mov esi, 10
+    call sb_push_byte
+    # the lines in view
+    call row_h
+    mov r13d, eax
+    mov eax, [rbx + LG_scroll]
+    xor edx, edx
+    div r13d
+    mov r14, rax                # first row
+    mov eax, [rbx + LG_rect + 12]
+    xor edx, edx
+    div r13d
+    inc eax
+    mov r15, rax                # rows to print
+2:  test r15, r15
+    jz 9f
+    dec r15
+    mov rdi, rbx
+    call rows
+    cmp r14, rax
+    jae 9f
+    mov rax, r14
+    inc r14
+    cmp qword ptr [rbx + LG_dropped], 0
+    je 3f
+    test rax, rax
+    jz 2b
+    dec rax
+3:  mov [rsp], rax
+    mov rdi, rbx
+    call first_line
+    add [rsp], rax
+    mov rdi, r12
+    lea rsi, [rip + .Ld_line]
+    call sb_push_cstr
+    mov rdi, r12
+    mov rsi, [rsp]
+    call sb_push_u64
+    mov rdi, r12
+    mov esi, ' '
+    call sb_push_byte
+    mov rdi, rbx
+    mov rsi, [rsp]
+    call line_at
+    mov [rsp + 8], rax
+    mov ecx, [rax + LL_sev]
+    lea rax, [rip + sev_names]
+    mov rsi, [rax + rcx*8]
+    mov rdi, r12
+    call sb_push_cstr
+    mov rdi, r12
+    mov esi, ' '
+    call sb_push_byte
+    mov rax, [rsp + 8]
+    mov rdi, [rax + LL_ptr]
+    mov esi, [rax + LL_len]
+    xor ecx, ecx
+4:  cmp ecx, esi
+    jae 5f
+    movzx eax, byte ptr [rdi + rcx]
+    cmp eax, 27
+    jne 41f
+42: inc ecx
+    cmp ecx, esi
+    jae 5f
+    cmp byte ptr [rdi + rcx], 'm'
+    jne 42b
+    inc ecx
+    jmp 4b
+41: push rdi
+    push rsi
+    push rcx
+    push rcx
+    mov rdi, r12
+    mov esi, eax
+    call sb_push_byte
+    pop rcx
+    pop rcx
+    pop rsi
+    pop rdi
+    inc ecx
+    jmp 4b
+5:  mov rdi, r12
+    mov esi, 10
+    call sb_push_byte
+    jmp 2b
+9:  EPILOGUE
+
+# push_signed(): rsi onto r12's buffer, "-1" for -1
+push_signed:
+    mov rdi, r12
+    cmp rsi, -1
+    jne 1f
+    lea rsi, [rip + .Ld_minus1]
+    jmp sb_push_cstr
+1:  jmp sb_push_u64
+
+.section .rodata
+.Lzeros: .ascii "0000000000000000000000000000000000000000000000000000000000000000"
+.Lempty: .asciz ""
+.Lfind_ph: .asciz "Find in the log"
+.Ldropped: .asciz " earlier lines dropped"
+.Ls_trace: .asciz "trace"
+.Ls_debug: .asciz "debug"
+.Ls_info: .asciz "info"
+.Ls_warn: .asciz "warn"
+.Ls_error: .asciz "error"
+.Ls_none: .asciz "-"
+.Ld_lines: .asciz "lines="
+.Ld_dropped: .asciz " dropped="
+.Ld_follow: .asciz " follow="
+.Ld_cur: .asciz " cur="
+.Ld_anchor: .asciz " anchor="
+.Ld_match: .asciz " match="
+.Ld_find: .asciz " find="
+.Ld_sel: .asciz "sel "
+.Ld_line: .asciz "line "
+.Ld_minus1: .asciz "-1"
+.p2align 3
+sev_words: .quad .Ls_none, .Ls_trace, .Ls_debug, .Ls_info, .Ls_warn, .Ls_error, 0   # LS_* order
+sev_names: .quad .Ls_none, .Ls_trace, .Ls_debug, .Ls_info, .Ls_warn, .Ls_error
+sev_colors: .long T_FG, T_MUTED, T_MUTED, T_FG, T_WARNING, T_ERROR

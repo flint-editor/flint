@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=flint
+Comment=Open flint://file/ links in flint
+Exec=flint -- %u
+Icon=flint
+Terminal=false
+NoDisplay=true
+MimeType=x-scheme-handler/flint;
+StartupWMClass=flint

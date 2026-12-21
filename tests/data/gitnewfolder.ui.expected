@@ -1,0 +1,28 @@
+action=commit-all
+    CHANGES
+    U notes/
+action=commit-all
+    CHANGES
+    U notes/drafts/two.txt
+    U notes/one.txt
+* Uncommitted changes 2 <
+* First (HEAD -> main)
+    CHANGES
+    U notes/drafts/two.txt
+    U notes/one.txt
+tabs=2 active=Changes line=4 col=1 sel=0 dirty=0 lang=none focus=0 theme=flint-dark
+notes/drafts/two.txt
+@@ -0,0 +1 @@
+deep
+notes/one.txt
+@@ -0,0 +1 @@
+first note
+<eod>
+tabs=2 active=Changes line=1 col=1 sel=0 dirty=0 lang=none focus=0 theme=flint-dark
+notes/drafts/two.txt
+@@ -0,0 +1 @@
+deep
+notes/one.txt
+@@ -0,0 +1 @@
+first note
+<eod>

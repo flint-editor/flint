@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>flint: the code editor that's already open</title>
+<meta name="description" content="flint is a native code editor written in assembly. Language servers, a debugger, coding agents over ACP, Git, a terminal and 40 themes in one small binary for macOS, Linux and Windows.">
+<meta property="og:title" content="flint: the code editor that's already open">
+<meta property="og:description" content="Language servers, a debugger, coding agents, Git, a terminal and 40 themes in one small native binary. No Electron, no runtime, no telemetry.">
+<meta property="og:image" content="img/hero.png">
+<link rel="icon" href="img/flint.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="glow" aria-hidden="true"></div>
+
+<header class="top">
+  <div class="shell top-row">
+    <a class="brand" href="./" aria-label="flint home">
+      <svg class="spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 1 5 13.2h5.6L9.4 23 19 9.8h-5.7L13.5 1Z"/></svg>
+      flint
+    </a>
+    <nav class="links" aria-label="Sections">
+      <a href="#tour">Tour</a>
+      <a href="#speed">Speed</a>
+      <a href="#extensions">Extensions</a>
+      <a href="https://github.com/flint-editor/flint/blob/main/docs/guide.md">Guide</a>
+      <a href="https://github.com/flint-editor/flint/releases">Releases</a>
+    </nav>
+    <a class="gh-btn" href="https://github.com/flint-editor/flint">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      <span>Star</span>
+    </a>
+  </div>
+</header>
+
+<main>
+<!-- hero -->
+<section class="hero shell">
+  <a class="release-chip" href="https://github.com/flint-editor/flint/releases/latest"><span class="pulse"></span><span data-version-text>Latest release</span></a>
+  <h1>The code editor that's<br><span class="grad">already open.</span></h1>
+  <p class="sub">flint is written in assembly and draws every pixel itself. Language servers, a debugger, coding agents,
+    Git and a real terminal, in one binary smaller than most editors' splash screens.</p>
+
+  <div class="get" data-tabs>
+    <div class="seg" role="tablist" aria-label="Your system">
+      <button role="tab" aria-selected="true" data-tab="unix">macOS / Linux</button>
+      <button role="tab" aria-selected="false" data-tab="win">Windows</button>
+    </div>
+    <div class="line" data-panel="unix">
+      <code>curl -fsSL https://github.com/flint-editor/flint/releases/latest/download/install.sh | sh</code>
+      <button class="copy" type="button" aria-label="Copy the install command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button>
+    </div>
+    <div class="line" data-panel="win" hidden>
+      <code>powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = 'Tls12'; &amp; ([scriptblock]::Create((New-Object Net.WebClient).DownloadString('https://github.com/flint-editor/flint/releases/latest/download/install.ps1')))"</code>
+      <button class="copy" type="button" aria-label="Copy the install command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button>
+    </div>
+    <p class="fine">Apple silicon &middot; Linux x86-64 (Wayland &amp; X11) &middot; Windows 10/11 x64 &middot; <a href="https://github.com/flint-editor/flint/releases/latest">or download an archive</a></p>
+  </div>
+
+  <div class="stage">
+    <img class="hero-shot" src="img/hero.png" alt="flint editing source code with its file explorer and agents panel open">
+    <div class="float f1"><b data-perf="start">300 ms</b><span>to a window</span></div>
+    <div class="float f2"><b data-perf="rss">87 MB</b><span>of memory</span></div>
+    <div class="float f3"><b>0</b><span>runtimes</span></div>
+  </div>
+</section>
+
+<!-- numbers band -->
+<section class="band" id="speed">
+  <div class="shell band-row">
+    <div><b class="grad" data-perf="start">300 ms</b><span>start to window</span></div>
+    <div><b class="grad" data-perf="size">4.6 MB</b><span>the whole app</span></div>
+    <div><b class="grad">~125</b><span>languages highlighted</span></div>
+    <div><b class="grad">40</b><span>themes, light &amp; dark</span></div>
+  </div>
+</section>
+
+<!-- tour -->
+<section class="shell tour" id="tour">
+  <p class="eyebrow">A quick tour</p>
+  <h2>Everything a day of coding needs.<br><span class="dim">Nothing it has to wait for.</span></h2>
+
+  <div class="tour-box" data-tour>
+    <div class="tour-list" role="tablist" aria-label="Features">
+      <button role="tab" aria-selected="true" data-shot="img/palette.png">
+        <b>Editor</b><span>Tabs, splits, multiple cursors, the command palette, fuzzy file finder, project-wide find &amp; replace, folding and an optional Vim mode.</span>
+      </button>
+      <button role="tab" aria-selected="false" data-shot="img/hero.png">
+        <b>Language servers</b><span>Completion, diagnostics, hover, go to definition, references, rename, code actions, formatting, inlay hints and code lens from gopls, rust-analyzer, pyright, clangd and friends.</span>
+      </button>
+      <button role="tab" aria-selected="false" data-shot="img/agents.png">
+        <b>Coding agents (ACP)</b><span>Claude Code, Codex, Grok, OpenCode or any Agent Client Protocol agent in a side panel: Markdown replies, permission cards, MCP servers and one diff of everything it changed.</span>
+      </button>
+      <button role="tab" aria-selected="false" data-shot="img/git.png">
+        <b>Git</b><span>Gutter marks as you type, a graph of every branch, diffs with syntax colors, stage, commit, pull and push, and commit messages drafted by Claude, Codex or a local Ollama model.</span>
+      </button>
+      <button role="tab" aria-selected="false" data-shot="img/diff.png">
+        <b>Diffs &amp; review</b><span>Unified or side-by-side diffs with both line numbers, history for a file or a selection, and a three-pane merge view for conflicts.</span>
+      </button>
+      <button role="tab" aria-selected="false" data-shot="img/terminal.png">
+        <b>Terminal</b><span>Real shells with 24-bit color, mouse and scrollback. Cmd/Ctrl+click opens URLs and <code>file:line</code> from compilers. Switch folders and idle shells follow.</span>
+      </button>
+      <button role="tab" aria-selected="false" data-shot="img/search.png">
+        <b>Find in files</b><span>Search the whole project with regex, case and word filters, results streaming in as they are found, then replace across files.</span>
+      </button>
+      <button role="tab" aria-selected="false" data-shot="img/settings.png">
+        <b>Settings</b><span>A Settings page and a plain config file (<code>~/.config/flint/config</code>), both applied while flint runs.</span>
+      </button>
+    </div>
+    <div class="tour-view">
+      <img src="img/palette.png" alt="" data-tour-img>
+    </div>
+  </div>
+</section>
+
+<!-- debugger -->
+<section class="shell duo">
+  <div>
+    <p class="eyebrow">Debugger</p>
+    <h2>Step through it.<br><span class="dim">Right where you wrote it.</span></h2>
+    <p class="body">flint speaks the Debug Adapter Protocol natively. The <a href="https://github.com/flint-editor/debug">debug</a> extension
+      sets up Go (Delve), Python (debugpy), JavaScript &amp; TypeScript (js-debug) and C, C++ &amp; Rust (lldb-dap), and installs the adapters for you.</p>
+    <ul class="ticks">
+      <li>Conditional and hit-count breakpoints, logpoints</li>
+      <li>Step over / into / out, run to cursor</li>
+      <li>Variables and watches, values shown inline</li>
+      <li>A debug console and an evaluate prompt</li>
+      <li>Run, debug and cover tests in the Testing view</li>
+    </ul>
+  </div>
+  <div class="code-card">
+    <div class="code-tab">.flint/launch.ini</div>
+<pre><span class="sec">[Run server]</span>
+<span class="key">type</span>    = go
+<span class="key">mode</span>    = debug
+<span class="key">program</span> = ${project}/cmd/server
+<span class="key">args</span>    = --port 8080
+<span class="key">env.LOG_LEVEL</span> = debug
+<span class="key">before</span>  = build   <span class="cm"># runs a task first</span>
+
+<span class="sec">[This Python file]</span>
+<span class="key">type</span>    = python
+<span class="key">program</span> = ${file}</pre>
+  </div>
+</section>
+
+<!-- themes -->
+<section class="shell themes">
+  <p class="eyebrow">Themes</p>
+  <h2>Forty looks.<br><span class="dim">One for the day, one for the night.</span></h2>
+  <p class="body narrow">Pick a dark and a light theme and flint follows your system's appearance on macOS, Windows and Linux. Every Omarchy theme is included, and your own is a short text file.</p>
+  <div class="swatches" data-themes role="tablist" aria-label="Themes">
+    <button role="tab" aria-selected="true" data-shot="img/theme-tokyo-night.png" style="--a:#1a1b26;--b:#bb9af7">Tokyo Night</button>
+    <button role="tab" aria-selected="false" data-shot="img/theme-catppuccin-mocha.png" style="--a:#1e1e2e;--b:#f5c2e7">Catppuccin</button>
+    <button role="tab" aria-selected="false" data-shot="img/theme-gruvbox-dark.png" style="--a:#282828;--b:#fb4934">Gruvbox</button>
+    <button role="tab" aria-selected="false" data-shot="img/theme-github-light.png" style="--a:#ffffff;--b:#cf222e">GitHub Light</button>
+    <button role="tab" aria-selected="false" data-shot="img/hero-light.png" style="--a:#fbfbfc;--b:#7b3fe4">flint Light</button>
+  </div>
+  <div class="theme-view"><img src="img/theme-tokyo-night.png" alt="" data-theme-img></div>
+</section>
+
+<!-- bento -->
+<section class="shell bento-sec">
+  <p class="eyebrow">Also in the box</p>
+  <h2>The details you'd install plugins for.</h2>
+  <div class="bento">
+    <article class="b wide"><h3>Remote hosts</h3><p>Open a window whose project, terminals, Git and extensions live on a Linux machine over SSH, inside a Docker or Podman container, or in WSL.</p></article>
+    <article class="b"><h3>Previews</h3><p>Images with zoom and pan, Markdown with Mermaid diagrams, and Jupyter notebooks that run in your kernels.</p></article>
+    <article class="b"><h3>Tasks</h3><p>Make targets, npm scripts and your own tasks, with compiler errors collected into a Problems list.</p></article>
+    <article class="b"><h3><code>flint://</code> links</h3><p>Open <code>flint://file/PATH:LINE:COL</code> from a browser, a chat or any program.</p></article>
+    <article class="b"><h3>Every keyboard</h3><p>All XKB layouts, dead keys, Compose, IBus and Fcitx, and macOS input methods.</p></article>
+    <article class="b wide"><h3>Updates itself, keeps nothing</h3><p>Each push to main becomes a release and flint updates in place once a day. No telemetry, no account: the only requests it makes are the update check, the extensions index and what you ask for.</p></article>
+  </div>
+</section>
+
+<!-- benchmarks -->
+<section class="shell bench-sec" id="benchmarks">
+  <p class="eyebrow">Benchmarks</p>
+  <h2>How small is small?<br><span class="dim">Side by side with familiar editors.</span></h2>
+
+  <div class="charts">
+    <div class="chart">
+      <h4>Memory in use <small>lower is better</small></h4>
+      <div class="row me"><span>flint</span><div class="track"><i style="--w:6%"></i></div><em>87 MB</em></div>
+      <div class="row"><span>Sublime Text</span><div class="track"><i style="--w:17.4%"></i></div><em>100&ndash;250 MB</em></div>
+      <div class="row"><span>Zed</span><div class="track"><i style="--w:31.3%"></i></div><em>200&ndash;450 MB</em></div>
+      <div class="row"><span>VS Code</span><div class="track"><i style="--w:100%"></i></div><em>1.1&ndash;1.4 GB</em></div>
+    </div>
+    <div class="chart">
+      <h4>Time to open <small>lower is better</small></h4>
+      <div class="row me"><span>flint</span><div class="track"><i style="--w:6%"></i></div><em>300 ms</em></div>
+      <div class="row"><span>Sublime Text</span><div class="track"><i style="--w:10%"></i></div><em>250&ndash;500 ms</em></div>
+      <div class="row"><span>Zed</span><div class="track"><i style="--w:12%"></i></div><em>300&ndash;600 ms</em></div>
+      <div class="row"><span>VS Code</span><div class="track"><i style="--w:100%"></i></div><em>3&ndash;5 s</em></div>
+    </div>
+  </div>
+
+  <div class="workloads">
+    <div class="wl-head">
+      <h4>Inside the editor</h4>
+      <p>flint's own performance suite (<code>tests/stress.py</code>), part of the test run on every push. Each is one workload end to end, headless, on an Apple M3 Pro (macOS, 36 GB).</p>
+    </div>
+    <div class="wl-grid">
+      <div><b>48 ms</b><span>quick open over 3,000 files</span></div>
+      <div><b>31 ms</b><span>replace across 20,000 lines</span></div>
+      <div><b>29 ms</b><span>undo that replace</span></div>
+      <div><b>27 ms</b><span>soft-wrap a 100,000-character line</span></div>
+      <div><b>308 ms</b><span>scrollbar click in a 12-million-line file</span></div>
+      <div><b>441 ms</b><span>scrollbar drag through 600,000 lines</span></div>
+      <div><b>38 ms</b><span>open &amp; close the palette and Settings (avg. of 100)</span></div>
+    </div>
+  </div>
+
+  <div class="table">
+    <table>
+      <thead><tr><th>Editor</th><th>Built on</th><th>Memory</th><th>Opens in</th><th>LSP</th><th>Debugger</th><th>Agents</th></tr></thead>
+      <tbody>
+        <tr class="me"><td>flint</td><td>Assembly, one native binary</td><td>87 MB</td><td>300 ms</td><td>&#10003;</td><td>&#10003;</td><td>&#10003; ACP</td></tr>
+        <tr><td>Vim</td><td>C, terminal</td><td>10&ndash;15 MB</td><td>~15 ms</td><td>plugin</td><td>plugin</td><td>&mdash;</td></tr>
+        <tr><td>Neovim</td><td>C + Lua, terminal</td><td>10&ndash;20 MB</td><td>~150 ms</td><td>&#10003;</td><td>plugin</td><td>plugin</td></tr>
+        <tr><td>Sublime Text</td><td>C++, native GUI</td><td>100&ndash;250 MB</td><td>250&ndash;500 ms</td><td>package</td><td>package</td><td>&mdash;</td></tr>
+        <tr><td>Zed</td><td>Rust, GPU UI</td><td>200&ndash;450 MB</td><td>300&ndash;600 ms</td><td>&#10003;</td><td>&#10003;</td><td>&#10003;</td></tr>
+        <tr><td>VS Code</td><td>Electron (Chromium + Node)</td><td>1.1&ndash;1.4 GB</td><td>3&ndash;5 s</td><td>extension</td><td>&#10003;</td><td>extension</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="source">flint: measured on an Apple M3 Pro (macOS, 36 GB), median of 20 launches with a clean config with
+    <a href="https://github.com/flint-editor/flint/blob/main/tools/startup-stats.md">tools/startup-stats</a>, memory with a project open.
+    Other editors: published figures from <a href="https://px0.ai/benchmarks/">px0.ai/benchmarks</a> (Linux, 8-core x86-64, 32 GB, default GUI setups), not re-measured on our hardware, so read them as orders of magnitude.
+    Bars use the upper end of each range.</p>
+</section>
+
+<!-- extensions -->
+<section class="shell ext-sec" id="extensions">
+  <div class="ext-intro">
+    <p class="eyebrow">Extensions</p>
+    <h2>Native extensions,<br><span class="dim">kept on a short leash.</span></h2>
+    <p class="body">Extensions are small programs in Go, Rust, C or C++ that talk to flint over stdin and stdout. Each declares what it may touch (open files, the project, the network, which programs it runs) and flint confines it to exactly that, with Landlock on Linux and the sandbox on macOS.</p>
+    <ol class="timeline">
+      <li><b>Open the extensions menu</b><span>the puzzle piece in the title bar</span></li>
+      <li><b>Browse or paste a repo</b><span>pick from the index, or Install from GitHub&hellip; with <code>flint-editor/lsp</code></span></li>
+      <li><b>Approve and go</b><span>checksums verified, permissions shown, then Add; updates arrive on their own</span></li>
+    </ol>
+  </div>
+  <div class="ext-list">
+    <a href="https://github.com/flint-editor/lsp"><b>lsp</b><span>Language servers, fully wired</span></a>
+    <a href="https://github.com/flint-editor/debug"><b>debug</b><span>Delve, debugpy, js-debug, lldb-dap</span></a>
+    <a href="https://github.com/flint-editor/tests"><b>tests</b><span>Run, debug and cover your tests</span></a>
+    <a href="https://github.com/flint-editor/jupyter"><b>jupyter</b><span>Notebooks with real kernels</span></a>
+    <a href="https://github.com/flint-editor/docker"><b>docker</b><span>Containers, images, volumes, Colima</span></a>
+    <a href="https://github.com/flint-editor/flow-icons"><b>flow-icons</b><span>Flow file icons</span></a>
+    <a href="https://github.com/flint-editor/material-icons"><b>material-icons</b><span>Material file icons</span></a>
+    <a class="own" href="https://github.com/flint-editor/template-rust"><b>Build your own</b><span>template-rust &middot; template-go &middot; <code>flint new-extension</code></span></a>
+  </div>
+</section>
+
+<!-- final -->
+<section class="shell final">
+  <h2>Ten seconds from now,<br><span class="grad">you could be editing.</span></h2>
+  <div class="line big">
+    <code>curl -fsSL https://github.com/flint-editor/flint/releases/latest/download/install.sh | sh</code>
+    <button class="copy" type="button" aria-label="Copy the install command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button>
+  </div>
+  <div class="final-links">
+    <a class="btn solid" href="https://github.com/flint-editor/flint/releases/latest">Download</a>
+    <a class="btn" href="https://github.com/flint-editor/flint/blob/main/docs/guide.md">Read the guide</a>
+  </div>
+</section>
+</main>
+
+<footer class="foot">
+  <div class="shell foot-row">
+    <span class="brand small"><svg class="spark" viewBox="0 0 24 24" aria-hidden="true"><path d="M13.5 1 5 13.2h5.6L9.4 23 19 9.8h-5.7L13.5 1Z"/></svg>flint</span>
+    <span class="muted">Open source, MIT &middot; no telemetry &middot; <span data-version>latest</span></span>
+    <nav>
+      <a href="https://github.com/flint-editor/flint">GitHub</a>
+      <a href="https://github.com/flint-editor">Extensions</a>
+      <a href="https://github.com/flint-editor/flint/blob/main/docs/guide.md">Guide</a>
+      <a href="https://github.com/flint-editor/flint/issues">Report a bug</a>
+    </nav>
+  </div>
+</footer>
+<script src="site.js"></script>
+</body>
+</html>

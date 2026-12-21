@@ -1,0 +1,151 @@
+# Build and test flint on the three systems it runs on. Runs on pull requests, on pushes to any
+# branch but main/master, by hand, and from release.yml (workflow_call) before every release, so a
+# release is only published from a commit that passed all of this.
+name: ci
+
+on:
+  push:
+    branches-ignore: [main, master]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  linux:
+    name: Linux (build + tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ubuntu package indexes
+        timeout-minutes: 3
+        run: sudo bash tools/setup-linux-desktop.sh update
+      - name: Desktop tools
+        timeout-minutes: 7
+        run: sudo bash tools/setup-linux-desktop.sh install
+      - name: Build
+        run: ./build.sh test
+      - name: Editor tests (independent suites in parallel, one worker a core)
+        shell: bash
+        env:
+          FLINT_TEST_ARTIFACTS: build/stabilization/linux
+        run: set -o pipefail; FLINT_TEST_JOBS=$(nproc) tests/run.sh 2>&1 | tee build/editor-tests.log
+      - name: Window placement across restarts
+        run: |
+          python3 tests/linux-window-state.py
+          python3 tests/x11-window-race.py
+          python3 tests/wayland-window-state.py
+      - name: Installer and download failures
+        run: |
+          sh tests/install.sh
+          python3 tests/install-download.py
+      - name: Native file launches, scrolling, keypad, input methods, focus, dark mode
+        run: |
+          for t in linux-launch linux-scroll linux-keypad linux-ime linux-focus linux-appearance; do
+            python3 tests/$t.py
+            python3 tests/$t.py --wayland
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-tests
+          path: |
+            build/editor-tests.log
+            build/stabilization/
+
+  macos:
+    name: macOS (build + tests)
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: ./build.sh test
+      - name: Editor tests and Finder launches (independent suites in parallel)
+        shell: bash
+        env:
+          FLINT_TEST_ARTIFACTS: build/stabilization/macos
+        run: set -o pipefail; FLINT_TEST_JOBS=$(sysctl -n hw.ncpu) tests/run.sh 2>&1 | tee build/editor-tests.log
+      - name: Installer and download failures
+        run: |
+          sh tests/install.sh
+          python3 tests/install-download.py
+          python3 tests/mac-defaults.py
+      - name: System dark mode
+        env:
+          FLINT_TEST_SYSTEM_APPEARANCE: '1'
+        run: python3 tests/mac-appearance.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-tests
+          path: |
+            build/editor-tests.log
+            build/stabilization/
+
+  windows:
+    name: Windows (build + tests)
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache/restore@v4
+        id: llvm-cache
+        with:
+          path: build/llvm
+          key: llvm-windows-x64-23.1.2
+      - name: LLVM
+        shell: pwsh
+        timeout-minutes: 20
+        run: tools/setup-windows-llvm.ps1
+      - uses: actions/cache/save@v4
+        if: steps.llvm-cache.outputs.cache-hit != 'true'
+        with:
+          path: build/llvm
+          key: llvm-windows-x64-23.1.2
+      - name: Build
+        id: build
+        run: python tools/build-windows.py test
+      - name: Window placement across restarts
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tests/windows-window-state.py
+      - name: Extension startup and scheduling
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          FLINT_TEST_EXE: build/windows/flint.com
+        run: python tests/ext-scheduling.py -v
+      - name: Native tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          FLINT_TEST_ARTIFACTS: build/stabilization/windows
+        run: python tests/windows.py
+      - name: System dark mode
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          FLINT_TEST_SYSTEM_APPEARANCE: '1'
+        run: python tests/windows-appearance.py
+      - name: Package
+        id: package
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python tools/package-windows.py
+      - name: Installer tests
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: python tests/windows-install.py
+      - name: Updater tests
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: python tests/windows-update.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-tests
+          path: build/stabilization/
