@@ -364,10 +364,11 @@ class UI(host.Host):
                        'wait 300', 'print-ext-page', 'cmd hello.say', 'wait 300', 'wait 300', 'print-doc'], exts=exts)
         self.assertEqual(out[0], 'install=asking')
         self.assertEqual(out[1], 'dialog=Add “Hello”?')
-        self.assertEqual(out[2], 'text=Version 1.2.0 from github.com/demo/hello. It can read and change the files you have '
-                                 'open, read the files in your project.')
-        self.assertEqual(out[3], 'Not in the flint extensions index: nobody has reviewed it.')
-        self.assertEqual(out[4], 'button=Add extension')
+        self.assertEqual(out[2:6], ['text=Version 1.2.0 from github.com/demo/hello', 'It can:',
+                                    '\u2022 read and change the files you have open',
+                                    '\u2022 read the files in your project'])
+        self.assertEqual(out[6], 'Not in the flint extensions index: nobody has reviewed it.')
+        self.assertEqual(out[7], 'button=Add extension')
         self.assertTrue((exts / 'demo/hello/extension.ini').exists())
         self.assertFalse(any(p.name.startswith('.install') for p in exts.iterdir()))
         self.assertIn('hihello world', out)
@@ -462,7 +463,7 @@ class UI(host.Host):
                        'ext-remove hello', 'print-dialog', 'dialog no'], exts=exts)
         cut = 'a' + '€' * 39 + '…'
         self.assertEqual(out[1], 'dialog=Add “' + cut + '”?')
-        self.assertEqual(out[5], 'dialog=Remove “' + cut + '”?')
+        self.assertIn('dialog=Remove “' + cut + '”?', out)
 
     def test_the_details_page_follows_a_reinstall(self):
         self.release()

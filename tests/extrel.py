@@ -147,9 +147,10 @@ class Releases:
 class Server:
     """GitHub's answers for a Releases tree, on 127.0.0.1 (use as a context manager)."""
 
-    def __init__(self, releases):
+    def __init__(self, releases, slow=0):
         self.releases = releases
         rel = releases
+        delay = slow        # seconds before an archive's bytes (the Extensions page's install progress)
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -177,6 +178,9 @@ class Server:
                     if parts[2:4] == ['releases', 'download'] and len(parts) == 6:
                         f = rel.root.joinpath(*parts)
                         if f.is_file():
+                            if delay and body and f.name.endswith('.tar.gz'):
+                                import time
+                                time.sleep(delay)
                             data = f.read_bytes()
                             self.send_response(200)
                             self.send_header('Content-Length', str(len(data)))

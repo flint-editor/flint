@@ -39,8 +39,14 @@ ENDSTRUCT IR_SIZE
 in_out: .zero SB_SIZE           # the job's output
 in_sb: .zero SB_SIZE            # scratch: paths, the dialog's strings, the record
 in_words: .zero SB_SIZE         # what an update asks for in addition
+in_needs: .zero SB_SIZE         # what it can do, in words joined by ", " (needs_lines splits them)
 in_title: .zero 256             # the dialog's question
 in_text: .zero 4096             # its lines
+xp_tmp: .zero 4096              # the running job's folder (ext_install_progress)
+xp_total: .quad 0               # the archive's size its server gave ("size N"), or 0
+xf_owner: .zero 104             # the last install that failed, and why (ext_install_progress)
+xf_name: .zero 104
+xf_err: .zero 504
 in_pid: .long 0
 ib_n: .long 0                   # requests in the batch
 ib_cur: .long 0                 # the one the job works on
@@ -505,6 +511,7 @@ batch_add:
     PROLOGUE
     mov r12, rdi
     mov r13, rsi
+    mov byte ptr [rip + xf_owner], 0    # a new install: the last failure is no longer the news
     xor eax, eax
     mov ecx, [rip + ib_n]
     cmp ecx, IQ_MAX
@@ -877,6 +884,271 @@ on_install_job:
 9:  mov dword ptr [rip + g_dirty], 1
     EPILOGUE
 
+# ---------------- progress (the Extensions page) ----------------
+
+# FN ext_install_progress(full cstr "owner/name") -> eax XPS_*: 0 not in the batch, 1 waiting, 2
+#   downloading, 3 verifying, 4 unpacking, 5 asking (Add or Cancel), 6 failed; rdx the bytes downloaded
+#   so far (2), rcx why it failed (6, a cstr). The job's "tmp DIR" and "stage …" lines tell how far it
+#   got (runtime/jobs/extinstall.sh); the download is DIR/a.tgz.
+FN ext_install_progress
+    PROLOGUE 232
+    mov r14, rdi
+    mov byte ptr [rsp], 0       # owner and name empty until parsed (.Lxp_none compares them)
+    lea r15, [rsp]
+    # owner and name apart
+    xor ecx, ecx
+1:  mov al, [r14 + rcx]
+    test al, al
+    jz .Lxp_none
+    cmp al, '/'
+    je 2f
+    cmp ecx, 100
+    jae .Lxp_none
+    mov [rsp + rcx], al
+    inc ecx
+    jmp 1b
+2:  mov byte ptr [rsp + rcx], 0
+    lea r15, [r14 + rcx + 1]    # the name
+    xor r12d, r12d
+3:  cmp r12d, [rip + ib_n]
+    jae .Lxp_none
+    mov edi, r12d
+    call req_at
+    mov rbx, rax
+    inc r12d
+    lea rdi, [rbx + IR_owner]
+    lea rsi, [rsp]
+    call same_ci
+    test eax, eax
+    jz 3b
+    lea rdi, [rbx + IR_name]
+    mov rsi, r15
+    call same_ci
+    test eax, eax
+    jz 3b
+    mov eax, [rbx + IR_state]
+    cmp eax, IRS_QUEUED
+    jne 4f
+    mov eax, 1
+    jmp .Lxp_ret0
+4:  cmp eax, IRS_STAGED
+    jne 5f
+    mov eax, 5
+    jmp .Lxp_ret0
+5:  cmp eax, IRS_FAILED
+    jne 6f
+    mov rcx, [rbx + IR_err]
+    test rcx, rcx
+    jnz 51f
+    lea rcx, [rip + .Le_unknown]
+51: mov eax, 6
+    xor edx, edx
+    EPILOGUE
+6:  cmp eax, IRS_RUNNING
+    jne .Lxp_none
+    # running: the job's lines so far
+    call progress_scan          # eax the stage (2..4), [rsp + 112..] the tmp folder or ""
+    mov r13d, eax
+    xor edx, edx
+    cmp r13d, 2
+    jne 7f
+    cmp byte ptr [rip + xp_tmp], 0
+    je 7f
+    lea rdi, [rip + xp_tmp]
+    call strlen
+    lea rdi, [rip + xp_tmp]
+    lea rsi, [rdi + rax]
+    lea rdi, [rsi]
+    lea rsi, [rip + .Lxp_atgz]
+    call cstr_copy
+    lea rdi, [rip + xp_tmp]
+    call file_stamp             # rdx its size (0 while it is missing)
+    push rdx
+    push rdx
+    lea rdi, [rip + xp_tmp]
+    call strlen
+    lea rdi, [rip + xp_tmp]
+    mov byte ptr [rdi + rax - 6], 0     # drop "/a.tgz" again
+    pop rdx
+    pop rdx
+7:  mov eax, r13d
+    EPILOGUE
+.Lxp_none:
+    # not in the batch: the last one that failed?
+    cmp byte ptr [rip + xf_owner], 0
+    je 8f
+    lea rdi, [rip + xf_owner]
+    lea rsi, [rsp]
+    call same_ci
+    test eax, eax
+    jz 8f
+    lea rdi, [rip + xf_name]
+    mov rsi, r15
+    call same_ci
+    test eax, eax
+    jz 8f
+    mov eax, 6
+    xor edx, edx
+    lea rcx, [rip + xf_err]
+    EPILOGUE
+8:  xor eax, eax
+.Lxp_ret0:
+    xor edx, edx
+    EPILOGUE
+
+# progress_scan() -> eax 2 downloading, 3 verifying, 4 unpacking (the last "stage" line of the job's
+#   output so far; 2 before any); xp_tmp the "tmp" line's folder, or ""
+progress_scan:
+    PROLOGUE
+    mov byte ptr [rip + xp_tmp], 0
+    mov qword ptr [rip + xp_total], 0
+    mov r12d, 2
+    mov rbx, [rip + in_out + SB_ptr]
+    mov r13, [rip + in_out + SB_len]
+    test rbx, rbx
+    jz 9f
+    xor r14d, r14d              # the line's start
+1:  cmp r14, r13
+    jae 9f
+    lea rdi, [rbx + r14]
+    mov rcx, r13
+    sub rcx, r14                # bytes left
+    # the line's length
+    xor edx, edx
+2:  cmp rdx, rcx
+    jae 3f
+    cmp byte ptr [rdi + rdx], 10
+    je 3f
+    inc rdx
+    jmp 2b
+3:  lea r15, [r14 + rdx + 1]    # the next line
+    test rdx, rdx               # Windows' job (PowerShell) ends its lines CR LF: the CR is not the line's
+    jz 31f                      #   (a "tmp" folder kept it and Cancel removed nothing)
+    cmp byte ptr [rdi + rdx - 1], 13
+    jne 31f
+    dec rdx
+31: cmp rdx, 4
+    jbe 8f
+    cmp dword ptr [rdi], 0x20706d74     # "tmp "
+    jne 4f
+    lea rsi, [rdi + 4]
+    lea rcx, [rdx - 4]
+    cmp rcx, 4000
+    jae 8f
+    lea rdi, [rip + xp_tmp]
+    push rcx
+    push rcx
+    mov rdx, rcx
+    call memcpy
+    pop rcx
+    pop rcx
+    lea rax, [rip + xp_tmp]
+    mov byte ptr [rax + rcx], 0
+    jmp 8f
+4:  cmp dword ptr [rdi], 0x657a6973     # "size"
+    jne 41f
+    cmp byte ptr [rdi + 4], ' '
+    jne 41f
+    # its number
+    xor eax, eax
+    lea rsi, [rdi + 5]
+    lea r8, [rdi + rdx]
+42: cmp rsi, r8
+    jae 43f
+    movzx ecx, byte ptr [rsi]
+    sub ecx, '0'
+    cmp ecx, 9
+    ja 43f
+    imul rax, rax, 10
+    add rax, rcx
+    inc rsi
+    jmp 42b
+43: mov [rip + xp_total], rax
+    jmp 8f
+41: cmp rdx, 9
+    jb 8f
+    cmp dword ptr [rdi], 0x67617473     # "stag"
+    jne 8f
+    cmp word ptr [rdi + 4], 0x2065      # "e "
+    jne 8f
+    movzx eax, byte ptr [rdi + 6]
+    mov ecx, 2
+    cmp al, 'd'
+    je 5f
+    mov ecx, 3
+    cmp al, 'v'
+    je 5f
+    mov ecx, 4
+    cmp al, 'u'
+    jne 8f
+5:  mov r12d, ecx
+8:  mov r14, r15
+    jmp 1b
+9:  mov eax, r12d
+    EPILOGUE
+
+# FN ext_install_cancel(): ✕ on a download in progress: the job stops, its folder goes, the batch is
+#   forgotten (the card offers Install again, not Retry)
+FN ext_install_cancel
+    PROLOGUE
+    cmp dword ptr [rip + g_ext_install_state], 1
+    jne 9f
+    mov edi, [rip + in_fd]
+    test edi, edi
+    js 1f
+    call watch_remove
+    mov edi, [rip + in_fd]
+    SYS SYS_close
+    mov dword ptr [rip + in_fd], -1
+1:  mov edi, [rip + in_pid]
+    test edi, edi
+    jle 2f
+    mov esi, SIGTERM
+    call proc_kill
+    mov edi, [rip + in_pid]
+    xor esi, esi
+    call proc_wait
+    mov dword ptr [rip + in_pid], 0
+2:  call progress_scan          # xp_tmp: the job's folder, when it said so
+    cmp byte ptr [rip + xp_tmp], 0
+    je 3f
+    lea rdi, [rip + xp_tmp]
+    call file_remove_tree
+3:  lea rdi, [rip + in_out]
+    call sb_clear
+    call batch_reset
+    mov dword ptr [rip + g_ext_install_state], 0
+    mov byte ptr [rip + xf_owner], 0
+    lea rdi, [rip + .Lt_cancelled]
+    call app_toast
+    mov dword ptr [rip + g_dirty], 1
+9:  EPILOGUE
+
+# FN ext_install_total() -> rax the archive's size its server gave, or 0 (after ext_install_progress)
+FN ext_install_total
+    mov rax, [rip + xp_total]
+    ret
+
+# FN ext_install_downloading() -> eax 1 while an install, update or pack batch downloads (the title
+#   bar's extensions button shows it)
+FN ext_install_downloading
+    mov eax, [rip + g_ext_install_state]
+    cmp eax, 1
+    sete al
+    movzx eax, al
+    ret
+
+# FN extinstall_timeout() -> eax ms until the next frame while a download runs (its size and stage
+#   show on the Extensions page and the title bar), else -1
+FN extinstall_timeout
+    cmp dword ptr [rip + g_ext_install_state], 1
+    jne 1f
+    mov dword ptr [rip + g_dirty], 1
+    mov eax, 250
+    ret
+1:  mov eax, -1
+    ret
+
 # take_word(dst, max): r12's word (up to a space) into dst, r12 after it and its space
 take_word:
     xor ecx, ecx
@@ -905,6 +1177,19 @@ req_fail:
     mov rdi, r12
     call dup_cstr
     mov [rbx + IR_err], rax
+    # the Extensions page offers Retry with the reason after the batch has gone (ext_install_progress)
+    lea rdi, [rip + xf_owner]
+    lea rsi, [rbx + IR_owner]
+    mov ecx, 100
+    call copy_max
+    lea rdi, [rip + xf_name]
+    lea rsi, [rbx + IR_name]
+    mov ecx, 100
+    call copy_max
+    lea rdi, [rip + xf_err]
+    mov rsi, r12
+    mov ecx, 500
+    call copy_max
     mov rdi, [rbx + IR_tmp]
     test rdi, rdi
     jz 9f
@@ -1404,12 +1689,12 @@ source_line:
 4:  lea rdi, [rip + in_sb]
     lea rsi, [rip + .Lt_it_can]
     call sb_push_cstr
+    lea rdi, [rip + in_needs]
+    call sb_clear
     lea rdi, [rbx + IR_pv]
-    lea rsi, [rip + in_sb]
+    lea rsi, [rip + in_needs]
     call ext_needs_words
-    lea rdi, [rip + in_sb]
-    mov esi, '.'
-    call sb_push_byte
+    call needs_lines            # a line each, so the dialog stays narrow
     cmp dword ptr [rbx + IR_kind], IK_GITHUB
     jne 9f
     lea rsi, [rip + .Lt_reviewed]
@@ -1418,6 +1703,88 @@ source_line:
     lea rsi, [rip + .Lt_unreviewed]
 5:  lea rdi, [rip + in_sb]
     call sb_push_cstr
+9:  EPILOGUE
+
+# needs_lines(): in_needs ("read the files you have open, use the internet, run go dlv") onto in_sb as a
+#   line each ("\n• read the files you have open"); a list of programs keeps its first five names and
+#   says how many more ("run cargo rustc cc clang xcrun +7 more")
+needs_lines:
+    PROLOGUE
+    lea rdi, [rip + in_needs]
+    xor esi, esi
+    call sb_push_byte
+    mov rbx, [rip + in_needs + SB_ptr]
+1:  cmp byte ptr [rbx], 0
+    je 9f
+    lea rdi, [rip + in_sb]
+    lea rsi, [rip + .Lt_bullet]
+    call sb_push_cstr
+    # the item ends at ", " or the end
+    xor r12d, r12d
+2:  movzx eax, byte ptr [rbx + r12]
+    test eax, eax
+    jz 3f
+    cmp eax, ','
+    jne 21f
+    cmp byte ptr [rbx + r12 + 1], ' '
+    je 3f
+21: inc r12
+    jmp 2b
+3:  # "run A B C …": words after "run "
+    cmp r12, 4
+    jbe 5f
+    cmp dword ptr [rbx], 0x206e7572     # "run "
+    jne 5f
+    lea r13, [rbx + 4]          # the programs
+    lea r14, [rbx + r12]        # the item's end
+    xor ecx, ecx                # words seen
+    mov r15, r13
+4:  cmp r15, r14
+    jae 5f                      # five or fewer: as it is
+    cmp byte ptr [r15], ' '
+    jne 41f
+    inc ecx
+    cmp ecx, 5
+    je 42f
+41: inc r15
+    jmp 4b
+42: # cut after the fifth name; count the rest
+    xor ecx, ecx
+    mov rax, r15
+43: cmp rax, r14
+    jae 44f
+    cmp byte ptr [rax], ' '
+    jne 431f
+    inc ecx
+431: inc rax
+    jmp 43b
+44: push rcx
+    push rcx
+    lea rdi, [rip + in_sb]
+    mov rsi, rbx
+    mov rdx, r15
+    sub rdx, rbx
+    call sb_push
+    lea rdi, [rip + in_sb]
+    lea rsi, [rip + .Lt_more_pre]
+    call sb_push_cstr
+    pop rsi
+    pop rcx
+    lea rdi, [rip + in_sb]
+    call sb_push_u64
+    lea rdi, [rip + in_sb]
+    lea rsi, [rip + .Lt_more_post]
+    call sb_push_cstr
+    jmp 6f
+5:  lea rdi, [rip + in_sb]
+    mov rsi, rbx
+    mov rdx, r12
+    call sb_push
+6:  add rbx, r12
+    cmp byte ptr [rbx], ','
+    jne 1b
+    add rbx, 2
+    jmp 1b
 9:  EPILOGUE
 
 # text_from_sb(): in_sb into in_text (cut to its size)
@@ -2394,6 +2761,8 @@ remove_commit:
 .Lq_mark: .asciz "?"
 .Lq_to: .asciz " to "
 .Lb_add: .asciz "Add extension"
+.Lxp_atgz: .asciz "/a.tgz"
+.Lt_cancelled: .asciz "Install cancelled"
 .Lb_update: .asciz "Update"
 .Lb_remove: .asciz "Remove"
 .Lt_getting: .asciz "Getting "
@@ -2405,7 +2774,10 @@ remove_commit:
 .Lt_from_folder: .asciz " from the folder "
 .Lt_linked: .asciz ", linked to the folder "
 .Lt_development: .asciz " (development)"
-.Lt_it_can: .asciz ". It can "
+.Lt_it_can: .asciz "\nIt can:"
+.Lt_bullet: .asciz "\n\342\200\242 "
+.Lt_more_pre: .asciz " +"
+.Lt_more_post: .asciz " more"
 .Lt_reviewed: .asciz "\nReviewed for the flint extensions index."
 .Lt_unreviewed: .asciz "\nNot in the flint extensions index: nobody has reviewed it."
 .Lt_nobody: .asciz "Not in the flint extensions index: nobody has reviewed this version."

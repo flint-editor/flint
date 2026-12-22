@@ -271,6 +271,7 @@ set_project:
     call explorer_set_root
     call agents_set_project
     call filelist_prewarm       # go to file's rows are ready when it first opens (filelist.s)
+    call watch_project_flint    # launch.ini changed on disk is listed again (watch.s)
     call session_remember_project
     mov dword ptr [rip + g_dirty], 1
     EPILOGUE
@@ -1484,8 +1485,11 @@ FN app_tab_label
     jne 71f
     lea rax, [rip + .Ldap_tab]
 71: cmp qword ptr [rcx + TAB_kind], TAB_COLORS   # the Color Scheme page (cspage.s)
-    jne 8f
+    jne 72f
     lea rax, [rip + .Lcs_tab]
+72: cmp qword ptr [rcx + TAB_kind], TAB_ACPREG   # the ACP registry's Add an agent page (acpreg.s)
+    jne 8f
+    lea rax, [rip + .Lacpreg_tab]
 8:  ret
 
 # app_detect_lang(doc)
@@ -2521,6 +2525,8 @@ FN focused_field
     je extpage_field
     cmp eax, FOCUS_LSP_SEARCH   # the Language Servers page's search
     je lsppage_field
+    cmp eax, FOCUS_ACPREG_SEARCH    # the Add an agent page's search
+    je acpreg_field
     cmp eax, FOCUS_CS_HEX       # the Color Scheme page's picker fields
     je cspage_field
     cmp eax, FOCUS_EXPLORER     # a file or folder being named in the tree
@@ -2666,11 +2672,20 @@ FN app_on_key
     jnz 9f
     jmp .Lk_bind
 42: cmp eax, FOCUS_LSP_SEARCH   # the Language Servers page's search
-    jne 43f
+    jne 421f
     mov edi, r12d
     mov esi, r13d
     mov edx, r14d
     call lsppage_key
+    test eax, eax
+    jnz 9f
+    jmp .Lk_bind
+421: cmp eax, FOCUS_ACPREG_SEARCH   # the Add an agent page's search
+    jne 43f
+    mov edi, r12d
+    mov esi, r13d
+    mov edx, r14d
+    call acpreg_key
     test eax, eax
     jnz 9f
     jmp .Lk_bind
@@ -3089,6 +3104,7 @@ timeout_fns:
     .quad mermaid_timeout       # while a preview's diagram is drawn (mermaid.s)
     .quad tools_timeout         # AI: tool calls waiting for the user (tools.s)
     .quad watch_timeout
+    .quad extinstall_timeout    # the Extensions page's download progress (extinstall.s)
     .quad tip_timeout
     .quad palette_timeout
     .quad editor_timeout
@@ -4006,12 +4022,20 @@ FN center_draw
     call dappage_draw
     EPILOGUE
 113: cmp qword ptr [rax + TAB_kind], TAB_COLORS  # the Color Scheme page (cspage.s)
-    jne 12f
+    jne 114f
     mov edi, [rip + g_editor_rect]
     mov esi, [rip + g_editor_rect + 4]
     mov edx, [rip + g_editor_rect + 8]
     mov ecx, [rip + g_editor_rect + 12]
     call cspage_draw
+    EPILOGUE
+114: cmp qword ptr [rax + TAB_kind], TAB_ACPREG  # the ACP registry's Add an agent page (acpreg.s)
+    jne 12f
+    mov edi, [rip + g_editor_rect]
+    mov esi, [rip + g_editor_rect + 4]
+    mov edx, [rip + g_editor_rect + 8]
+    mov ecx, [rip + g_editor_rect + 12]
+    call acpreg_draw
     EPILOGUE
 12: cmp qword ptr [rax + TAB_kind], TAB_VIEW
     jne 13f
@@ -7858,6 +7882,7 @@ FN cmd_move_line_down
 .Llsp_tab: .asciz "Language Servers"
 .Ldap_tab: .asciz "Debug Adapters"
 .Lcs_tab: .asciz "Color Scheme"
+.Lacpreg_tab: .asciz "Add an agent"
 .Lsettings: .asciz "Settings"
 .Lpinned_stays: .asciz "The tab is pinned: unpin it to close it"
 .Lrestart_link: .asciz "flint://file"

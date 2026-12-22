@@ -86,9 +86,9 @@ class Updates(host.Host):
         out = self.install('demo/hello@0.1.0')
         self.assertEqual(out[0], 'install=asking')
         self.assertEqual(out[1], 'dialog=Add “Hello”?')
-        self.assertEqual(out[2], 'text=Version 0.1.0 from github.com/demo/hello. It can read and change the files you '
-                                 'have open.')
-        self.assertEqual(out[3], 'Not in the flint extensions index: nobody has reviewed it.')
+        self.assertEqual(out[2:5], ['text=Version 0.1.0 from github.com/demo/hello', 'It can:',
+                                    '\u2022 read and change the files you have open'])
+        self.assertEqual(out[5], 'Not in the flint extensions index: nobody has reviewed it.')
         self.assertIn('version=0.1.0 source=github tag=v0.1.0 previous=- link=no fresh=0', out)
         rec = self.record()
         self.assertEqual(rec['repository'], 'demo/hello')
@@ -191,8 +191,8 @@ class Updates(host.Host):
                        'open FLINT://Extension/demo/hello', 'wait-install', 'print-dialog', 'dialog no'])
         self.assertEqual(out[0], 'install=asking')
         self.assertEqual(out[1], 'dialog=Add “Hello”?')
-        self.assertTrue(out[2].startswith('text=Version 0.1.0 from github.com/demo/hello.'), out)
-        self.assertTrue(out[7].startswith('text=Version 0.1.1 from github.com/demo/hello.'), out)
+        self.assertEqual(out[2], 'text=Version 0.1.0 from github.com/demo/hello', out)
+        self.assertIn('text=Version 0.1.1 from github.com/demo/hello', out)
         self.assertFalse((self.exts / 'demo').exists() and any((self.exts / 'demo').iterdir()))
 
     def test_an_archive_that_unpacks_past_64_mb_is_refused(self):

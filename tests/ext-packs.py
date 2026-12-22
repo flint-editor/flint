@@ -45,8 +45,8 @@ class Packs(updates.Updates):
                        'ext-install demo/essentials', 'wait-install', 'print-dialog', 'dialog yes', 'wait 300',
                        'print-toast', 'print-extensions', 'ext-page essentials', 'print-ext-page-more'])
         self.assertIn('dialog=Add “Essentials” and 1 extension?', out)
-        self.assertIn('text=Version 0.1.0 from github.com/demo/essentials. It can only use its own commands and '
-                      'settings.', out)
+        i = out.index('text=Version 0.1.0 from github.com/demo/essentials')
+        self.assertEqual(out[i + 1:i + 3], ['It can:', '\u2022 only use its own commands and settings'], out)
         self.assertIn('Two 0.1.0: read and change the files you have open, use the internet', out)
         self.assertIn('Could not get demo/three: no release of demo/three for %s' % extrel.TARGET, out)
         self.assertIn('toast=Added Essentials and 1 extension', out)

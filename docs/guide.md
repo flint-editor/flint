@@ -97,6 +97,16 @@ acp.opencode = opencode acp
 (or give its full path); the words after it are its arguments. Without such a line the panel has
 nothing to start.
 
+**More agents…** (under the panel's cards, in New ▾, or **Agents: Add an Agent from the ACP Registry**)
+opens the **Add an agent** page: every agent the [ACP registry](https://agentclientprotocol.com/registry)
+lists, with a search and filters (added or not, npx, uvx or a download, sign-in in the browser or a
+terminal). An agent's details say how flint runs it, how it signs in and what the registry's nightly
+check found (whether it starts; resume, session list, fork, model choice). **Add** writes `acp.NAME` for
+you: an npx or uvx agent at once; a download for your system is fetched, checked against the
+registry's sha256 and unpacked into `~/.local/share/flint/agents/ID/VERSION` first (macOS and Linux),
+and a newer version in the registry shows **Update**. The registry is fetched when the page opens and
+its copy is over an hour old, or on **Refresh**; without a network the last copy serves.
+
 **+ NAME** opens a new conversation: write the first prompt in the box and press Enter. The reply
 streams in as Markdown (headings, lists, tables, code with highlighting), with the agent's thinking,
 its plan, its tool calls and the diffs of its edits as rows of their own. **Stop** cancels the turn.
@@ -1644,7 +1654,7 @@ first start.
 
 #### Language Servers
 
-**View Language Servers** (command palette, and the Language Server extension's title-bar button)
+**View Language Servers** (command palette, and the run widget's More menu)
 opens a page of the language servers the Language Server
 extension (`flint-editor/lsp`) runs for the window. Each row shows the server, its version and, when a
 newer one can be installed, **Update available**; a dot on its badge and the first word under its
@@ -1675,7 +1685,7 @@ when the extension sends the list again.
 The status bar shows the language server of the file on screen: a dot in its state's color and
 its name; a click opens its page.
 
-**View Debug Adapters** is the same page for the Debug extension's adapters: Delve, debugpy (in the
+**View Debug Adapters** (View Debuggers in the run widget's More menu) is the same page for the Debug extension's adapters: Delve, debugpy (in the
 project's virtual environment), js-debug and lldb-dap, each Ready, Not installed or Off, with
 **Update available**, Browse and Updates. Delve installs into the extension's state folder (tried
 before the `dlv` on your PATH), js-debug's release is unpacked there (a copy in
@@ -1976,7 +1986,7 @@ configurations: the configuration F5 starts, then **Run** (as Ctrl+F5) and **Deb
 of it, also while another one is paused), and **Stop** while a session lives. A click on the
 configuration lists launch.ini's configurations, the one F5 starts with a check after it, then
 **Edit Configurations…** (Open Launch Configurations) and **Add Configuration…**; **More** (⋮) has
-Run and Debug of it, Stop, those two and View Breakpoints. The buttons' tooltips name the
+Run and Debug of it, Stop, those two and View Breakpoints, then View Language Servers and View Debuggers. The buttons' tooltips name the
 configuration ("Debug 'Run server'"). A configuration that runs has a dot before its name, in the
 widget and in its menu (green; the warning's colour while it is paused in the debugger); with two
 runs or more the status bar says how many after the session's state ("3 running"). Stop stops the configuration the widget shows;

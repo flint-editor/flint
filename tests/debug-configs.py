@@ -71,6 +71,61 @@ class Configs(debughost.DebugHost):
         self.assertEqual([l for l in out[:cut] if l.startswith('widget ')], [], out)
         self.assertEqual(len([l for l in out[cut:] if l.startswith('widget ')]), 4, out)
 
+    def run_changing(self, actions, change):
+        """the editor run with the script; change() is called once its first status= line is out (a
+        change made on disk by something else than flint while it runs)"""
+        import subprocess
+        script = self.work / 'actions.rsc'
+        opens = ['open ' + (self.proj / 'a.c').as_posix()]
+        script.write_text('\n'.join(['wait 100', *opens, *actions, 'quit']) + '\n', encoding='utf-8')
+        args = [str(debughost.EXE), self.proj.as_posix(), '--headless', '1000x600', '--scale', '1',
+                '--extensions', str(debughost.EXTS), '--script', script.as_posix()]
+        p = subprocess.Popen(args, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        out = []
+        try:
+            while True:
+                line = p.stdout.readline().decode('utf-8', errors='replace')
+                if not line:
+                    break
+                out.append(line.rstrip('\n'))
+                if line.startswith('status='):
+                    change()
+                    break
+            rest, _ = p.communicate(timeout=60)
+            out += rest.decode('utf-8', errors='replace').splitlines()
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.communicate()
+        return out
+
+    def test_the_status_bar_follows_launch_ini_changed_on_disk(self):
+        # launch.ini rewritten by something else than flint (git checkout, an agent, another editor)
+        # was listed again only after a file was saved in flint
+        self.scenario()
+        ini = self.launch_ini('[First]\ntype = fake\nprogram = scenario.json\n')
+        out = self.run_changing(['wait 300', 'print-configs', 'wait 1500', 'print-configs'],
+                                lambda: ini.write_text('[Renamed]\ntype = fake\nprogram = scenario.json\n'))
+        status = [l for l in out if l.startswith('status=')]
+        self.assertEqual(status, ['status=\u25b6 First', 'status=\u25b6 Renamed'], out)
+        self.assertIn('config=Renamed', out)
+
+    def test_a_flint_folder_made_later_is_watched(self):
+        # no .flint when the project opened: the folder and its launch.ini come later
+        self.scenario()
+        flint = self.proj / '.flint'
+        if flint.exists():
+            import shutil
+            shutil.rmtree(flint)
+
+        def make():
+            flint.mkdir()
+            (flint / 'launch.ini').write_text('[Late]\ntype = fake\nprogram = scenario.json\n')
+
+        out = self.run_changing(['wait 300', 'print-configs', 'wait 1500', 'print-configs'], make)
+        status = [l for l in out if l.startswith('status=')]
+        self.assertEqual(status[-1], 'status=\u25b6 Late', out)
+
 
 if __name__ == '__main__':
     unittest.main()

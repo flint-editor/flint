@@ -943,8 +943,10 @@ class PickerTest(AcpCase):
         self.assertEqual(self.command('print-acp-pick').splitlines()[0], 'agents=0 pick=-')
         self.command('acp-pick menu')
         menu = self.menu()
-        self.assertEqual(menu, ['ADD AN AGENT', 'Claude Agent', 'Codex', 'Gemini CLI', 'OpenCode', 'Cursor',
-                                'Devin', 'Custom command\u2026', '-', 'Agent settings'])
+        self.assertEqual(menu, ['ADD AN AGENT', 'Claude Agent', 'Codex', 'Gemini CLI', 'GitHub Copilot', 'Cursor',
+                                'OpenCode', 'Cline', 'Devin', 'Qwen Code', 'Grok', 'Kimi Code', 'Goose', 'Kiro',
+                                'Junie', 'Mistral Vibe', 'Antigravity', 'More agents\u2026', 'Custom command\u2026', '-',
+                                'Agent settings'])
         self.command('key Escape')
         self.command('acp-pick preset opencode')        # into the config, picked, a thread of it opens
         self.assertIn('acp.opencode = opencode acp', self.config.read_text(encoding='utf-8'))
@@ -969,6 +971,28 @@ class PickerTest(AcpCase):
         self.assertIn('agents=2 pick=cursor', pick)
         self.assertIn('preset cursor on', pick)
         self.assertIn('preset devin on', pick)
+
+    def test_registry_presets_and_their_commands(self):
+        # the ACP registry's launch commands (agentclientprotocol/registry), npx ones without a pinned version
+        self.start(agents='')
+        want = {'codex': 'npx -y @agentclientprotocol/codex-acp', 'gemini': 'npx -y @google/gemini-cli --acp',
+                'copilot': 'npx -y @github/copilot --acp', 'cline': 'npx -y cline --acp',
+                'qwen': 'npx -y @qwen-code/qwen-code --acp', 'grok': 'npx -y @xai-official/grok agent stdio',
+                'kimi': 'npx -y @moonshot-ai/kimi-code acp', 'goose': 'goose acp', 'kiro': 'kiro-cli acp',
+                'junie': 'junie --acp=true', 'mistral': 'vibe-acp',
+                'antigravity': 'antigravity acp --process-per-session'}
+        for name, cmd in want.items():
+            self.command(f'acp-pick preset {name}')
+            self.assertIn(f'acp.{name} = {cmd}', self.config.read_text(encoding='utf-8'))
+        self.assertIn(f'agents={len(want)} ', self.command('print-acp-pick'))
+
+    def test_every_preset_has_its_own_mark(self):
+        # no well-known agent falls back to the spark (icon 9); only Codex wears the OpenAI knot
+        self.start(agents='')
+        marks = dict(l.split()[1:] for l in self.command('print-acp-pick').splitlines() if l.startswith('mark '))
+        self.assertEqual(len(marks), 16, marks)
+        self.assertNotIn('9', marks.values(), marks)
+        self.assertEqual(len(set(marks.values())), 16, marks)
 
     def test_several_agents_pick_which_one(self):
         self.start(agents=f'acp.fake = {PYTHON} {FAKE}\nacp.other = {PYTHON} {FAKE}\n')

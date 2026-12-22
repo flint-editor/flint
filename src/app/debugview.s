@@ -4788,7 +4788,8 @@ FN dview_anim_tick
     mov dword ptr [rip + g_dirty], 1
 1:  ret
 
-# rw_more(): the widget's More: Run, Debug, Stop while a session lives, Edit and Add Configuration
+# rw_more(): the widget's More: Run, Debug, Stop while a session lives, Edit and Add Configuration, View
+#   Breakpoints, then View Language Servers and View Debuggers
 rw_more:
     PROLOGUE
     lea rbx, [rip + rw_more_items]
@@ -4847,8 +4848,19 @@ rw_more:
     mov [rbx + 48], rax
     lea rax, [rip + cmd_debug_view_breakpoints]
     mov [rbx + 56], rax
-    mov qword ptr [rbx + 64], 0
+    lea rax, [rip + .Lrw_line]      # the language servers and debuggers flint runs: here, not in the
+    mov [rbx + 64], rax             #   Language Server extension's menu
     mov qword ptr [rbx + 72], 0
+    lea rax, [rip + .Lrw_lsps]
+    mov [rbx + 80], rax
+    lea rax, [rip + cmd_lsp_servers]
+    mov [rbx + 88], rax
+    lea rax, [rip + .Lrw_daps]
+    mov [rbx + 96], rax
+    lea rax, [rip + cmd_dap_adapters]
+    mov [rbx + 104], rax
+    mov qword ptr [rbx + 112], 0
+    mov qword ptr [rbx + 120], 0
     lea rdi, [rip + rw_more_run]    # the labels name the configuration
     call sb_clear
     lea rdi, [rip + rw_more_run]
@@ -7408,7 +7420,7 @@ rwenvs: .zero SB_SIZE           # the environments the menu lists, LF after each
 rwenv: .zero SB_SIZE            # " \302\267 NAME" after the configuration's name: the active environment
 rw_nenv: .long 0
 rw_rects: .zero 16 * 8          # icon (0: the configuration), x, y, w, as last drawn
-rw_more_items: .zero 16 * 12
+rw_more_items: .zero 16 * 14
 rw_more_run: .zero SB_SIZE
 rw_more_debug: .zero SB_SIZE
 rw_spin_last: .quad 0
@@ -7460,6 +7472,8 @@ rw_parts:                       # icon, color (theme slot), command, tooltip
 .Lrw_envsep: .asciz "  \302\267  "
 .Lrw_edit: .asciz "Edit Configurations\342\200\246"
 .Lrw_add: .asciz "Add Configuration\342\200\246"
+.Lrw_lsps: .asciz "View Language Servers\342\200\246"
+.Lrw_daps: .asciz "View Debuggers\342\200\246"
 .Lrw_addtask: .asciz "Add Task\342\200\246"
 .Lrw_widget: .asciz "widget "
 .Lrw_lit: .asciz " lit"

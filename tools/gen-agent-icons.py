@@ -73,5 +73,7 @@ def contours(filename):
             close(contour)
     return result
 
-data = {name: contours(ASSETS / f'{name.lower()}.svg') for name in ('CLAUDE', 'OPENAI', 'GROK', 'OPENCODE')}
+NAMES = ('CLAUDE', 'OPENAI', 'GROK', 'OPENCODE', 'GEMINI', 'CURSOR', 'DEVIN', 'GITHUBCOPILOT', 'CLINE', 'QWEN',
+         'KIMI', 'GOOSE', 'KIRO', 'JUNIE', 'MISTRAL', 'ANTIGRAVITY')
+data = {name: contours(ASSETS / f'{name.lower()}.svg') for name in NAMES}
 (ASSETS / 'contours.json').write_text(json.dumps(data, separators=(',', ':')) + '\n')

@@ -69,8 +69,8 @@ class Browse(updates.Updates):
         out = self.browse(['ext-browse-install demo/hello', 'wait-install', 'print-dialog', 'dialog yes',
                            'wait-ext hello running', 'print-ext-versions demo/hello', 'print-ext-browse'])
         self.assertIn('dialog=Add “Hello”?', out)
-        self.assertIn('text=Version 0.2.0 from github.com/demo/hello. It can read and change the files you have open.',
-                      out)
+        i = out.index('text=Version 0.2.0 from github.com/demo/hello')
+        self.assertEqual(out[i + 1:i + 3], ['It can:', '\u2022 read and change the files you have open'], out)
         self.assertIn('Reviewed for the flint extensions index.', out)
         self.assertIn('version=0.2.0 source=github tag=v0.2.0 previous=- link=no fresh=0', out)
         self.assertIn('demo/hello 0.2.0 button=installed', out)
@@ -224,12 +224,83 @@ class Browse(updates.Updates):
         self.assertIn('install=failed', out)        # not pinned: no release of it, and no crash
 
 
+    def test_a_failed_install_offers_retry_with_the_reason(self):
+        # the card's button said nothing about a failed install: it stayed Install
+        self.index()
+        self.rel.publish('demo', 'hello', files('0.2.9'), 'v0.2.0')   # not what the index reviewed
+        out = self.browse(['ext-browse-install demo/hello', 'wait-install', 'print-ext-browse'])
+        self.assertIn('demo/hello 0.2.0 button=retry', out)
+
+    def test_the_card_shows_the_install_while_it_runs(self):
+        # Install looked idle until the extension appeared: now the button says how far it got
+        import extrel as er
+        self.index()
+        with er.Server(self.rel, slow=1.5) as srv:
+            self.env['FLINT_EXT_BASE'] = srv.url
+            out = self.browse(['ext-browse-install demo/hello', 'wait 500', 'print-ext-browse', 'wait-install',
+                               'print-dialog', 'dialog yes', 'wait-ext hello running', 'print-ext-browse'])
+        lists = [i for i, l in enumerate(out) if l.startswith('index=')]
+        mid = out[lists[1]:lists[1] + 6]
+        self.assertTrue([l for l in mid if l.startswith('demo/hello 0.2.0 button=busy')], out)
+        self.assertIn('demo/hello 0.2.0 button=installed', out[lists[-1]:])
+
+
+    def test_the_segmented_tabs_and_updates(self):
+        # Installed (N) · Browse · Updates (N): Updates lists the installed ones with a newer version
+        self.config('check')
+        self.rel.publish('demo', 'hello', files('0.1.0'), 'v0.1.0')
+        self.install('demo/hello')
+        self.rel.publish('demo', 'hello', files('0.1.1'), 'v0.1.1')
+        self.rel.index({'demo/hello': self.rel.entry('demo', 'hello', 'v0.1.1', 'Hello', category='tools')})
+        out = self.ui(['wait-ext hello running', 'ext-check-updates', 'wait-ext-updates', 'print-ext-tab',
+                       'ext-tab updates', 'print-ext-tab', 'ext-tab browse', 'wait-index', 'print-ext-tab',
+                       'ext-tab installed', 'print-ext-tab'])
+        tabs = [l for l in out if l.startswith('tab=')]
+        self.assertEqual(tabs[0], 'tab=installed installed=1 updates=1 category=All categories=All,tools', out)
+        self.assertTrue(tabs[1].startswith('tab=updates installed=1 updates=1'), out)
+        self.assertIn('update hello', out)
+        self.assertTrue(tabs[2].startswith('tab=browse '), out)
+        self.assertTrue(tabs[3].startswith('tab=installed '), out)
+
+    def test_the_category_chips_narrow_browse(self):
+        self.index()                    # published first: the entries below carry their digests
+        self.index(**{'demo/hello': self.rel.entry('demo', 'hello', 'v0.2.0', 'Hello', needs='documents=write',
+                                                  category='tools'),
+                      'flint-editor/showcase': self.rel.entry('flint-editor', 'showcase', 'v0.1.2', 'Showcase',
+                                                             category='learning')})
+        out = self.browse(['ext-tab browse', 'print-ext-tab', 'ext-category tools', 'print-ext-tab',
+                           'print-ext-browse', 'ext-category All', 'print-ext-tab'])
+        tabs = [l for l in out if l.startswith('tab=')]
+        self.assertTrue(tabs[0].endswith('category=All categories=All,tools,learning'), out)
+        self.assertTrue(tabs[1].endswith('category=tools categories=All,tools,learning'), out)
+        lists = [i for i, l in enumerate(out) if l.startswith('index=')]
+        self.assertEqual(out[lists[-1] + 1:lists[-1] + 2], ['demo/hello 0.2.0 button=install'], out)
+        self.assertTrue(tabs[2].endswith('category=All categories=All,tools,learning'), out)
+
+    def test_cancel_stops_a_download(self):
+        # the ✕ on the progress: the job stops, its folder goes, the card offers Install again
+        import extrel as er
+        self.index()
+        with er.Server(self.rel, slow=3.0) as srv:
+            self.env['FLINT_EXT_BASE'] = srv.url
+            out = self.browse(['ext-browse-install demo/hello', 'wait 600', 'print-ext-browse',
+                               'ext-install-cancel', 'wait 300', 'print-ext-browse', 'print-toast'])
+        lists = [i for i, l in enumerate(out) if l.startswith('index=')]
+        busy = [l for l in out[lists[1]:lists[2]] if l.startswith('demo/hello 0.2.0 button=busy')]
+        self.assertTrue(busy, out)
+        if sys.platform != 'win32':                       # the Windows installer reports no size yet
+            self.assertIn(' / ', busy[0], out)            # the size its server gave: "Downloading 0 KB / 1 KB"
+        self.assertIn('demo/hello 0.2.0 button=install', out[lists[2]:], out)
+        self.assertIn('toast=Install cancelled', out)
+        self.assertFalse(list(self.exts.glob('.install-*')), list(self.exts.glob('*')))
+
 for _name in dir(host.Host):
     if _name.startswith('test_'):
         setattr(Browse, _name, None)
 for _name in dir(updates.Updates):
     if _name.startswith('test_'):
         setattr(Browse, _name, None)
+
 
 if __name__ == '__main__':
     unittest.main()

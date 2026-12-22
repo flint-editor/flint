@@ -61,9 +61,9 @@ root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 inc = os.path.join(root, 'src/flint.inc')
 with open(os.path.join(root, 'assets/icons/providers/contours.json')) as source:
     providers = json.load(source)
-    for name, contours in providers.items():
-        if name == 'OPENCODE':
-            continue
+    # the first providers keep their places; later ones are appended at the end (icon numbers stay)
+    for name in ('CLAUDE', 'OPENAI', 'GROK'):
+        contours = providers[name]
         ICONS.append((name, [('F', len(points), *[v for point in points for v in point])
                             for points in contours]))
 # explorer file icons (assets/icons/files, flattened by tools/file-icons.py): F_ and the file's name
@@ -290,6 +290,11 @@ ICONS.append(('PULL_REQUEST', [('W', 10), ('O', 32, 32, 11), ('O', 32, 96, 11), 
                               + line(g24([(6, 8), (6, 16)]))
                               + line(g24([(18, 16), (18, 8)]) + arc24(16, 8, 2, 0, -90) + g24([(11, 6)]))
                               + line(g24([(14, 9), (11, 6), (14, 3)]))))
+# the agents panel's later provider marks (assets/icons/providers, tools/gen-agent-icons.py), at the end so
+# the icons before keep their numbers
+for name in ('GEMINI', 'CURSOR', 'DEVIN', 'GITHUBCOPILOT', 'CLINE', 'QWEN', 'KIMI', 'GOOSE', 'KIRO', 'JUNIE',
+             'MISTRAL', 'ANTIGRAVITY'):
+    ICONS.append((name, [('F', len(points), *[v for point in points for v in point]) for points in providers[name]]))
 # icon_mask keys its cache by icon | size << 8
 assert len(ICONS) <= 256, len(ICONS)
 # the color names of file icons, in the order of their theme slots from T_ICON (src/app/theme.s)

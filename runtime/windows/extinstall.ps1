@@ -37,6 +37,10 @@ try { New-Item -ItemType Directory -Force -Path $root -ErrorAction Stop | Out-Nu
 $folder = Join-Path $root ('.install-' + [IO.Path]::GetRandomFileName().Replace('.', ''))
 try { New-Item -ItemType Directory -Path $folder -ErrorAction Stop | Out-Null } catch { Fail "cannot create a folder in $root" }
 $tmp = $folder
+# how far it got, for the Extensions page, as the shell job says it (runtime/jobs/extinstall.sh): "tmp DIR"
+# (the download grows as DIR\a.tgz; Cancel removes DIR), "stage download", "size BYTES", "stage verify", "stage unpack"
+Write-Output "tmp $tmp"
+Write-Output 'stage download'
 $system = Join-Path $env:SystemRoot 'System32'
 $curl = Join-Path $system 'curl.exe'
 $tar = Join-Path $system 'tar.exe'
@@ -61,6 +65,12 @@ if ($kind -eq 'github') {
         $url = "$base/$owner/$name/releases/download/$tag"
     }
     $asset = "$name-$target.tar.gz"
+    # the archive's size when its server says (Content-Length after redirects): "Downloading N / M"
+    $head = & $curl -fsIL @proto --max-time 20 "$url/$asset" 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        $len = $head | Select-String -Pattern '^content-length:\s*(\d+)' | Select-Object -Last 1
+        if ($len) { Write-Output "size $($len.Matches[0].Groups[1].Value)" }
+    }
     & $curl -fsL @proto --max-time 120 --max-filesize 67108864 -o $archive "$url/$asset" 2>$null
     if ($LASTEXITCODE -ne 0) {
         if ($tag -eq 'latest') { Fail "no release of $owner/$name for $target" }
@@ -85,6 +95,7 @@ if ($kind -eq 'github') {
     & $tar -czf $archive -C $file . 2>$null
     if ($LASTEXITCODE -ne 0) { Fail 'the folder cannot be read' }
 } else { Fail 'unknown source' }
+Write-Output 'stage verify'
 # .NET directly: no module to load
 $have = ''
 try {
@@ -114,6 +125,7 @@ foreach ($entry in $entries) {
         Fail "the $what reaches outside itself"
     }
 }
+Write-Output 'stage unpack'
 $unpacked = Join-Path $tmp 'x'
 New-Item -ItemType Directory -Path $unpacked | Out-Null
 & $tar -xzf $archive -C $unpacked 2>$null

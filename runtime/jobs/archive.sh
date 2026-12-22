@@ -13,6 +13,11 @@ get() {
   elif command -v wget >/dev/null 2>&1; then wget -q -T 120 -O "$2" "$1"
   else fail "neither curl nor wget is installed"; fi
 }
+# size_of URL: the bytes its server says it has (Content-Length after redirects), or nothing
+size_of() {
+  if [ -n "$curl" ]; then curl -fsSIL $proto --max-time 20 "$1" 2>/dev/null
+  else wget -S --spider -T 20 "$1" 2>&1; fi | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } END { if (n + 0 > 0) print n + 0 }'
+}
 # where URL: where it redirects to
 where() {
   if [ -n "$curl" ]; then curl -fsS $proto -o /dev/null --max-time 20 -w '%{redirect_url}' "$1"
