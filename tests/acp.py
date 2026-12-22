@@ -943,8 +943,8 @@ class PickerTest(AcpCase):
         self.assertEqual(self.command('print-acp-pick').splitlines()[0], 'agents=0 pick=-')
         self.command('acp-pick menu')
         menu = self.menu()
-        self.assertEqual(menu, ['ADD AN AGENT', 'Claude Agent', 'Codex', 'Gemini CLI', 'OpenCode',
-                                'Custom command\u2026', '-', 'Agent settings'])
+        self.assertEqual(menu, ['ADD AN AGENT', 'Claude Agent', 'Codex', 'Gemini CLI', 'OpenCode', 'Cursor',
+                                'Devin', 'Custom command\u2026', '-', 'Agent settings'])
         self.command('key Escape')
         self.command('acp-pick preset opencode')        # into the config, picked, a thread of it opens
         self.assertIn('acp.opencode = opencode acp', self.config.read_text(encoding='utf-8'))
@@ -957,6 +957,18 @@ class PickerTest(AcpCase):
         self.assertIn('options=Retry|Open settings file', card)
         _, ok = self.reply('acp-pick preset nonesuch')
         self.assertFalse(ok)
+
+    def test_cursor_and_devin_presets(self):
+        self.start(agents='')
+        self.command('acp-pick preset devin')           # Devin and Cursor run their own ACP servers
+        self.assertIn('acp.devin = devin acp', self.config.read_text(encoding='utf-8'))
+        self.assertIn('pick=devin', self.command('print-acp-pick'))
+        self.command('acp-pick preset cursor')
+        self.assertIn('acp.cursor = cursor-agent acp', self.config.read_text(encoding='utf-8'))
+        pick = self.command('print-acp-pick')
+        self.assertIn('agents=2 pick=cursor', pick)
+        self.assertIn('preset cursor on', pick)
+        self.assertIn('preset devin on', pick)
 
     def test_several_agents_pick_which_one(self):
         self.start(agents=f'acp.fake = {PYTHON} {FAKE}\nacp.other = {PYTHON} {FAKE}\n')
