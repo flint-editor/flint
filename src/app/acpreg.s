@@ -89,6 +89,16 @@ ar_search: .zero TF_SIZE
 ar_detail: .quad 0              # the row whose details show, + 1; 0 the list
 ar_scroll: .long 0
 ar_content_h: .long 0
+ar_wide: .long 0                # the tab is wide: the list and the details side by side
+ar_sel: .quad 0                 # there, the chosen row + 1
+ar_lscroll: .long 0             # there, the list's own scroll
+ar_list_h: .long 0
+ar_cards: .long 0               # the facts go in group's cards
+ar_nolabel: .long 0             # the next fact without its label
+ar_cx0: .long 0                 # the cards' column
+ar_cy0: .long 0
+ar_cw0: .long 0
+ar_ch: .zero 4 * 4              # what each card's facts took, measured
 ar_show: .long 0                # 0 all, 1 added, 2 not added
 ar_runs: .long 0                # 0 any, 1 npx, 2 uvx, 3 download
 ar_sign: .long 0                # 0 any, 1 browser, 2 terminal
@@ -2145,7 +2155,22 @@ FN acpreg_draw
     mov edx, [rsp + 8]
     mov ecx, [rsp + 12]
     call gfx_clip_push
+    mov edi, 900                # a wide tab: the list and the details side by side
+    call sc
+    xor ecx, ecx
+    cmp [rsp + 8], eax
+    setge cl
+    mov [rip + ar_wide], ecx
+    test ecx, ecx
+    jz 0f
     mov edi, [rsp]
+    mov esi, [rsp + 4]
+    mov edx, [rsp + 8]
+    mov ecx, [rsp + 12]
+    call draw_split
+    call gfx_clip_pop
+    EPILOGUE
+0:  mov edi, [rsp]
     mov esi, [rsp + 4]
     mov edx, [rsp + 8]
     mov ecx, [rsp + 12]
@@ -2388,6 +2413,17 @@ draw_list:
 5:  M eax, MI_32
     add eax, [rip + g_mt + 4*MI_12]
     add [rip + ar_y], eax
+    call draw_filters
+    M eax, MI_32
+    add eax, [rip + g_mt + 4*MI_16]
+    add [rip + ar_y], eax
+    call draw_rows
+    EPILOGUE
+
+# draw_filters(): three groups of chips at ar_x, ar_y, each after its title; on a narrow column one button a
+#   group, "Show: All", that steps on; ar_y is left at the first line's top
+draw_filters:
+    PROLOGUE
     # the filters: three groups of chips; on a narrow tab one button a group, "Show: All", that steps on
     mov eax, [rip + ar_x]
     mov [rip + ar_bx], eax
@@ -2432,6 +2468,16 @@ draw_list:
 59: xor r12d, r12d              # the group
 6:  cmp r12d, 3
     jae 8f
+    lea rax, [rip + filter_titles]   # its title
+    mov r8, [rax + r12*8]
+    lea rdi, [rip + g_face_small]
+    mov esi, [rip + ar_bx]
+    mov edx, [rip + ar_y]
+    M ecx, MI_32
+    COLOR r9d, T_MUTED
+    call ui_text_c
+    add eax, [rip + g_mt + 4*MI_4]
+    mov [rip + ar_bx], eax
     lea rax, [rip + filter_groups]
     imul rcx, r12, 8 * 5
     lea r13, [rax + rcx]        # its words, 0 ended
@@ -2460,10 +2506,11 @@ draw_list:
     add [rip + ar_bx], eax
     inc r12d
     jmp 6b
-8:  M eax, MI_32
-    add eax, [rip + g_mt + 4*MI_16]
-    add [rip + ar_y], eax
-    # the agents the search and the filters leave
+8:  EPILOGUE
+
+# draw_rows(): the agents the search and the filters leave, from ar_y down
+draw_rows:
+    PROLOGUE
     xor ebx, ebx                # shown
     xor r12d, r12d
 9:  mov rdi, r12
@@ -2618,62 +2665,102 @@ right_part:
 9:  mov eax, [rsp + 4]
     EPILOGUE
 
-# draw_entry(i, row): a card: the mark, the name, version and how it runs, one line, and at the right its
-#   button or state; a click elsewhere on it opens its details
+# draw_entry(i, row): a row: the mark, the name, version and how it runs, one line, and at the right its
+#   button or state; a line under it; the chosen one (a wide tab) tinted with a bar at its left. A click
+#   elsewhere on it chooses it (a wide tab) or opens its details
 draw_entry:
     PROLOGUE 48
     mov r12d, edi
     mov rbx, rsi
     mov eax, [rip + ar_y]
     mov [rsp + 4], eax
-    lea edi, [r12 + ID_AR + 0x1000]   # the card itself: its details
+    M eax, MI_48
+    add eax, [rip + g_mt + 4*MI_8]
+    mov [rsp + 20], eax         # its height
+    lea edi, [r12 + ID_AR + 0x1000]   # the row itself
     mov esi, [rip + ar_x]
-    mov edx, eax
+    mov edx, [rsp + 4]
     mov ecx, [rip + ar_w]
-    M r8d, MI_64
+    mov r8d, [rsp + 20]
     call ui_hbtn
     mov [rsp + 16], eax
+    xor eax, eax                # chosen?
+    cmp dword ptr [rip + ar_wide], 0
+    je 1f
+    lea ecx, [r12 + 1]
+    cmp rcx, [rip + ar_sel]
+    sete al
+1:  mov [rsp + 24], eax
+    test eax, eax
+    jz 11f
+    COLOR eax, T_ACCENT         # an accent tint, and a bar at the left
+    and eax, 0xffffff
+    or eax, 0x2e000000
+    mov r8d, eax
     mov edi, [rip + ar_x]
     mov esi, [rsp + 4]
     mov edx, [rip + ar_w]
-    M ecx, MI_64
-    call card
+    mov ecx, [rsp + 20]
+    call gfx_fill
+    mov edi, [rip + ar_x]
+    mov esi, [rsp + 4]
+    M edx, MI_3
+    mov ecx, [rsp + 20]
+    COLOR r8d, T_ACCENT
+    call gfx_fill
+    jmp 12f
+11: test dword ptr [rsp + 16], UB_HOVER
+    jz 12f
     mov edi, [rip + ar_x]
     mov esi, [rsp + 4]
     mov edx, [rip + ar_w]
-    M ecx, MI_64
+    mov ecx, [rsp + 20]
+    COLOR r8d, T_HOVER
+    call gfx_fill
+12: mov edi, [rip + ar_x]       # the line under it
+    mov esi, [rsp + 4]
+    add esi, [rsp + 20]
+    dec esi
+    mov edx, [rip + ar_w]
+    mov ecx, 1
+    COLOR r8d, T_BORDER
+    call gfx_fill
+    mov edi, [rip + ar_x]
+    mov esi, [rsp + 4]
+    mov edx, [rip + ar_w]
+    mov ecx, [rsp + 20]
     call rect
     RSTR rbx, ARF_ID
     mov rsi, rax
     lea rdi, [rip + .Ls_entry]
-    call log_at
+    cmp dword ptr [rsp + 24], 0
+    je 13f
+    lea rdi, [rip + .Ls_entry_sel]
+13: call log_at
+    mov eax, [rsp + 20]         # the top of a 32 high thing in its middle
+    sub eax, [rip + g_mt + 4*MI_32]
+    sar eax, 1
+    add eax, [rsp + 4]
+    mov [rsp + 28], eax
     mov rdi, rbx                # the mark
     mov esi, [rip + ar_x]
     add esi, [rip + g_mt + 4*MI_16]
-    mov edx, [rsp + 4]
-    M eax, MI_64
-    sub eax, [rip + g_mt + 4*MI_32]
-    sar eax, 1
-    add edx, eax
+    mov edx, [rsp + 28]
     M ecx, MI_32
     call mark
     mov edi, r12d               # the right side first: its width bounds the text
     mov rsi, rbx
     mov edx, [rip + ar_x]
     add edx, [rip + ar_w]
-    sub edx, [rip + g_mt + 4*MI_16]
-    mov ecx, [rsp + 4]
-    M eax, MI_64
-    sub eax, [rip + g_mt + 4*MI_32]
-    sar eax, 1
-    add ecx, eax
+    sub edx, [rip + g_mt + 4*MI_12]
+    mov ecx, [rsp + 28]
     call right_part
     sub eax, [rip + g_mt + 4*MI_12]
     mov [rsp + 8], eax          # where the text ends
     mov eax, [rip + ar_x]
     add eax, [rip + g_mt + 4*MI_16]
     add eax, [rip + g_mt + 4*MI_32]
-    add eax, [rip + g_mt + 4*MI_14]
+    add eax, [rip + g_mt + 4*MI_12]
     mov [rsp + 12], eax         # the text's x
     mov edi, eax
     mov esi, [rsp + 4]
@@ -2681,9 +2768,9 @@ draw_entry:
     sub edx, eax
     jns 2f
     xor edx, edx
-2:  M ecx, MI_64
+2:  mov ecx, [rsp + 20]
     call gfx_clip_push
-    RSTR rbx, ARF_NAME
+    RSTR rbx, ARF_NAME          # the name
     mov r8, rax
     mov r9, rdx
     COLOR eax, T_FG
@@ -2692,35 +2779,62 @@ draw_entry:
     lea rdi, [rip + g_face_ui]
     mov esi, [rsp + 12 + 16]
     mov edx, [rsp + 4 + 16]
-    add edx, [rip + g_mt + 4*MI_12]
+    add edx, [rip + g_mt + 4*MI_8]
     M ecx, MI_20
     call ui_text_v
     add rsp, 16
     add eax, [rip + g_mt + 4*MI_8]
     mov r14d, eax
-    lea rdi, [rip + ar_sb]      # "0.13.0 · download"
-    call sb_clear
-    RSTR rbx, ARF_VER
-    lea rdi, [rip + ar_sb]
-    mov rsi, rax
-    call sb_push
-    lea rdi, [rip + ar_sb]
-    lea rsi, [rip + .Lsep]
-    call sb_push_cstr
-    mov rdi, rbx
-    call kind_word
-    lea rdi, [rip + ar_sb]
-    mov rsi, rax
-    call sb_push_cstr
-    call sbz
+    RSTR rbx, ARF_VER           # its version
     mov r8, rax
+    mov r9, rdx
+    COLOR eax, T_MUTED
+    push rax
+    push rax
     lea rdi, [rip + g_face_small]
     mov esi, r14d
-    mov edx, [rsp + 4]
-    add edx, [rip + g_mt + 4*MI_12]
+    mov edx, [rsp + 4 + 16]
+    add edx, [rip + g_mt + 4*MI_8]
     M ecx, MI_20
-    COLOR r9d, T_MUTED
-    call ui_text_c
+    call ui_text_v
+    add rsp, 16
+    add eax, [rip + g_mt + 4*MI_8]
+    mov r14d, eax
+    mov rdi, rbx                # how it runs, in a chip
+    call kind_word
+    mov r15, rax
+    mov rdi, rax
+    call strlen
+    lea rdi, [rip + g_face_small]
+    mov rsi, r15
+    mov rdx, rax
+    call text_width
+    add eax, [rip + g_mt + 4*MI_12]
+    mov r13d, eax
+    COLOR eax, T_BG
+    push rax
+    push rax
+    mov edi, r14d
+    mov esi, [rsp + 4 + 16]
+    add esi, [rip + g_mt + 4*MI_10]
+    mov edx, r13d
+    M ecx, MI_16
+    M r8d, MI_4
+    COLOR r9d, T_BORDER
+    call gfx_frame
+    add rsp, 16
+    COLOR eax, T_MUTED
+    push rax
+    push rax
+    lea rdi, [rip + g_face_small]
+    mov esi, r14d
+    mov edx, [rsp + 4 + 16]
+    add edx, [rip + g_mt + 4*MI_10]
+    mov ecx, r13d
+    M r8d, MI_16
+    mov r9, r15
+    call ui_text_center
+    add rsp, 16
     RSTR rbx, ARF_DESC          # the description, or why the download failed
     COLOR ecx, T_MUTED
     cmp dword ptr [rbx + AR_state], ARS_FAILED
@@ -2737,8 +2851,7 @@ draw_entry:
     lea rdi, [rip + g_face_small]
     mov esi, [rsp + 12 + 16]
     mov edx, [rsp + 4 + 16]
-    add edx, [rip + g_mt + 4*MI_32]
-    add edx, [rip + g_mt + 4*MI_2]
+    add edx, [rip + g_mt + 4*MI_28]
     M ecx, MI_20
     call ui_text_v
     add rsp, 16
@@ -2746,53 +2859,27 @@ draw_entry:
     test dword ptr [rsp + 16], UB_CLICK
     jz 9f
     lea eax, [r12 + 1]
-    mov [rip + ar_detail], rax
+    lea rcx, [rip + ar_detail]
+    cmp dword ptr [rip + ar_wide], 0
+    je 4f
+    lea rcx, [rip + ar_sel]
+4:  mov [rcx], rax
     mov dword ptr [rip + ar_scroll], 0
     mov dword ptr [rip + g_dirty], 1
-9:  M eax, MI_64
-    add eax, [rip + g_mt + 4*MI_8]
+9:  mov eax, [rsp + 20]
     add [rip + ar_y], eax
     EPILOGUE
 
-# fact(label cstr, ptr, len, argb): a label in the left column, the value right of it (clipped)
+# fact(label cstr, ptr, len, argb): a label in the left column, the value right of it: clipped in a single
+#   column, wrapped in a card; while group measures (ar_cards 2) it only moves ar_y
 fact:
     PROLOGUE 16
     mov rbx, rdi
     mov r12, rsi
     mov r13, rdx
     mov [rsp], ecx
-    lea rdi, [rip + g_face_small]
-    mov esi, [rip + ar_x]
-    mov edx, [rip + ar_y]
-    M ecx, MI_24
-    mov r8, rbx
-    COLOR r9d, T_MUTED
-    call ui_text_c
-    mov edi, 140
-    call sc
-    mov r14d, eax
-    add r14d, [rip + ar_x]
-    mov edi, r14d
-    mov esi, [rip + ar_y]
-    mov edx, [rip + ar_x]
-    add edx, [rip + ar_w]
-    sub edx, r14d
-    jns 1f
-    xor edx, edx
-1:  M ecx, MI_24
-    call gfx_clip_push
-    mov eax, [rsp]
-    push rax
-    push rax
-    lea rdi, [rip + g_face_small]
-    mov esi, r14d
-    mov edx, [rip + ar_y]
-    M ecx, MI_24
-    mov r8, r12
-    mov r9, r13
-    call ui_text_v
-    add rsp, 16
-    call gfx_clip_pop
+    cmp dword ptr [rip + ar_cards], 2
+    je 5f
     lea rdi, [rip + ar_dump]    # "fact LABEL: VALUE"
     lea rsi, [rip + .Ls_fact]
     call sb_push_cstr
@@ -2809,10 +2896,151 @@ fact:
     lea rdi, [rip + ar_dump]
     mov esi, 10
     call sb_push_byte
-    M eax, MI_24
+5:  mov r14d, [rip + ar_x]      # the value's x
+    cmp dword ptr [rip + ar_nolabel], 0
+    jne 2f
+    cmp dword ptr [rip + ar_cards], 2
+    je 4f
+    lea rdi, [rip + g_face_small]
+    mov esi, [rip + ar_x]
+    mov edx, [rip + ar_y]
+    M ecx, MI_24
+    mov r8, rbx
+    COLOR r9d, T_MUTED
+    call ui_text_c
+4:  mov edi, 140
+    cmp dword ptr [rip + ar_cards], 0
+    je 3f
+    mov edi, 92
+3:  call sc
+    mov r14d, eax
+    add r14d, [rip + ar_x]
+2:  mov dword ptr [rip + ar_nolabel], 0
+    mov r15d, [rip + ar_x]      # its width
+    add r15d, [rip + ar_w]
+    sub r15d, r14d
+    cmp r15d, 1
+    jge 1f
+    mov r15d, 1
+1:  cmp dword ptr [rip + ar_cards], 0
+    jne 6f
+    mov edi, r14d               # a single column: one line, clipped
+    mov esi, [rip + ar_y]
+    mov edx, r15d
+    M ecx, MI_24
+    call gfx_clip_push
+    mov eax, [rsp]
+    push rax
+    push rax
+    lea rdi, [rip + g_face_small]
+    mov esi, r14d
+    mov edx, [rip + ar_y]
+    M ecx, MI_24
+    mov r8, r12
+    mov r9, r13
+    call ui_text_v
+    add rsp, 16
+    call gfx_clip_pop
+    jmp 8f
+6:  mov rdi, r12                # a card: a line at a time
+    mov rsi, r13
+    mov edx, r15d
+    call wrap_len
+    mov [rsp + 8], rax
+    cmp dword ptr [rip + ar_cards], 2
+    je 7f
+    mov eax, [rsp]
+    push rax
+    push rax
+    lea rdi, [rip + g_face_small]
+    mov esi, r14d
+    mov edx, [rip + ar_y]
+    M ecx, MI_24
+    mov r8, r12
+    mov r9, [rsp + 8 + 16]
+    call ui_text_v
+    add rsp, 16
+7:  mov rax, [rsp + 8]
+    add r12, rax
+    sub r13, rax
+71: test r13, r13
+    jz 8f
+    cmp byte ptr [r12], ' '
+    jne 72f
+    inc r12
+    dec r13
+    jmp 71b
+72: M eax, MI_20
+    add [rip + ar_y], eax
+    jmp 6b
+8:  M eax, MI_24
     add eax, [rip + g_mt + 4*MI_4]
     add [rip + ar_y], eax
     EPILOGUE
+
+# wrap_len(ptr, len, width) -> rax the bytes of a line that fit width in the small face: up to a blank (not
+#   one after a mark), else as many characters as fit, one at least
+wrap_len:
+    PROLOGUE
+    xor eax, eax
+    test rsi, rsi
+    jz 99f
+    mov rbx, rdi
+    mov r12, rsi
+    mov r13d, edx
+    xor r14d, r14d              # the best end
+    xor r15d, r15d
+1:  inc r15                     # at a blank, or the end
+    cmp r15, r12
+    ja 5f
+    je 2f
+    cmp byte ptr [rbx + r15], ' '
+    jne 1b
+    cmp byte ptr [rbx + r15 - 1], 0x80   # a mark (✓, ✗, ▾) keeps its word
+    jae 1b
+2:  lea rdi, [rip + g_face_small]
+    mov rsi, rbx
+    mov rdx, r15
+    call text_width
+    cmp eax, r13d
+    jg 5f
+    mov r14, r15
+    cmp r15, r12
+    jb 1b
+5:  test r14, r14
+    jnz 9f
+    xor r15d, r15d              # no blank fits: characters
+6:  inc r15
+    cmp r15, r12
+    jae 61f
+    movzx eax, byte ptr [rbx + r15]
+    and eax, 0xc0
+    cmp eax, 0x80
+    je 6b
+61: cmp r15, r12
+    ja 8f
+    lea rdi, [rip + g_face_small]
+    mov rsi, rbx
+    mov rdx, r15
+    call text_width
+    cmp eax, r13d
+    jg 8f
+    mov r14, r15
+    cmp r15, r12
+    jb 6b
+8:  test r14, r14
+    jnz 9f
+    mov r14d, 1                 # one character at least
+81: cmp r14, r12
+    jae 9f
+    movzx eax, byte ptr [rbx + r14]
+    and eax, 0xc0
+    cmp eax, 0x80
+    jne 9f
+    inc r14
+    jmp 81b
+9:  mov rax, r14
+99: EPILOGUE
 
 # fact_sb(label cstr): a fact whose value is ar_sb's text, in the text's color
 fact_sb:
@@ -2865,6 +3093,19 @@ draw_detail:
 1:  M eax, MI_32
     add eax, [rip + g_mt + 4*MI_16]
     add [rip + ar_y], eax
+    mov rdi, rbx
+    mov esi, [rsp]
+    call detail_head
+    mov rdi, rbx
+    call detail_facts
+    EPILOGUE
+
+# detail_head(row, i): the agent's mark, name, version, license and repository, its button or state at the
+#   right, its description and who published it, why its download failed, Open the repository
+detail_head:
+    PROLOGUE 32
+    mov rbx, rdi
+    mov [rsp], esi
     mov rdi, rbx                # the mark, the name, and the button at the right
     mov esi, [rip + ar_x]
     mov edx, [rip + ar_y]
@@ -3019,7 +3260,16 @@ draw_detail:
 61: M eax, MI_32
     add eax, [rip + g_mt + 4*MI_16]
     add [rip + ar_y], eax
-7:  mov rdi, rbx                # how flint runs it
+7:  EPILOGUE
+
+# detail_facts(row): how flint runs it, what the registry's check found, how it signs in, what adding it does;
+#   in four cards on a wide tab (group)
+detail_facts:
+    PROLOGUE 16
+    mov rbx, rdi
+    xor edi, edi
+    call group
+    mov rdi, rbx                # how flint runs it
     call kind_word
     mov r12, rax
     mov rdi, rax
@@ -3088,7 +3338,9 @@ draw_detail:
     call sb_push_cstr
     lea rdi, [rip + .Lf_sha]
     call fact_sb
-72: lea rdi, [rip + ar_sb]      # what the registry's check found
+72: mov edi, 1
+    call group
+    lea rdi, [rip + ar_sb]      # what the registry's check found
     call sb_clear
     cmp dword ptr [rbx + AR_mx], 0
     jne 74f
@@ -3129,7 +3381,9 @@ draw_detail:
     lea rdi, [rip + .Lf_checked]
     COLOR ecx, T_MUTED
     call fact
-76: lea rdi, [rip + ar_sb]      # how it signs in
+76: mov edi, 2
+    call group
+    lea rdi, [rip + ar_sb]      # how it signs in
     call sb_clear
     cmp dword ptr [rbx + ARF_AUTHM * 8 + 4], 0
     jne 77f
@@ -3165,6 +3419,8 @@ draw_detail:
     call sb_push_cstr
 78: lea rdi, [rip + .Lf_signin]
     call fact_sb
+    mov edi, 3
+    call group
     RSTR rbx, ARF_ID            # once added
     mov rdi, rax
     mov rsi, rdx
@@ -3183,7 +3439,427 @@ draw_detail:
     call sb_push_cstr
     lea rdi, [rip + .Lf_once]
     call fact_sb
+    mov edi, 4
+    call group
     EPILOGUE
+
+# group(n): on a wide tab, card n of the details' two by two (0 how flint runs it, 1 works with flint, 2 sign-in,
+#   3 once added): its frame and title, and the facts' column inside it; 4 ends them, ar_y under the cards.
+#   Nothing in a single column
+group:
+    cmp dword ptr [rip + ar_cards], 0
+    jne 1f
+    ret
+1:  PROLOGUE 16
+    mov ebx, edi
+    mov eax, [rip + ar_cw0]     # a card's width
+    sub eax, [rip + g_mt + 4*MI_16]
+    sar eax, 1
+    mov r12d, eax
+    cmp dword ptr [rip + ar_cards], 2
+    jne 10f
+    test ebx, ebx               # measuring: what each card's facts took
+    jz 11f
+    mov eax, [rip + ar_y]
+    lea rcx, [rip + ar_ch]
+    mov [rcx + rbx*4 - 4], eax
+11: cmp ebx, 4
+    je 19f
+    mov dword ptr [rip + ar_x], 0
+    mov eax, r12d
+    sub eax, [rip + g_mt + 4*MI_32]
+    mov [rip + ar_w], eax
+    mov dword ptr [rip + ar_y], 0
+    xor eax, eax
+    test ebx, ebx
+    setnz al
+    mov [rip + ar_nolabel], eax
+19: EPILOGUE
+10: mov eax, [rip + ar_ch]      # a row's height: its taller card's facts, its title above them
+    mov ecx, [rip + ar_ch + 4]
+    cmp eax, ecx
+    cmovl eax, ecx
+    add eax, [rip + g_mt + 4*MI_40]
+    add eax, [rip + g_mt + 4*MI_8]
+    mov r14d, eax
+    mov eax, [rip + ar_ch + 8]
+    mov ecx, [rip + ar_ch + 12]
+    cmp eax, ecx
+    cmovl eax, ecx
+    add eax, [rip + g_mt + 4*MI_40]
+    add eax, [rip + g_mt + 4*MI_8]
+    mov r15d, eax
+    cmp ebx, 4
+    jne 2f
+    mov eax, [rip + ar_cy0]
+    add eax, r14d
+    add eax, [rip + g_mt + 4*MI_16]
+    add eax, r15d
+    mov [rip + ar_y], eax
+    mov eax, [rip + ar_cx0]
+    mov [rip + ar_x], eax
+    mov eax, [rip + ar_cw0]
+    mov [rip + ar_w], eax
+    mov dword ptr [rip + ar_nolabel], 0
+    EPILOGUE
+2:  mov eax, ebx                # x: the second of a row right of the first
+    and eax, 1
+    mov ecx, r12d
+    add ecx, [rip + g_mt + 4*MI_16]
+    imul eax, ecx
+    add eax, [rip + ar_cx0]
+    mov [rsp], eax
+    mov eax, [rip + ar_cy0]     # y: the second row under the first
+    mov [rsp + 4], eax
+    mov [rsp + 8], r14d
+    cmp ebx, 2
+    jb 3f
+    add eax, r14d
+    add eax, [rip + g_mt + 4*MI_16]
+    mov [rsp + 4], eax
+    mov [rsp + 8], r15d
+3:  mov edi, [rsp]
+    mov esi, [rsp + 4]
+    mov edx, r12d
+    mov ecx, [rsp + 8]
+    call card
+    lea rax, [rip + card_titles]
+    mov r13, [rax + rbx*8]
+    lea rdi, [rip + g_face_small]
+    mov esi, [rsp]
+    add esi, [rip + g_mt + 4*MI_16]
+    mov edx, [rsp + 4]
+    add edx, [rip + g_mt + 4*MI_12]
+    M ecx, MI_20
+    mov r8, r13
+    COLOR r9d, T_MUTED
+    call ui_text_c
+    mov rdi, r13
+    call strlen
+    mov rdx, rax
+    lea rdi, [rip + .Ls_card]
+    mov rsi, r13
+    call dump_line
+    mov eax, [rsp]              # the facts inside it
+    add eax, [rip + g_mt + 4*MI_16]
+    mov [rip + ar_x], eax
+    mov eax, r12d
+    sub eax, [rip + g_mt + 4*MI_32]
+    mov [rip + ar_w], eax
+    mov eax, [rsp + 4]
+    add eax, [rip + g_mt + 4*MI_12]
+    add eax, [rip + g_mt + 4*MI_20]
+    add eax, [rip + g_mt + 4*MI_8]
+    mov [rip + ar_y], eax
+    xor eax, eax                # the first card's facts keep their labels; the others' first goes without
+    test ebx, ebx
+    setnz al
+    mov [rip + ar_nolabel], eax
+    EPILOGUE
+
+# draw_pane(row, i): a wide tab's details: the head, then the facts in four cards
+draw_pane:
+    PROLOGUE 16
+    mov rbx, rdi
+    mov [rsp], esi
+    RSTR rbx, ARF_ID
+    mov rsi, rax
+    lea rdi, [rip + .Ls_selected]
+    call dump_line
+    mov rdi, rbx
+    mov esi, [rsp]
+    call detail_head
+    M eax, MI_8
+    add [rip + ar_y], eax
+    mov eax, [rip + ar_x]
+    mov [rip + ar_cx0], eax
+    mov eax, [rip + ar_w]
+    mov [rip + ar_cw0], eax
+    mov eax, [rip + ar_y]
+    mov [rip + ar_cy0], eax
+    mov dword ptr [rip + ar_cards], 2   # measure the cards, then draw them
+    mov rdi, rbx
+    call detail_facts
+    mov eax, [rip + ar_cx0]
+    mov [rip + ar_x], eax
+    mov eax, [rip + ar_cw0]
+    mov [rip + ar_w], eax
+    mov eax, [rip + ar_cy0]
+    mov [rip + ar_y], eax
+    mov dword ptr [rip + ar_cards], 1
+    mov rdi, rbx
+    call detail_facts
+    mov dword ptr [rip + ar_cards], 0
+    EPILOGUE
+
+# pane_scroll(x, y, w, h, scroll ptr, content height ptr): the wheel over the rectangle scrolls it, kept
+#   within what it holds
+pane_scroll:
+    PROLOGUE
+    mov r12, r8
+    mov r13, r9
+    mov ebx, ecx
+    call ui_in
+    test eax, eax
+    jz 1f
+    mov eax, [rip + g_scroll_y]
+    add [r12], eax
+1:  mov eax, [r13]
+    sub eax, ebx
+    jns 2f
+    xor eax, eax
+2:  cmp [r12], eax
+    jle 3f
+    mov [r12], eax
+3:  cmp dword ptr [r12], 0
+    jge 4f
+    mov dword ptr [r12], 0
+4:  EPILOGUE
+
+# fix_sel(): the chosen agent stays one the search and the filters leave; else the first they leave
+fix_sel:
+    PROLOGUE
+    mov rdi, [rip + ar_sel]
+    test rdi, rdi
+    jz 1f
+    dec rdi
+    call row_at
+    test rax, rax
+    jz 1f
+    mov rdi, rax
+    call shown
+    test eax, eax
+    jnz 9f
+1:  xor ebx, ebx
+2:  mov rdi, rbx
+    call row_at
+    test rax, rax
+    jz 8f
+    inc rbx
+    mov rdi, rax
+    call shown
+    test eax, eax
+    jz 2b
+    mov [rip + ar_sel], rbx
+    mov dword ptr [rip + ar_scroll], 0
+    EPILOGUE
+8:  mov qword ptr [rip + ar_sel], 0
+9:  EPILOGUE
+
+# draw_split(x, y, w, h): a wide tab: the title and subtitle with the search, Custom command… and Refresh at
+#   their right, the filters in a row, then the agents at the left and the chosen one's details at the right,
+#   each scrolling by itself
+draw_split:
+    PROLOGUE 64
+    mov [rsp], edi
+    mov [rsp + 4], esi
+    mov [rsp + 8], edx
+    mov [rsp + 12], ecx
+    lea rdi, [rip + .Ls_view_split]
+    xor esi, esi
+    xor edx, edx
+    call dump_line
+    mov ebx, [rsp + 8]          # the column: the tab less 32 a side, 1480 at most, centered
+    sub ebx, [rip + g_mt + 4*MI_32]
+    sub ebx, [rip + g_mt + 4*MI_32]
+    mov edi, 1480
+    call sc
+    cmp ebx, eax
+    cmovg ebx, eax
+    mov [rip + ar_w], ebx
+    mov eax, [rsp + 8]
+    sub eax, ebx
+    sar eax, 1
+    add eax, [rsp]
+    mov [rip + ar_x], eax
+    mov eax, [rsp + 4]
+    add eax, [rip + g_mt + 4*MI_24]
+    mov [rip + ar_y], eax
+    mov r15d, eax               # the header's top
+    add r15d, [rip + g_mt + 4*MI_4]   # the controls', level with the title
+    mov r12d, [rip + ar_x]      # Refresh, Custom command… and the search, from the right
+    add r12d, [rip + ar_w]
+    lea r13, [rip + .Lb_refresh]
+    cmp dword ptr [rip + ar_busy], 0
+    je 1f
+    lea r13, [rip + .Lb_refreshing]
+1:  mov rdi, r13
+    call label_w
+    sub r12d, eax
+    mov edi, ID_AR + 1
+    mov esi, r12d
+    mov edx, r15d
+    mov rcx, r13
+    xor r8d, r8d
+    call btn
+    test eax, UB_CLICK
+    jz 2f
+    mov byte ptr [rip + ar_error], 0
+    call acpreg_refresh
+2:  sub r12d, [rip + g_mt + 4*MI_8]
+    lea rdi, [rip + .Lb_custom]
+    call label_w
+    sub r12d, eax
+    mov edi, ID_AR + 2
+    mov esi, r12d
+    mov edx, r15d
+    lea rcx, [rip + .Lb_custom]
+    xor r8d, r8d
+    call btn
+    test eax, UB_CLICK
+    jz 3f
+    call acp_agent_ask
+3:  sub r12d, [rip + g_mt + 4*MI_8]
+    mov edi, 280
+    call sc
+    sub r12d, eax
+    mov r13d, eax
+    mov dword ptr [rip + ar_search + TF_id], ID_AR + 3
+    xor r9d, r9d
+    cmp dword ptr [rip + g_focus], FOCUS_ACPREG_SEARCH
+    jne 4f
+    mov r9d, 1
+4:  lea rax, [rip + .Lph_search]
+    push rax
+    push rax
+    lea rdi, [rip + ar_search]
+    mov esi, r12d
+    mov edx, r15d
+    mov ecx, r13d
+    M r8d, MI_32
+    call ui_textfield
+    add rsp, 16
+    test eax, UB_PRESS
+    jz 5f
+    mov dword ptr [rip + g_focus], FOCUS_ACPREG_SEARCH
+    mov dword ptr [rip + g_dirty], 1
+5:  mov edi, [rip + ar_x]       # the title and the subtitle, left of them
+    mov esi, [rip + ar_y]
+    mov edx, r12d
+    sub edx, [rip + g_mt + 4*MI_16]
+    sub edx, edi
+    jns 51f
+    xor edx, edx
+51: M ecx, MI_64
+    call gfx_clip_push
+    lea rdi, [rip + g_face_big]
+    lea rsi, [rip + .Lt_title]
+    COLOR edx, T_FG
+    M ecx, MI_40
+    call text_line
+    call subtitle
+    call gfx_clip_pop
+    M eax, MI_12
+    add [rip + ar_y], eax
+    call draw_filters
+    M eax, MI_32
+    add eax, [rip + g_mt + 4*MI_16]
+    add [rip + ar_y], eax
+    mov eax, [rip + ar_y]       # a line across under them
+    mov [rsp + 16], eax
+    mov edi, [rsp]
+    mov esi, eax
+    mov edx, [rsp + 8]
+    mov ecx, 1
+    COLOR r8d, T_BORDER
+    call gfx_fill
+    inc dword ptr [rsp + 16]    # the panes' top
+    mov eax, [rip + ar_x]       # the list: 470 wide at the column's left
+    mov [rsp + 20], eax
+    mov eax, [rip + ar_w]
+    mov [rsp + 48], eax
+    mov edi, 470
+    call sc
+    mov [rsp + 24], eax
+    mov ecx, [rsp + 20]
+    add ecx, eax
+    mov [rsp + 52], ecx         # the line between them
+    add ecx, [rip + g_mt + 4*MI_32]
+    mov [rsp + 28], ecx         # the details: the rest
+    mov eax, [rsp + 20]
+    add eax, [rsp + 48]
+    sub eax, ecx
+    mov ecx, 1
+    cmp eax, ecx
+    cmovl eax, ecx
+    mov [rsp + 32], eax
+    mov eax, [rsp + 4]
+    add eax, [rsp + 12]
+    sub eax, [rsp + 16]
+    jns 6f
+    xor eax, eax
+6:  mov [rsp + 36], eax         # the panes' height
+    mov edi, [rsp + 52]
+    mov esi, [rsp + 16]
+    mov edx, 1
+    mov ecx, eax
+    COLOR r8d, T_BORDER
+    call gfx_fill
+    call fix_sel
+    mov edi, [rsp + 20]         # the list, scrolled by itself
+    mov esi, [rsp + 16]
+    mov edx, [rsp + 24]
+    mov ecx, [rsp + 36]
+    lea r8, [rip + ar_lscroll]
+    lea r9, [rip + ar_list_h]
+    call pane_scroll
+    mov edi, [rsp + 20]
+    mov esi, [rsp + 16]
+    mov edx, [rsp + 24]
+    mov ecx, [rsp + 36]
+    call gfx_clip_push
+    mov eax, [rsp + 20]
+    mov [rip + ar_x], eax
+    mov eax, [rsp + 24]
+    mov [rip + ar_w], eax
+    mov eax, [rsp + 16]
+    sub eax, [rip + ar_lscroll]
+    mov [rip + ar_y], eax
+    mov [rsp + 40], eax
+    call draw_rows
+    mov eax, [rip + ar_y]
+    sub eax, [rsp + 40]
+    mov [rip + ar_list_h], eax
+    call gfx_clip_pop
+    mov rdi, [rip + ar_sel]     # the chosen one's details, scrolled by themselves
+    test rdi, rdi
+    jz 9f
+    dec rdi
+    call row_at
+    test rax, rax
+    jz 9f
+    mov rbx, rax
+    mov edi, [rsp + 28]
+    mov esi, [rsp + 16]
+    mov edx, [rsp + 32]
+    mov ecx, [rsp + 36]
+    lea r8, [rip + ar_scroll]
+    lea r9, [rip + ar_content_h]
+    call pane_scroll
+    mov edi, [rsp + 28]
+    mov esi, [rsp + 16]
+    mov edx, [rsp + 32]
+    mov ecx, [rsp + 36]
+    call gfx_clip_push
+    mov eax, [rsp + 28]
+    mov [rip + ar_x], eax
+    mov eax, [rsp + 32]
+    mov [rip + ar_w], eax
+    mov eax, [rsp + 16]
+    add eax, [rip + g_mt + 4*MI_24]
+    sub eax, [rip + ar_scroll]
+    mov [rip + ar_y], eax
+    mov [rsp + 40], eax
+    mov rdi, rbx
+    mov rsi, [rip + ar_sel]
+    dec rsi
+    call draw_pane
+    mov eax, [rip + ar_y]
+    add eax, [rip + g_mt + 4*MI_48]
+    sub eax, [rsp + 40]
+    mov [rip + ar_content_h], eax
+    call gfx_clip_pop
+9:  EPILOGUE
 
 # ---------------- keys ----------------
 
@@ -3294,6 +3970,7 @@ c_open:
     je 9f
     inc rax
     mov [rip + ar_detail], rax
+    mov [rip + ar_sel], rax
     mov dword ptr [rip + ar_scroll], 0
     mov dword ptr [rip + g_dirty], 1
 9:  xor eax, eax
@@ -3561,6 +4238,14 @@ c_print:
 .Ls_sub: .asciz "subtitle"
 .Ls_view_list: .asciz "view=list"
 .Ls_view_detail: .asciz "view=detail"
+.Ls_view_split: .asciz "view=split"
+.Ls_selected: .asciz "selected"
+.Ls_entry_sel: .asciz "entry chosen"
+.Ls_card: .asciz "card"
+.Lcard_runs: .asciz "HOW FLINT RUNS IT"
+.Lcard_works: .asciz "WORKS WITH FLINT"
+.Lcard_signin: .asciz "SIGN-IN"
+.Lcard_once: .asciz "ONCE ADDED"
 .Lcolon_sp: .asciz ": "
 .Lsep: .asciz " \302\267 "
 .Lsp: .asciz " "
@@ -3689,6 +4374,7 @@ filter_values:
     .quad .Lv_any, .Lbrowser, .Lterminal, 0, 0
 filter_names: .quad .Lg_show, .Lg_runs, .Lg_signin
 filter_titles: .quad .Lft_show, .Lft_runs, .Lft_signin
+card_titles: .quad .Lcard_runs, .Lcard_works, .Lcard_signin, .Lcard_once
 filter_state: .quad ar_show, ar_runs, ar_sign
 badge_colors: .long 0xff7fc8d8, 0xffe3c780, 0xffe0a07a, 0xffa7b4e8, 0xff8fb5f0, 0xffa8d08d, 0xffc9a7e8, 0xffe59190
 .p2align 3

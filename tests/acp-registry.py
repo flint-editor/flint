@@ -84,10 +84,11 @@ class Registry(unittest.TestCase):
             {'id': 'no-name'},
         ]}))
 
-    def run_editor(self, actions, env=None):
+    def run_editor(self, actions, env=None, size='1200x800'):
+        """a narrow tab at 1200x800 (the sidebar and the agents panel take the rest); a wide one at 1920x1080"""
         script = self.work / 'actions.rsc'
         script.write_text('\n'.join(['acp-registry', 'wait 3000', *actions, 'quit']) + '\n')
-        result = subprocess.run([str(EXE), str(self.proj), '--headless', '1200x800', '--scale', '1',
+        result = subprocess.run([str(EXE), str(self.proj), '--headless', size, '--scale', '1',
                                  '--script', str(script)], env=env or self.env, capture_output=True,
                                 timeout=90)
         self.assertEqual(result.returncode, 0, result.stderr.decode(errors='replace'))
@@ -206,6 +207,41 @@ class Registry(unittest.TestCase):
         self.assertIn('fact Sign-in: In the browser', out)
         self.assertIn('fact Once added: joins New ▾ in the agents panel as acp.auggie in your config', out)
         self.assertTrue(any(l.startswith('button Add at=') for l in out), out)
+        self.assertTrue(any(l.startswith('button \u2039 All agents at=') for l in out), out)
+
+    def test_a_wide_tab_shows_the_list_and_the_details_side_by_side(self):
+        out = self.run_editor(['print-acp-registry', 'acp-registry-open amp-acp', 'wait 100',
+                               'print-acp-registry'], size='1920x1080')
+        first = out[:out.index('view=split', out.index('view=split') + 1)]
+        self.assertIn('view=split', first)
+        self.assertNotIn('view=detail', out)                         # no Back: the details are beside the list
+        self.assertFalse(any(l.startswith('button \u2039') for l in out), out)
+        self.assertIn('selected claude-acp', first)                  # the first agent, chosen by default
+        self.assertTrue(any(l.startswith('entry chosen claude-acp at=') for l in first), first)
+        def at(prefix, lines):
+            line = next(l for l in lines if l.startswith(prefix))
+            return [int(v) for v in line.rsplit(' at=', 1)[1].split(',')]
+        search_free = [l for l in first if l.startswith('button Refresh at=')]
+        self.assertTrue(search_free, first)
+        entry = at('entry chosen claude-acp', first)
+        self.assertTrue(440 <= entry[2] <= 480, entry)               # the list, 470 wide
+        self.assertLessEqual(entry[3], 60)                           # tight rows
+        refresh = at('button Refresh', first)
+        self.assertLess(refresh[1], entry[1])                        # the search and its buttons above the list,
+        self.assertGreater(refresh[0], entry[0] + entry[2])          # at the right
+        chip = at('button Download', first)
+        self.assertLess(chip[1], entry[1])                           # the filters in one row above the list
+        self.assertEqual(chip[1], at('button All', first)[1])
+        self.assertEqual(chip[1], at('button Terminal', first)[1])
+        last = out[out.index('view=split', out.index('view=split') + 1):]
+        self.assertIn('selected amp-acp', last)
+        self.assertTrue(any(l.startswith('entry chosen amp-acp at=') for l in last), last)
+        for card in ('HOW FLINT RUNS IT', 'WORKS WITH FLINT', 'SIGN-IN', 'ONCE ADDED'):
+            self.assertIn('card ' + card, last)
+        self.assertIn('fact Command: \u2026/flint/agents/amp-acp/0.13.0/fake-agent serve', last)
+        self.assertIn('fact Sign-in: In a terminal', last)
+        out = self.run_editor(['acp-registry-search fast', 'wait 100', 'print-acp-registry'], size='1920x1080')
+        self.assertIn('selected fast-agent', out)                    # the chosen one stays one the search leaves
 
 
 if __name__ == '__main__':
