@@ -1022,7 +1022,12 @@ progress_scan:
     inc rdx
     jmp 2b
 3:  lea r15, [r14 + rdx + 1]    # the next line
-    cmp rdx, 4
+    test rdx, rdx               # Windows' job (PowerShell) ends its lines CR LF: the CR is not the line's
+    jz 31f                      #   (a "tmp" folder kept it and Cancel removed nothing)
+    cmp byte ptr [rdi + rdx - 1], 13
+    jne 31f
+    dec rdx
+31: cmp rdx, 4
     jbe 8f
     cmp dword ptr [rdi], 0x20706d74     # "tmp "
     jne 4f
