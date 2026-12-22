@@ -12,6 +12,9 @@
 #   ext-search TEXT                       Browse's search
 #   print-ext-browse                      extpage_browse_dump
 #   ext-browse-install NAME               the entry's Install or Update button
+#   ext-tab installed|browse|updates      the page's segmented control; print-ext-tab its state
+#   ext-category NAME                     Browse's category chip (All: every category)
+#   ext-install-cancel                    the ✕ on a download in progress
 #   print-ext-slots                       "slots=N": the records in the extension table
 #   print-ext-page-more                   print-ext-page and protocol 1.1's lines (updates=, badge=,
 #                                         pack, versions): print-ext-page itself keeps v1's form
@@ -308,6 +311,51 @@ c_browse_install:
     call xm_push
 9:  XM_DONE
 
+# ext-tab installed|browse|updates
+c_tab:
+    XM_ARGS
+    PROLOGUE
+    call next_word
+    xor edi, edi
+    cmp rdx, 6
+    jne 1f
+    cmp dword ptr [rax], 0x776f7262     # "brow"
+    jne 1f
+    mov edi, 1
+    jmp 2f
+1:  cmp rdx, 7
+    jne 2f
+    cmp dword ptr [rax], 0x61647075     # "upda"
+    jne 2f
+    mov edi, 2
+2:  call extpage_set_tab
+    XM_DONE
+
+# ext-category NAME
+c_category:
+    XM_ARGS
+    PROLOGUE
+    call next_word
+    mov rdi, rax
+    mov rsi, rdx
+    call extpage_set_category
+    XM_DONE
+
+# ext-install-cancel
+c_install_cancel:
+    XM_ARGS
+    PROLOGUE
+    call ext_install_cancel
+    XM_DONE
+
+# print-ext-tab
+c_print_tab:
+    XM_ARGS
+    PROLOGUE
+    mov rdi, [rip + xm_out]
+    call extpage_tab_dump
+    XM_DONE
+
 # print-ext-slots
 c_print_slots:
     XM_ARGS
@@ -382,6 +430,10 @@ xm_rec_pair:
 .Lc_browse_install: .asciz "ext-browse-install"
 .Lno_button: .asciz "no such button\n"
 .Lc_print_slots: .asciz "print-ext-slots"
+.Lc_tab: .asciz "ext-tab"
+.Lc_category: .asciz "ext-category"
+.Lc_install_cancel: .asciz "ext-install-cancel"
+.Lc_print_tab: .asciz "print-ext-tab"
 .Lc_print_page_more: .asciz "print-ext-page-more"
 .Lp_slots: .asciz "slots="
 .Lsp_link: .asciz " link"
@@ -408,4 +460,6 @@ extmgr_ctl:
     .quad .Lc_browse, c_browse, .Lc_index_refresh, c_index_refresh, .Lc_wait_index, c_wait_index
     .quad .Lc_search, c_search, .Lc_print_browse, c_print_browse, .Lc_browse_install, c_browse_install
     .quad .Lc_print_slots, c_print_slots, .Lc_print_page_more, c_print_page_more
+    .quad .Lc_tab, c_tab, .Lc_category, c_category, .Lc_install_cancel, c_install_cancel
+    .quad .Lc_print_tab, c_print_tab
     .quad 0, 0

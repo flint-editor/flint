@@ -3,7 +3,7 @@
 # KIND as $1..$9 (github: a TAG or "latest", the index's digest or "-"; archive and folder: the
 # FILE). The last line is "ok SHA256 TAG DIR", or why it failed. Earlier lines tell flint how far it
 # got, for the Extensions page: "tmp DIR" (the download grows as DIR/a.tgz), then "stage download",
-# "stage verify" and "stage unpack".
+# "size BYTES" when the server says how big the archive is, "stage verify" and "stage unpack".
 set -u
 owner=$1 name=$2 target=$3 root=$4 base=$5 tag=$6 want=$7 file=$8 kind=$9
 export COPYFILE_DISABLE=1
@@ -27,6 +27,7 @@ github)
     esac
   else url=$base/$owner/$name/releases/download/$tag; fi
   asset=$name-$target.tar.gz
+  n=$(size_of "$url/$asset") && [ -n "$n" ] && echo "size $n"
   get "$url/$asset" "$tmp/a.tgz" || { [ "$tag" = latest ] && fail "no release of $owner/$name for $target"; fail "no release $tag of $owner/$name for $target"; }
   get "$url/sha256sums.txt" "$tmp/sums" || fail "the release has no sha256sums.txt"
   wantsum=$(sums "$tmp/sums" "$asset")

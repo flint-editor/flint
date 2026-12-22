@@ -43,6 +43,7 @@ in_needs: .zero SB_SIZE         # what it can do, in words joined by ", " (needs
 in_title: .zero 256             # the dialog's question
 in_text: .zero 4096             # its lines
 xp_tmp: .zero 4096              # the running job's folder (ext_install_progress)
+xp_total: .quad 0               # the archive's size its server gave ("size N"), or 0
 xf_owner: .zero 104             # the last install that failed, and why (ext_install_progress)
 xf_name: .zero 104
 xf_err: .zero 504
@@ -1000,6 +1001,7 @@ FN ext_install_progress
 progress_scan:
     PROLOGUE
     mov byte ptr [rip + xp_tmp], 0
+    mov qword ptr [rip + xp_total], 0
     mov r12d, 2
     mov rbx, [rip + in_out + SB_ptr]
     mov r13, [rip + in_out + SB_len]
@@ -1038,7 +1040,27 @@ progress_scan:
     lea rax, [rip + xp_tmp]
     mov byte ptr [rax + rcx], 0
     jmp 8f
-4:  cmp rdx, 9
+4:  cmp dword ptr [rdi], 0x657a6973     # "size"
+    jne 41f
+    cmp byte ptr [rdi + 4], ' '
+    jne 41f
+    # its number
+    xor eax, eax
+    lea rsi, [rdi + 5]
+    lea r8, [rdi + rdx]
+42: cmp rsi, r8
+    jae 43f
+    movzx ecx, byte ptr [rsi]
+    sub ecx, '0'
+    cmp ecx, 9
+    ja 43f
+    imul rax, rax, 10
+    add rax, rcx
+    inc rsi
+    jmp 42b
+43: mov [rip + xp_total], rax
+    jmp 8f
+41: cmp rdx, 9
     jb 8f
     cmp dword ptr [rdi], 0x67617473     # "stag"
     jne 8f
@@ -1059,6 +1081,48 @@ progress_scan:
     jmp 1b
 9:  mov eax, r12d
     EPILOGUE
+
+# FN ext_install_cancel(): ✕ on a download in progress: the job stops, its folder goes, the batch is
+#   forgotten (the card offers Install again, not Retry)
+FN ext_install_cancel
+    PROLOGUE
+    cmp dword ptr [rip + g_ext_install_state], 1
+    jne 9f
+    mov edi, [rip + in_fd]
+    test edi, edi
+    js 1f
+    call watch_remove
+    mov edi, [rip + in_fd]
+    SYS SYS_close
+    mov dword ptr [rip + in_fd], -1
+1:  mov edi, [rip + in_pid]
+    test edi, edi
+    jle 2f
+    mov esi, SIGTERM
+    call proc_kill
+    mov edi, [rip + in_pid]
+    xor esi, esi
+    call proc_wait
+    mov dword ptr [rip + in_pid], 0
+2:  call progress_scan          # xp_tmp: the job's folder, when it said so
+    cmp byte ptr [rip + xp_tmp], 0
+    je 3f
+    lea rdi, [rip + xp_tmp]
+    call file_remove_tree
+3:  lea rdi, [rip + in_out]
+    call sb_clear
+    call batch_reset
+    mov dword ptr [rip + g_ext_install_state], 0
+    mov byte ptr [rip + xf_owner], 0
+    lea rdi, [rip + .Lt_cancelled]
+    call app_toast
+    mov dword ptr [rip + g_dirty], 1
+9:  EPILOGUE
+
+# FN ext_install_total() -> rax the archive's size its server gave, or 0 (after ext_install_progress)
+FN ext_install_total
+    mov rax, [rip + xp_total]
+    ret
 
 # FN ext_install_downloading() -> eax 1 while an install, update or pack batch downloads (the title
 #   bar's extensions button shows it)
@@ -2693,6 +2757,7 @@ remove_commit:
 .Lq_to: .asciz " to "
 .Lb_add: .asciz "Add extension"
 .Lxp_atgz: .asciz "/a.tgz"
+.Lt_cancelled: .asciz "Install cancelled"
 .Lb_update: .asciz "Update"
 .Lb_remove: .asciz "Remove"
 .Lt_getting: .asciz "Getting "

@@ -178,7 +178,7 @@ class Server:
                     if parts[2:4] == ['releases', 'download'] and len(parts) == 6:
                         f = rel.root.joinpath(*parts)
                         if f.is_file():
-                            if delay and f.name.endswith('.tar.gz'):
+                            if delay and body and f.name.endswith('.tar.gz'):
                                 import time
                                 time.sleep(delay)
                             data = f.read_bytes()
