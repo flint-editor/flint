@@ -255,7 +255,7 @@ parse_rec:
     mov r13, rdx
     lea r14, [rip + dn_rec]
     # SIDE
-    call word
+    call dn_word
     js 8f
     cmp rdx, 3
     jne 8f
@@ -271,7 +271,7 @@ parse_rec:
     jne 8f
 1:  mov [r14 + DNN_side], r8d
     # LINE
-    call word
+    call dn_word
     js 8f
     call number
     js 8f
@@ -279,7 +279,7 @@ parse_rec:
     jz 8f
     mov [r14 + DNN_line], eax
     # STATE
-    call word
+    call dn_word
     js 8f
     lea rdi, [rbx + rax]
     mov rsi, rdx
@@ -288,7 +288,7 @@ parse_rec:
     js 8f
     mov [r14 + DNN_state], eax
     # KEYLEN TEXTLEN, the line's end
-    call word
+    call dn_word
     js 8f
     call number
     js 8f
@@ -297,7 +297,7 @@ parse_rec:
     cmp eax, DN_KEY_MAX
     ja 8f
     mov [r14 + DNN_klen], eax
-    call word
+    call dn_word
     js 8f
     call number
     js 8f
@@ -332,9 +332,9 @@ parse_rec:
     EPILOGUE
 8:  mov rax, -1
     EPILOGUE
-# word: r12's next word (ended by a space, which it skips, or by the line's end, which it leaves) -> rax its
+# dn_word: r12's next word (ended by a space, which it skips, or by the line's end, which it leaves) -> rax its
 #   offset, rdx its length; sign set when there is none
-word:
+dn_word:
     mov rax, r12
 1:  cmp r12, r13
     jae 2f
