@@ -271,6 +271,7 @@ set_project:
     call explorer_set_root
     call agents_set_project
     call filelist_prewarm       # go to file's rows are ready when it first opens (filelist.s)
+    call watch_project_flint    # launch.ini changed on disk is listed again (watch.s)
     call session_remember_project
     mov dword ptr [rip + g_dirty], 1
     EPILOGUE
