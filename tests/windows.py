@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Native Windows test gate. --wine runs the compatible subset on Linux for development."""
 import argparse
+import concurrent.futures
 import ctypes
 from ctypes import wintypes
 import os
@@ -221,12 +222,33 @@ with tempfile.TemporaryDirectory(prefix='flint-windows-', dir=OUT) as temporary:
             env=dict(os.environ, FLINT_TEST_EXE=str(OUT / 'flint.com'))))
         # extensions: the host with the Python test extension, the title bar and page with installs
         # from a local release tree, and the showcase installed from GitHub (its Windows build)
-        for name in ('save', 'save-actions', 'snippets', 'snippet-choices', 'snippet-variants', 'snippet-transforms', 'snippet-final', 'snippet-context', 'ext-host', 'ext-commands', 'ext-snapshots', 'ext-providers', 'ext-language', 'ext-scheduling', 'ext-watch', 'ext-boundaries', 'ext-ui', 'ext-showcase',
-                     'ext-updates', 'ext-remove-clean', 'ext-dev-install', 'ext-browse', 'ext-packs', 'ext-updates-github', 'ext-selections',
-                     'new-extension', 'submit-extension'):
-            check('extensions/' + name, lambda name=name: subprocess.run(
-                [sys.executable, str(ROOT / ('tests/' + name + '.py'))], check=True,
-                env=dict(os.environ, FLINT_TEST_EXE=str(OUT / 'flint.com'))))
+        # each suite has its own HOME and folders, so with FLINT_TEST_JOBS=N they run on N workers (as
+        # tests/run.sh does on Linux and macOS); output is printed whole per suite, and a suite that
+        # fails under load is run once more alone before it counts as failed
+        names = ('save', 'save-actions', 'snippets', 'snippet-choices', 'snippet-variants', 'snippet-transforms', 'snippet-final', 'snippet-context', 'ext-host', 'ext-commands', 'ext-snapshots', 'ext-providers', 'ext-language', 'ext-scheduling', 'ext-watch', 'ext-boundaries', 'ext-ui', 'ext-showcase',
+                 'ext-updates', 'ext-remove-clean', 'ext-dev-install', 'ext-browse', 'ext-packs', 'ext-updates-github', 'ext-selections',
+                 'new-extension', 'submit-extension')
+
+        def suite(name):
+            return subprocess.run([sys.executable, str(ROOT / ('tests/' + name + '.py'))],
+                                  env=dict(os.environ, FLINT_TEST_EXE=str(OUT / 'flint.com')),
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+
+        jobs = max(1, int(os.environ.get('FLINT_TEST_JOBS') or 1))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            done = dict(zip(names, pool.map(suite, names)))
+        for name in names:
+            result = done[name]
+            if result.returncode != 0 and jobs > 1:
+                print(f'retrying alone: extensions/{name}', flush=True)
+                result = suite(name)
+            sys.stdout.write(result.stdout.decode('utf-8', 'replace'))
+            sys.stdout.flush()
+
+            def passed(result=result):
+                if result.returncode != 0:
+                    raise subprocess.CalledProcessError(result.returncode, result.args)
+            check('extensions/' + name, passed)
 
     def ui(name):
         result = run('flint.com', winpath(ROOT), '--headless', '1400x860', '--script',

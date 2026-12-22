@@ -112,7 +112,9 @@ class FieldBlink(unittest.TestCase):
 
     def test_the_palette_and_its_prompts(self):
         self.check('command palette', ['cmd command_palette', 'type zz'])
-        self.check('go to file', ['cmd quick_open', 'type note'])
+        # the file list fills in after typing, and each update restarts the blink: on a slow machine
+        # (CI's Windows runners) that can last the whole sampling, so the list settles first
+        self.check('go to file', ['cmd quick_open', 'type note', 'wait 1000'])
         self.check('go to line', [f'open {(self.project / "notes.txt").as_posix()}', 'cmd goto_line', 'type 2'])
         self.check('save as', ['cmd new_file', 'type x', 'cmd save_as', 'type y'])
 
