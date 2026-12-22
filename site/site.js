@@ -36,6 +36,21 @@ function switcher(listSel, imgSel) {
 switcher('[data-tour] .tour-list', '[data-tour-img]');
 switcher('[data-themes]', '[data-theme-img]');
 
+// the visitor's system first in each download list
+const os = /Win/.test(navigator.userAgent) ? 'win'
+  : /Mac/.test(navigator.userAgent) ? 'mac'
+  : /Linux|X11/.test(navigator.userAgent) ? 'linux' : '';
+if (os) {
+  $$('[data-downloads]').forEach((box) => {
+    const mine = box.querySelector(`[data-os="${os}"]`);
+    if (mine) { mine.classList.add('yours'); box.prepend(mine); }
+  });
+}
+
+const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
+
+// the latest release: its version, and each download's own file and size (every link already
+// points at the release page, so the page works without this)
 fetch('https://api.github.com/repos/flint-editor/flint/releases/latest')
   .then((r) => (r.ok ? r.json() : null))
   .then((release) => {
@@ -43,5 +58,16 @@ fetch('https://api.github.com/repos/flint-editor/flint/releases/latest')
     const v = release.tag_name;
     $$('[data-version]').forEach((el) => { el.textContent = v; });
     $$('[data-version-text]').forEach((el) => { el.textContent = `flint ${v} is out`; });
+    const day = new Date(release.published_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+    $$('[data-release]').forEach((el) => { el.textContent = `flint ${v}, released ${day}`; });
+    const assets = release.assets || [];
+    $$('[data-asset]').forEach((link) => {
+      const want = link.dataset.asset;
+      const asset = assets.find((a) => a.name === want || a.name.endsWith('-' + want));
+      if (!asset) return;
+      link.href = asset.browser_download_url;
+      const size = link.querySelector('[data-size]');
+      if (size) size.textContent = `· ${mb(asset.size)}`;
+    });
   })
   .catch(() => {});

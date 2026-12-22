@@ -24,6 +24,7 @@
       <a href="#tour">Tour</a>
       <a href="#speed">Speed</a>
       <a href="#extensions">Extensions</a>
+      <a href="#download">Download</a>
       <a href="https://github.com/flint-editor/flint/blob/main/docs/guide.md">Guide</a>
       <a href="https://github.com/flint-editor/flint/releases">Releases</a>
     </nav>
@@ -55,7 +56,21 @@
       <code>powershell -NoProfile -ExecutionPolicy Bypass -Command "[Net.ServicePointManager]::SecurityProtocol = 'Tls12'; &amp; ([scriptblock]::Create((New-Object Net.WebClient).DownloadString('https://github.com/flint-editor/flint/releases/latest/download/install.ps1')))"</code>
       <button class="copy" type="button" aria-label="Copy the install command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button>
     </div>
-    <p class="fine">Apple silicon &middot; Linux x86-64 (Wayland &amp; X11) &middot; Windows 10/11 x64 &middot; <a href="https://github.com/flint-editor/flint/releases/latest">or download an archive</a></p>
+    <div class="dl-row" data-downloads>
+      <a class="dl" data-os="mac" data-asset="macos-arm64.dmg" href="https://github.com/flint-editor/flint/releases/latest">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.4 2-3.5 2-3.6-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9s-1.8-.9-3-.8C7 7.3 5.5 8.2 4.7 9.6c-1.7 2.9-.4 7.3 1.2 9.6.8 1.1 1.8 2.4 3 2.4 1.2-.1 1.7-.8 3.1-.8s1.9.8 3.1.8c1.3 0 2.1-1.2 2.9-2.3.9-1.3 1.3-2.6 1.3-2.7-.1 0-2.9-1.1-2.9-4ZM14.1 5.5c.6-.8 1.1-1.9 1-3-1 0-2.1.6-2.8 1.4-.6.7-1.1 1.8-1 2.9 1.1.1 2.1-.5 2.8-1.3Z"/></svg>
+        <span><b>macOS</b><small>Apple silicon &middot; .dmg <i data-size></i></small></span>
+      </a>
+      <a class="dl" data-os="linux" data-asset="linux-x86_64.tar.gz" href="https://github.com/flint-editor/flint/releases/latest">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c-2.2 0-3.4 1.9-3.4 4.4 0 1.1.2 2 .1 2.8-.2 1.2-1.6 2.6-2.5 4.3-.8 1.6-1.3 3.4-.6 4.7-.9.4-1.8 1-1.6 1.7.3.9 2.3.5 3.6 1.3 1.5.9 3 .6 3.7-.4h1.4c.7 1 2.2 1.3 3.7.4 1.3-.8 3.3-.4 3.6-1.3.2-.7-.7-1.3-1.6-1.7.7-1.3.2-3.1-.6-4.7-.9-1.7-2.3-3.1-2.5-4.3-.1-.8.1-1.7.1-2.8C15.4 3.9 14.2 2 12 2Zm-1.5 4.2c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1Zm3 0c.4 0 .7.5.7 1.1s-.3 1.1-.7 1.1-.7-.5-.7-1.1.3-1.1.7-1.1ZM12 9.3c.8 0 2 .6 2 .9s-1.2 1-2 1-2-.7-2-1 1.2-.9 2-.9Z"/></svg>
+        <span><b>Linux</b><small>x86-64 &middot; .tar.gz <i data-size></i></small></span>
+      </a>
+      <a class="dl" data-os="win" data-asset="windows-x86_64.zip" href="https://github.com/flint-editor/flint/releases/latest">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5.1 10.4 4v7.1H3V5.1Zm8.4-1.2L21 2.5v8.6h-9.6V3.9ZM3 12.1h7.4v7.1L3 18.1v-6Zm8.4 0H21v8.6l-9.6-1.4v-7.2Z"/></svg>
+        <span><b>Windows</b><small>10/11 x64 &middot; .zip <i data-size></i></small></span>
+      </a>
+    </div>
+    <p class="fine"><span data-release>Latest release</span> &middot; <a href="#download">all downloads and checksums</a></p>
   </div>
 
   <div class="stage">
@@ -255,6 +270,36 @@
   </div>
 </section>
 
+<!-- downloads -->
+<section class="shell downloads" id="download">
+  <p class="eyebrow">Download</p>
+  <h2>Get flint <span class="grad" data-version>latest</span><br><span class="dim">for your system.</span></h2>
+  <p class="body narrow">Every download is a single folder or app, no installer service and no account. The install
+    scripts check the archive against <code>SHA256SUMS</code>, put flint in place and keep it updated.</p>
+  <div class="dl-cards" data-downloads>
+    <article class="dl-card" data-os="mac">
+      <h3>macOS</h3><p class="req">Apple silicon (M1 and later), macOS 12+</p>
+      <a class="btn solid" data-asset="macos-arm64.dmg" href="https://github.com/flint-editor/flint/releases/latest">Disk image (.dmg) <i data-size></i></a>
+      <a class="btn" data-asset="macos-arm64.zip" href="https://github.com/flint-editor/flint/releases/latest">App (.zip) <i data-size></i></a>
+      <p class="note">First open of a downloaded app: right-click it, then <b>Open</b> (the build is not notarized). The install script does this for you.</p>
+    </article>
+    <article class="dl-card" data-os="linux">
+      <h3>Linux</h3><p class="req">x86-64, Wayland or X11</p>
+      <a class="btn solid" data-asset="linux-x86_64.tar.gz" href="https://github.com/flint-editor/flint/releases/latest">Archive (.tar.gz) <i data-size></i></a>
+      <a class="btn" data-asset="install.sh" href="https://github.com/flint-editor/flint/releases/latest">install.sh</a>
+      <p class="note">The archive holds <code>bin/flint</code>, a desktop entry and icons; the script installs them under <code>~/.local</code>.</p>
+    </article>
+    <article class="dl-card" data-os="win">
+      <h3>Windows</h3><p class="req">Windows 10 (1809+) or 11, x64</p>
+      <a class="btn solid" data-asset="windows-x86_64.zip" href="https://github.com/flint-editor/flint/releases/latest">Archive (.zip) <i data-size></i></a>
+      <a class="btn" data-asset="install.ps1" href="https://github.com/flint-editor/flint/releases/latest">install.ps1</a>
+      <p class="note">Unzip and run <code>flint.exe</code>. SmartScreen may warn about an unknown publisher: <b>More info &rarr; Run anyway</b>.</p>
+    </article>
+  </div>
+  <p class="source"><a data-asset="SHA256SUMS" href="https://github.com/flint-editor/flint/releases/latest">SHA256SUMS</a> &middot;
+    <a href="https://github.com/flint-editor/flint/releases">all releases and release notes</a> &middot; <span data-release>latest release</span></p>
+</section>
+
 <!-- final -->
 <section class="shell final">
   <h2>Ten seconds from now,<br><span class="grad">you could be editing.</span></h2>
@@ -263,7 +308,7 @@
     <button class="copy" type="button" aria-label="Copy the install command"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></button>
   </div>
   <div class="final-links">
-    <a class="btn solid" href="https://github.com/flint-editor/flint/releases/latest">Download</a>
+    <a class="btn solid" href="#download">Download</a>
     <a class="btn" href="https://github.com/flint-editor/flint/blob/main/docs/guide.md">Read the guide</a>
   </div>
 </section>
