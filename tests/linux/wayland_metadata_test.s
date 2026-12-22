@@ -344,7 +344,7 @@ wm_mimes:
     mov edi, 0x500
     xor esi, esi
     lea rdx, [rip + wm_mime_native]
-    mov ecx, 36
+    mov ecx, 40
     call wl_dispatch
     cmp dword ptr [rip + wl_paste_offer_new_native], 1
     jne wm_fail
@@ -369,22 +369,22 @@ wm_mimes:
     cmp dword ptr [rip + wl_paste_mime], 2
     jne wm_fail
     lea rdi, [rip + wm_mime_native]
-    mov esi, 36
+    mov esi, 40
     call wl_paste_decode_mime
     cmp eax, 4
     jne wm_fail
     lea rdi, [rip + wm_mime_native]
-    mov esi, 40
+    mov esi, 44
     call wl_paste_decode_mime
     test eax, eax
     jnz wm_fail
     lea rdi, [rip + wm_packet]
     lea rsi, [rip + wm_mime_native]
-    mov edx, 36
+    mov edx, 40
     call memcpy
-    mov byte ptr [rip + wm_packet + 35], 1
+    mov byte ptr [rip + wm_packet + 36], 1    # its NUL
     lea rdi, [rip + wm_packet]
-    mov esi, 36
+    mov esi, 40
     call wl_paste_decode_mime
     test eax, eax
     jnz wm_fail

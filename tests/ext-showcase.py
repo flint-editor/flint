@@ -226,4 +226,9 @@ class Showcase(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    # the download needs flint-editor/showcase's releases on github.com: opt in with FLINT_TEST_GITHUB=1,
+    # or test a local build with SHOWCASE_DIR
+    if not os.environ.get('FLINT_TEST_GITHUB') and not os.environ.get('SHOWCASE_DIR'):
+        print('skip ext-showcase (set FLINT_TEST_GITHUB=1 to install flint-editor/showcase from GitHub)')
+        sys.exit(0)
     unittest.main()

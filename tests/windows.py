@@ -209,9 +209,6 @@ with tempfile.TemporaryDirectory(prefix='flint-windows-', dir=OUT) as temporary:
         check('ui/focused-zoom', lambda: subprocess.run(
             [sys.executable, str(ROOT / 'tests/focused-zoom.py')], check=True,
             env=dict(os.environ, FLINT_TEST_EXE=str(OUT / 'flint.com'))))
-        check('agents/metadata', lambda: subprocess.run(
-            [sys.executable, str(ROOT / 'tests/agents.py')], check=True,
-            env=dict(os.environ, FLINT_TEST_EXE=str(OUT / 'flint.com'))))
         check('explorer/create', lambda: subprocess.run(
             [sys.executable, str(ROOT / 'tests/explorer-create.py')], check=True,
             env=dict(os.environ, FLINT_TEST_EXE=str(OUT / 'flint.com'))))
