@@ -5450,6 +5450,7 @@ verbs:
     .quad .Lv_git_log, gitdata_h_log, 4096
     .quad .Lv_git_show, gitdata_h_show, 4096
     .quad .Lv_git_diff_open, gitdata_h_diff_open, 4096
+    .quad .Lv_diff_notes, gitdata_h_diff_notes, EXT_BODY_MAX     # feature diff-notes (diffnotes.s)
     .quad .Lv_qd_refresh, scmext_h_qd_refresh, 4096
     .quad .Lv_scm_register, scmext_h_register, 8192
     .quad .Lv_scm_update, scmext_h_update, EXT_BODY_MAX
@@ -5554,6 +5555,7 @@ verbs:
 .Lv_git_log: .asciz "git-log"
 .Lv_git_show: .asciz "git-show"
 .Lv_git_diff_open: .asciz "git-diff-open"
+.Lv_diff_notes: .asciz "diff-notes"
 .Lv_qd_refresh: .asciz "quickdiff-refresh"
 .Lv_scm_register: .asciz "scm-register"
 .Lv_scm_update: .asciz "scm-update"

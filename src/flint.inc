@@ -1718,7 +1718,8 @@ ENDSTRUCT TF_SIZE
 .equ IC_BOX, 236
 .equ IC_LAYERS, 237
 .equ IC_DATABASE, 238
-.equ IC_COUNT, 239
+.equ IC_PULL_REQUEST, 239
+.equ IC_COUNT, 240
 # end of the icons from SVG files
 
 # explorer header buttons; the title bar's tooltips name them too
@@ -1839,6 +1840,7 @@ ENDSTRUCT TF_SIZE
     FEATURE FEAT_LSP_SERVERS, "lsp-servers", 0    # lsp-servers; flint sends 0 lsp-action (lspsrv.s)
     FEATURE FEAT_DAP_ADAPTERS, "dap-adapters", 0  # dap-adapters; flint sends 0 dap-action (lspsrv.s)
     FEATURE FEAT_LSP_PROCESSES, "lsp-processes", 0    # rows of either list may name pid, log, types
+    FEATURE FEAT_DIFF_NOTES, "diff-notes", 0      # flint-personal: diff-notes on git-diff-open's views; diff-note, diff-comment events (diffnotes.s)
 .endm
 # extproto.s sets FEATURE_NAMES and expands the list again as its name table
 .macro FEATURE sym, name, asks

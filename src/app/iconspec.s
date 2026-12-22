@@ -432,8 +432,10 @@ icon_names:
     .quad .Ln_beaker, IC_BEAKER, .Ln_cloud, IC_CLOUD, .Ln_more, IC_MORE, .Ln_extensions, IC_PUZZLE
     .quad .Ln_docker, IC_RAIL_DOCKER, .Ln_box, IC_BOX, .Ln_layers, IC_LAYERS, .Ln_database, IC_DATABASE
     .quad .Ln_server, IC_SERVER, .Ln_history, IC_HISTORY, .Ln_restart, IC_DBG_RERUN
+    .quad .Ln_pull_request, IC_PULL_REQUEST
     .quad 0, 0
 .Ln_docker: .asciz "docker"
+.Ln_pull_request: .asciz "pull-request"
 .Ln_box: .asciz "box"
 .Ln_layers: .asciz "layers"
 .Ln_database: .asciz "database"

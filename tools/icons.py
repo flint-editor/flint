@@ -283,6 +283,13 @@ ICONS.append(('LAYERS', [('W', 10)] + line(g24([(12, 4), (4, 8), (12, 12), (20, 
 ICONS.append(('DATABASE', [('W', 10)] + line(ell24(12, 6, 8, 3, 0, 360, 16))
                           + line(g24([(4, 6)]) + ell24(12, 12, 8, 3, 180, 0) [::-1][::-1] + g24([(20, 6)]))
                           + line(g24([(4, 12)]) + ell24(12, 18, 8, 3, 180, 0) + g24([(20, 12)]))))
+# the GitHub & GitLab extension's rail entry (flint-personal): Tabler's git-pull-request (MIT) on its
+# 24-unit grid: two rings on the left joined by a line, a ring bottom right whose line goes up and over
+# to the top left with an arrowhead
+ICONS.append(('PULL_REQUEST', [('W', 10), ('O', 32, 32, 11), ('O', 32, 96, 11), ('O', 96, 96, 11)]
+                              + line(g24([(6, 8), (6, 16)]))
+                              + line(g24([(18, 16), (18, 8)]) + arc24(16, 8, 2, 0, -90) + g24([(11, 6)]))
+                              + line(g24([(14, 9), (11, 6), (14, 3)]))))
 # icon_mask keys its cache by icon | size << 8
 assert len(ICONS) <= 256, len(ICONS)
 # the color names of file icons, in the order of their theme slots from T_ICON (src/app/theme.s)

@@ -315,6 +315,132 @@ class GitData(Base):
         self.assertIn(lib.as_posix() + 'main', body)
 
 
+def notes_request(rev1, rev2, path, notes):
+    """a diff-notes request: [line, body] for the fake; notes are (side, line, state, key, text)"""
+    body = path.encode()
+    for side, line, state, key, text in notes:
+        body += f'{side} {line} {state} {len(key.encode())} {len(text.encode())}\n'.encode() + key.encode() + text.encode()
+    return [f'diff-notes {rev1} {rev2} {len(path.encode())} {len(notes)} {len(body)}', body.decode()]
+
+
+class DiffNotes(Base):
+    """diff-notes (flint-personal, diffnotes.s): an extension's notes on lines of the diff view git-diff-open made,
+    their clicks, and comments asked on its lines (Alt+C, the + on a hovered line)"""
+    NOTES = [('new', 3, 'open', 't1', 'rl: is this intended?'), ('old', 1, 'resolved', 't2', 'mk: done')]
+
+    def exts(self, notes=None, hello='hello 1 git-data diff-notes', folder='exts'):
+        notes = self.NOTES if notes is None else notes
+        return self.ext(hello=hello, folder=folder, commands={
+            'go': [['git-diff-open HEAD~1 HEAD 5', 'a.txt'], notes_request('HEAD~1', 'HEAD', 'a.txt', notes)],
+            'plain': [['git-diff-open HEAD~1 HEAD 5', 'a.txt']],
+            'clear': [notes_request('HEAD~1', 'HEAD', 'a.txt', [])]})
+
+    def noted(self, out, name='unified'):
+        """print-diff-notes' rows of a document: {key: (doc line, rest, text box centre, dot centre)}"""
+        rows = {}
+        for line in out:
+            m = re.match(rf'{name} (\d+) (old=\d+ new=\d+ \w+) (\S+) (.*?)(?: at (\d+) (\d+) (\d+) (\d+) dot (\d+) (\d+) (\d+) (\d+))?$', line)
+            if m:
+                g = m.groups()
+                at = dot = None
+                if g[4]:
+                    x, y, w, h, px, py, pw, ph = map(int, g[4:])
+                    at, dot = (x + w // 2, y + h // 2), (px + pw // 2, py + ph // 2)
+                rows[g[2]] = (int(g[0]), g[1] + ' ' + g[3], at, dot)
+        return rows
+
+    def test_notes_are_mapped_and_drawn_on_their_lines(self):
+        out = self.run_cmd('go', ['wait 200', 'print-diff-notes'], exts=self.exts())
+        self.assertIn('diff HEAD~1 HEAD a.txt 2', out)
+        rows = self.noted(out)
+        self.assertEqual(rows['t1'][1], 'old=0 new=3 open rl: is this intended?')
+        self.assertEqual(rows['t2'][1], 'old=1 new=1 resolved mk: done')
+        self.assertIsNotNone(rows['t1'][2], 'drawn')
+        self.assertEqual(self.replies()[1], ('ok 2', None))
+
+    def test_a_click_on_a_note_tells_its_extension(self):
+        out = self.run_cmd('go', ['wait 200', 'print-diff-notes'], exts=self.exts())
+        x, y = self.noted(out)['t1'][2]
+        px, py = self.noted(out)['t2'][3]
+        self.run_cmd('go', ['wait 200', f'move {x} {y}', 'wait 50', f'click {x} {y}', 'wait 200',
+                            f'move {px} {py}', 'wait 50', f'click {px} {py}', 'wait 300'], exts=self.exts())
+        log = self.fake_log()
+        self.assertIn('< 0 diff-note t1', log)          # its text
+        self.assertIn('< 0 diff-note t2', log)          # its dot
+        self.assertFalse([l for l in log if 'diff-comment' in l])
+
+    def test_alt_c_on_a_registered_diff_asks_its_extension(self):
+        out = self.run_cmd('go', ['wait 200', 'print-diff-notes'], exts=self.exts())
+        line = self.noted(out)['t1'][0]
+        keys = ['key Down'] * (line - 1)
+        self.run_cmd('go', ['wait 200', *keys, 'cmd agents_comment', 'wait 300'], exts=self.exts())
+        log = self.fake_log()
+        self.assertIn('< 0 diff-comment HEAD~1 HEAD new 3 3 a.txt', log)
+
+    def test_the_plus_on_a_hovered_line_asks_for_a_comment(self):
+        out = self.run_cmd('go', ['wait 200', 'print-diff-notes'], exts=self.exts())
+        m = [l for l in out if ' t2 ' in l][0].split()
+        px, py, ph = map(int, (m[-4], m[-3], m[-1]))
+        y = py + int(m[-1]) + 4      # the line under t2's ("second line", 2 on both sides): no notes
+        self.run_cmd('go', ['wait 200', f'move {px + ph // 2} {y + ph // 2}', 'wait 50',
+                            f'click {px + ph // 2} {y + ph // 2}', 'wait 300'], exts=self.exts())
+        self.assertIn('< 0 diff-comment HEAD~1 HEAD new 2 2 a.txt', self.fake_log())
+
+    def test_side_by_side_maps_each_side(self):
+        config = self.work / 'config/flint/config'
+        config.write_text(config.read_text().replace('[git]\nenabled = true\n', '[git]\nenabled = true\ndiff_layout = split\n'))
+        out = self.run_cmd('go', ['wait 200', 'print-diff-split', 'print-diff-notes'], exts=self.exts())
+        self.assertEqual(self.noted(out, 'right')['t1'][1], 'old=0 new=3 open rl: is this intended?')
+        self.assertEqual(self.noted(out, 'left')['t2'][1], 'old=1 new=0 resolved mk: done')
+        x, y = self.noted(out, 'right')['t1'][2]
+        self.run_cmd('go', ['wait 200', f'click {x - 200} {y}', 'wait 100', 'cmd agents_comment', 'wait 300'],
+                     exts=self.exts())
+        self.assertIn('< 0 diff-comment HEAD~1 HEAD new 3 3 a.txt', self.fake_log())
+
+    def test_a_path_with_spaces_runs_to_the_lines_end(self):
+        (self.proj / 'my notes.txt').write_text('one\n', encoding='utf-8')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'Notes')
+        (self.proj / 'my notes.txt').write_text('one\ntwo\n', encoding='utf-8')
+        self.git('commit', '-qam', 'Two')
+        exts = self.ext(hello='hello 1 git-data diff-notes', commands={'go': [
+            ['git-diff-open HEAD~1 HEAD 12', 'my notes.txt'], notes_request('HEAD~1', 'HEAD', 'my notes.txt', [])]})
+        self.run_cmd('go', ['wait 200', 'key Down', 'key Down', 'cmd agents_comment', 'wait 300'], exts=exts)
+        self.assertIn('< 0 diff-comment HEAD~1 HEAD new 2 2 my notes.txt', self.fake_log())
+
+    def test_an_unregistered_diff_keeps_the_agents_comment(self):
+        self.run_cmd('plain', ['wait 200', 'key Down', 'key Down', 'cmd agents_comment', 'wait 300'], exts=self.exts())
+        self.assertFalse([l for l in self.fake_log() if 'diff-comment' in l])
+
+    def test_clearing_keeps_the_diff_registered_and_a_stop_drops_it(self):
+        out = self.run_cmd('go', ['wait 200', 'cmd fake.clear', 'wait 300', 'print-diff-notes',
+                                  'ext-set fake stop', 'wait 300', 'print-diff-notes', 'echo end'], exts=self.exts())
+        self.assertIn('diff HEAD~1 HEAD a.txt 0', out)
+        self.assertEqual(out.count('diff HEAD~1 HEAD a.txt 0'), 1, out)
+        self.assertFalse(self.noted(out))
+
+    def test_bad_requests(self):
+        def req(n, recs):
+            body = 'a.txt' + recs
+            return [f'diff-notes HEAD~1 HEAD 5 {n} {len(body)}', body]
+        good = req(1, 'new 1 open 1 0\nk')
+        exts = self.ext(hello='hello 1 git-data diff-notes', commands={'go': [   # three refusals in a row stop it
+            req(1, 'old 0 open 1 0\nk'), good, req(2, 'new 1 open 1 0\nk'), good,
+            req(1, 'new 1 shut 1 0\nk'), good, req(1, 'new 1 open 2 0\nk k'), good]})
+        self.run_cmd('go', ['wait 1000'], exts=exts)
+        got = [r[0] for r in self.replies()]
+        self.assertEqual(len(got), 8, got)
+        for i, g in enumerate(got):
+            self.assertTrue(g.startswith(f'error {i + 1} syntax') if i % 2 == 0 else g == f'ok {i + 1}', got)
+        exts = self.ext(hello='hello 1 git-data', folder='nofeat', commands={'go': [notes_request('HEAD~1', 'HEAD', 'a.txt', [])]})
+        self.run_cmd('go', exts=exts)
+        self.assertEqual(self.replies()[-1][0], 'error 1 unknown no such request')
+
+    def test_features_are_agreed(self):
+        self.run_cmd('go', exts=self.exts())
+        self.assertIn('< 0 features git-data diff-notes', self.fake_log())
+
+
 class Menus(Base):
     """C2: menus on history and Source Control rows, with their targets and when-clause keys"""
 

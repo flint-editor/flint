@@ -1019,6 +1019,11 @@ FN diffview_line
     mov eax, 1
     EPILOGUE
 .Ldl_no:
+    mov rdi, rbx                # an extension's notes on the line, its + (diffnotes.s)
+    mov rsi, r12
+    mov edx, r13d
+    mov ecx, r14d
+    call dnotes_line
     call .Ldl_review
     xor eax, eax
     EPILOGUE

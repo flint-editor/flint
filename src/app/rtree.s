@@ -3395,6 +3395,7 @@ color_names:
 .Li_cloud: .asciz "cloud"
 .Li_info: .asciz "info"
 .Li_restart: .asciz "restart"
+.Li_pull_request: .asciz "pull-request"
 .Li_docker: .asciz "docker"
 .Li_box: .asciz "box"
 .Li_layers: .asciz "layers"
@@ -3417,4 +3418,5 @@ icon_names:
     .quad .Li_trash, IC_TRASH, .Li_eye, IC_EYE, .Li_copy, IC_COPY, .Li_list, IC_LIST
     .quad .Li_server, IC_SERVER, .Li_history, IC_HISTORY, .Li_cloud, IC_CLOUD, .Li_info, IC_INFO
     .quad .Li_restart, IC_DBG_RERUN, .Li_docker, IC_RAIL_DOCKER, .Li_box, IC_BOX, .Li_layers, IC_LAYERS
-    .quad .Li_database, IC_DATABASE, .Li_star, IC_STAR, .Li_pause, IC_DBG_PAUSE2, 0, 0
+    .quad .Li_database, IC_DATABASE, .Li_star, IC_STAR, .Li_pause, IC_DBG_PAUSE2
+    .quad .Li_pull_request, IC_PULL_REQUEST, 0, 0

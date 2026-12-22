@@ -24,6 +24,10 @@ ds_sync: .quad 0                # the sides' scroll when last made the same
 ds_syncx: .quad 0
 ds_lmax: .long 0                # each side's largest line number
 ds_rmax: .long 0
+ds_lcur: .quad 0                # diff-notes: each side's caret when last drawn, and the side it moved on last
+ds_rcur: .quad 0
+ds_fleft: .long 0                # 1 when it was the old side
+ds_fpad: .long 0
 
 .text
 
@@ -84,6 +88,34 @@ FN diffsplit_side
     test edi, edi
     jz 9f
     mov rax, [rip + ds_right]
+9:  ret
+
+# FN diffsplit_owner(doc) -> rax the diff's DV a side document shows (0 when it is not a side of the diff
+#   shown), edx 0 the old side, 1 the new (diffnotes.s)
+FN diffsplit_owner
+    xor edx, edx
+    cmp rdi, [rip + ds_left]
+    je 1f
+    inc edx
+    cmp rdi, [rip + ds_right]
+    je 1f
+    xor eax, eax
+    ret
+1:  mov rax, [rip + ds_dv]
+    test rdi, rdi
+    jnz 9f
+    xor eax, eax
+9:  ret
+
+# FN diffsplit_focus() -> rax the side document the caret moved on last (the new side until one did), edx
+#   its side (diffnotes.s: Alt+C side by side)
+FN diffsplit_focus
+    mov edx, 1
+    mov rax, [rip + ds_right]
+    cmp dword ptr [rip + ds_fleft], 0
+    je 9f
+    xor edx, edx
+    mov rax, [rip + ds_left]
 9:  ret
 
 # FN diffsplit_draw(x, y, w, h): the toolbar, then the diff in the layout chosen
@@ -297,7 +329,19 @@ draw_split:
     mov [rip + cfg_word_wrap], eax
     mov rax, [rsp + 24]
     mov [rip + g_doc], rax
-    call sync_scroll
+    mov rcx, [rip + ds_left]    # diff-notes: the side whose caret moved
+    mov rax, [rcx + DOC_cur]
+    cmp rax, [rip + ds_lcur]
+    je 1f
+    mov [rip + ds_lcur], rax
+    mov dword ptr [rip + ds_fleft], 1
+1:  mov rcx, [rip + ds_right]
+    mov rax, [rcx + DOC_cur]
+    cmp rax, [rip + ds_rcur]
+    je 2f
+    mov [rip + ds_rcur], rax
+    mov dword ptr [rip + ds_fleft], 0
+2:  call sync_scroll
     EPILOGUE
 
 # prep(doc, h): the document is the one drawn, its visible lines' syntax ready

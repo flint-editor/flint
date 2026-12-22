@@ -66,7 +66,16 @@ lines:
 # FN cmd_agents_comment(): the active file's selected lines (or the caret's) get a comment for the agent
 FN cmd_agents_comment
     PROLOGUE 16
-    call agent_drv_default
+    mov rdi, [rip + g_doc]      # a diff an extension registered (diff-notes): the comment is its
+    test rdi, rdi
+    jz 5f
+    cmp qword ptr [rdi + DOC_diff], 0
+    je 5f
+    call dnotes_comment
+    test eax, eax
+    jz 5f
+    EPILOGUE
+5:  call agent_drv_default
     test eax, eax
     jz .Lc_noagent
     mov rbx, [rip + g_doc]
