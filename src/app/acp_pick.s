@@ -14,7 +14,7 @@
 .include "flint.inc"
 
 .equ PICK_MAX, 16               # agents listed at most (their handlers)
-.equ NPRESET, 4
+.equ NPRESET, 6
 .equ ID_ACPK, 0x7b0000
 
 .bss
@@ -1574,13 +1574,21 @@ a_3:
     mov edi, 3
     jmp add_preset
 
+a_4:
+    mov edi, 4
+    jmp add_preset
+
+a_5:
+    mov edi, 5
+    jmp add_preset
+
 .section .rodata
 .p2align 3
 pick_handlers:
     .quad p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, p_9, p_10, p_11, p_12, p_13, p_14, p_15
 add_ops: .quad add_act, add_free
 add_handlers:
-    .quad a_0, a_1, a_2, a_3
+    .quad a_0, a_1, a_2, a_3, a_4, a_5
 # a word in an agent's name or command, its mark (opencode before codex: "opencode" holds no "codex", but
 #   order the specific first)
 mark_tbl:
@@ -1606,6 +1614,8 @@ presets:
     .quad .Ln1, .Ll1, .Lc1
     .quad .Ln2, .Ll2, .Lc2
     .quad .Ln3, .Ll3, .Lc3
+    .quad .Ln4, .Ll4, .Lc4
+    .quad .Ln5, .Ll5, .Lc5
 .Ln0: .asciz "claude"
 .Ll0: .asciz "Claude Agent"
 .Lc0: .asciz "npx -y @agentclientprotocol/claude-agent-acp"
@@ -1618,6 +1628,12 @@ presets:
 .Ln3: .asciz "opencode"
 .Ll3: .asciz "OpenCode"
 .Lc3: .asciz "opencode acp"
+.Ln4: .asciz "cursor"
+.Ll4: .asciz "Cursor"
+.Lc4: .asciz "cursor-agent acp"         # Cursor's CLI (also installed as agent): its own ACP server
+.Ln5: .asciz "devin"
+.Ll5: .asciz "Devin"
+.Lc5: .asciz "devin acp"                # Devin's CLI: its own ACP server
 .Lon: .asciz "\342\234\223 "
 .Loff: .asciz "    "
 .Lline: .asciz "-"

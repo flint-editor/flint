@@ -62,11 +62,11 @@ jobs:
         run: sudo bash tools/setup-linux-desktop.sh install
       - name: Build
         run: ./build.sh test
-      - name: Editor tests (independent suites in parallel, one worker a core)
+      - name: Editor tests (independent suites on 5 workers)
         shell: bash
         env:
           FLINT_TEST_ARTIFACTS: build/stabilization/linux
-        run: set -o pipefail; FLINT_TEST_JOBS=$(nproc) tests/run.sh 2>&1 | tee build/editor-tests.log
+        run: set -o pipefail; FLINT_TEST_JOBS=5 tests/run.sh 2>&1 | tee build/editor-tests.log
       - name: Window placement across restarts
         run: |
           python3 tests/linux-window-state.py
@@ -100,11 +100,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build
         run: ./build.sh test
-      - name: Editor tests and Finder launches (independent suites in parallel)
+      - name: Editor tests and Finder launches (independent suites on 5 workers)
         shell: bash
         env:
           FLINT_TEST_ARTIFACTS: build/stabilization/macos
-        run: set -o pipefail; FLINT_TEST_JOBS=$(sysctl -n hw.ncpu) tests/run.sh 2>&1 | tee build/editor-tests.log
+        run: set -o pipefail; FLINT_TEST_JOBS=5 tests/run.sh 2>&1 | tee build/editor-tests.log
       - name: Installer and download failures
         run: |
           sh tests/install.sh
@@ -158,10 +158,11 @@ jobs:
         env:
           FLINT_TEST_EXE: build/windows/flint.com
         run: python tests/ext-scheduling.py -v
-      - name: Native tests
+      - name: Native tests (extension and editor suites on 5 workers)
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           FLINT_TEST_ARTIFACTS: build/stabilization/windows
+          FLINT_TEST_JOBS: '5'
         run: python tests/windows.py
       - name: System dark mode
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
