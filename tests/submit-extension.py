@@ -144,8 +144,11 @@ class Base(unittest.TestCase):
         return env
 
     def cli(self, *args, **env):
+        # a guard against a hang, not a speed check: on Windows each run starts PowerShell, which on a
+        # loaded CI runner (suites on several workers) can take over two minutes
         r = subprocess.run([str(EXE), 'submit-extension', *map(str, args)], cwd=self.ext, env=self.env(**env),
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120)
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                           timeout=300 if WINDOWS else 120)
         return r.returncode, r.stdout.decode('utf-8', 'replace'), r.stderr.decode('utf-8', 'replace')
 
     def printed_entry(self, out):
