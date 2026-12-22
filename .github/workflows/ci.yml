@@ -3,6 +3,10 @@
 # suites on that build. main is protected and a pull request merges only when all three pass; a
 # pushed vX.Y.Z tag is then built and published by release.yml. Runs on pull requests (each new
 # push to one replaces its run) and by hand, never on plain branch pushes, so a PR shows 3 checks.
+# A pull request tests only the systems its changes reach (tools/ci-changes.py): a change to one
+# system's files (src/mac, src/win, the Linux platform layer, their scripts and tests) tests that
+# system, shared code tests all three, docs and the website test none. A system it skips reports
+# its check as skipped, which counts as passed for the merge. Run by hand, all three run.
 name: ci
 
 on:
@@ -17,8 +21,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Which systems to test
+    runs-on: ubuntu-24.04
+    outputs:
+      linux: ${{ steps.pick.outputs.linux }}
+      macos: ${{ steps.pick.outputs.macos }}
+      windows: ${{ steps.pick.outputs.windows }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The classifier's own cases
+        run: python3 tools/ci-changes.py --self-test
+      - id: pick
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git diff --name-only "$BASE...$HEAD" | tee changed.txt
+            python3 tools/ci-changes.py < changed.txt | tee -a "$GITHUB_OUTPUT"
+          else
+            printf 'linux=true\nmacos=true\nwindows=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
+
   linux:
     name: Linux (build + tests)
+    needs: changes
+    if: needs.changes.outputs.linux == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -61,6 +92,8 @@ jobs:
 
   macos:
     name: macOS (build + tests)
+    needs: changes
+    if: needs.changes.outputs.macos == 'true'
     runs-on: macos-15
     timeout-minutes: 90
     steps:
@@ -91,6 +124,8 @@ jobs:
 
   windows:
     name: Windows (build + tests)
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
     runs-on: windows-2022
     timeout-minutes: 60
     steps:

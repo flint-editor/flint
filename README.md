@@ -211,7 +211,7 @@ python tools/build-windows.py test   # Windows
 
 | Workflow | When | What |
 | --- | --- | --- |
-| [`ci.yml`](.github/workflows/ci.yml) | pull requests, pushes to other branches | build and the test suites on Linux (X11 and Wayland), macOS and Windows; independent suites run in parallel |
+| [`ci.yml`](.github/workflows/ci.yml) | pull requests | per system: build, then the test suites on that build (Linux X11 and Wayland, macOS, Windows); independent suites run in parallel. Only the systems a change reaches are tested ([`tools/ci-changes.py`](tools/ci-changes.py)): one system's own files test that system, shared code all three, docs none |
 | [`release.yml`](.github/workflows/release.yml) | a pushed tag `vX.Y.Z` | builds the release archives for the three systems and publishes `vX.Y.Z` with `install.sh`, `install.ps1` and `SHA256SUMS` |
 | [`pages.yml`](.github/workflows/pages.yml) | merges that change `site/` or the screenshots | the website at https://flint-editor.github.io/flint/ |
 

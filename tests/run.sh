@@ -134,6 +134,7 @@ python3 tests/mac-package.py || fail=1
 python3 tests/windows-package.py || fail=1
 suite python3 tests/installer-unicode.py
 suite python3 tests/install-command.py
+suite python3 tools/ci-changes.py --self-test
 check paths build/path_test tests/data/paths.txt
 check urls build/url_test tests/data/urls.txt
 check grammars env HOME=/nonexistent XDG_CONFIG_HOME=tests/data/config build/grammar_test tests/data/detect.txt tests/data/samples
