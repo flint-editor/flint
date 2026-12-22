@@ -428,6 +428,84 @@ FN gitdata_h_diff_open
 8:  call extproto_answer_syntax
     EPILOGUE
 
+# ID diff-notes REV1 REV2 PATHLEN N LEN + path and records -> ok ID: the extension's notes on the diff
+#   git-diff-open shows for those revisions and that path, all replaced (feature diff-notes, diffnotes.s)
+FN gitdata_h_diff_notes
+    PROLOGUE 32
+    call req
+    mov rbx, rax
+    mov r12, rdx
+    lea rsi, [rip + .Le_unknown]
+    FEAT_TEST rbx, FEAT_DIFF_NOTES
+    jz 7f
+    call extproto_nfields
+    cmp rax, 7
+    jne 8f
+    mov edi, 2
+    lea rsi, [rip + rev1]
+    call rev_arg
+    test eax, eax
+    jz 8f
+    xor r14d, r14d
+    mov edi, 3
+    call extproto_field_at
+    cmp rdx, 1
+    jne 1f
+    cmp byte ptr [rax], '-'
+    je 2f
+1:  mov edi, 3
+    lea rsi, [rip + rev2]
+    call rev_arg
+    test eax, eax
+    jz 8f
+    lea r14, [rip + rev2]
+2:  mov [rsp], r14
+    mov edi, 4                  # PATHLEN
+    call extproto_field
+    test edx, edx
+    jz 8f
+    mov r15, rax
+    mov edi, 5                  # N
+    call extproto_field
+    test edx, edx
+    jz 8f
+    mov [rsp + 8], rax
+    call extproto_body
+    cmp r15, rdx
+    ja 8f
+    test r15, r15
+    jz 8f
+    mov [rsp + 16], rax
+    mov [rsp + 24], rdx
+    mov rdi, rax
+    mov rsi, r15
+    call path_arg
+    test rax, rax
+    jz 9f
+    mov r13, rax
+    mov rdi, rbx
+    lea rsi, [rip + rev1]
+    mov rdx, [rsp]
+    mov rcx, r13
+    mov r8, [rsp + 16]
+    add r8, r15
+    mov r9, [rsp + 24]
+    sub r9, r15
+    call dnotes_set
+    cmp rax, -2
+    je 6f
+    test rax, rax
+    js 8f
+    cmp rax, [rsp + 8]
+    jne 8f
+    call send_ok_plain
+9:  EPILOGUE
+6:  lea rsi, [rip + .Le_busy]
+7:  call send_error
+    EPILOGUE
+8:  call extproto_answer_syntax
+    EPILOGUE
+
 # req() -> rax the extension being served, rdx its request id
 req:
     push rbx
@@ -1597,6 +1675,8 @@ FN gitdata_reset
 FN scm_ext_gone
     PROLOGUE
     mov r15, rdi
+    call dnotes_ext_gone        # its diff notes (diffnotes.s)
+    mov rdi, r15
     xor r14d, r14d
     call end_all
     mov rdi, r15

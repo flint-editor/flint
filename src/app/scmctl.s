@@ -23,6 +23,8 @@
 #                             all-ours | all-theirs | prev | next | apply (gitmerge.s)
 #   print-conflicts           the document shown, a character a line: o b t its conflicts' parts,
 #                             < | = > their markers, . outside (gitmerge.s)
+#   print-diff-notes          extensions' registered diffs and notes, then the diff shown's noted lines
+#                             with where they were drawn (diffnotes.s)
 #   conflict-act LINE HOW     the inline conflict at LINE resolved: 1 current, 2 incoming, 3 both,
 #                             4 the merge view
 .include "flint.inc"
@@ -43,6 +45,7 @@ scm_ctl:
     .quad .Lc_print_split, c_print_changes_split, .Lc_print_dsplit, c_print_diff_split
     .quad .Lc_print_merge, c_print_merge, .Lc_merge_act, c_merge_act
     .quad .Lc_print_conflicts, c_print_conflicts, .Lc_conflict_act, c_conflict_act
+    .quad .Lc_print_dnotes, c_print_dnotes
     .quad 0, 0
 .Lc_print_git_data: .asciz "print-git-data"
 .Lc_print_scm_ext: .asciz "print-scm-ext"
@@ -62,6 +65,7 @@ scm_ctl:
 .Lc_merge_act: .asciz "merge-act"
 .Lc_print_conflicts: .asciz "print-conflicts"
 .Lc_conflict_act: .asciz "conflict-act"
+.Lc_print_dnotes: .asciz "print-diff-notes"
 .Lbox: .asciz "box="
 .Lno: .asciz "scm: no such provider or row\n"
 .Lvcs: .asciz "vcs="
@@ -70,6 +74,13 @@ scm_ctl:
 
 .text
 # each fn(out sb, rest, rest len) -> rax 0
+
+c_print_dnotes:
+    sub rsp, 8
+    call dnotes_dump
+    add rsp, 8
+    xor eax, eax
+    ret
 
 c_print_git_data:
     sub rsp, 8
