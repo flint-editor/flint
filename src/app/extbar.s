@@ -69,7 +69,44 @@ FN extbar_buttons
     M r8d, MI_4
     COLOR r9d, T_ACCENT
     call gfx_round_rect
-11: # pinned extensions, right to left in table order
+11: # an extension downloads: a segment runs along the puzzle button's bottom (frames come from
+    #   extinstall_timeout while it lasts)
+    call ext_install_downloading
+    test eax, eax
+    jz 12f
+    mov edi, r12d
+    mov esi, [rsp + 8]
+    add esi, r13d
+    sub esi, [rip + g_mt + 4*MI_2]
+    mov edx, r13d
+    M ecx, MI_2
+    COLOR r8d, T_BORDER
+    call gfx_fill
+    call time_ms
+    xor edx, edx
+    mov ecx, 1200
+    div rcx                     # rdx the phase, 0..1199 ms
+    mov eax, edx
+    imul eax, r13d
+    xor edx, edx
+    mov ecx, 1200
+    div ecx                     # eax the segment's offset within the button
+    mov edi, r12d
+    add edi, eax
+    mov edx, r13d
+    sar edx, 2                  # a quarter of the button wide
+    mov ecx, r12d
+    add ecx, r13d
+    sub ecx, edi                # what is left of the button to its right
+    cmp edx, ecx
+    cmovg edx, ecx
+    mov esi, [rsp + 8]
+    add esi, r13d
+    sub esi, [rip + g_mt + 4*MI_2]
+    M ecx, MI_2
+    COLOR r8d, T_ACCENT
+    call gfx_fill
+12: # pinned extensions, right to left in table order
     xor r14d, r14d
 2:  cmp r14, [rip + g_exts + VEC_len]
     jae 9f

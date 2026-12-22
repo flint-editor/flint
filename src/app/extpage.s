@@ -2397,9 +2397,12 @@ draw_browse:
 .equ XBB_UPDATE, 2
 .equ XBB_UNAVAILABLE, 3
 .equ XBB_NEWER, 4
+.equ XBB_BUSY, 5                # the install batch works on it: Downloading 4.1 MB, Verifying…
+.equ XBB_RETRY, 6               # its install failed (xp_eb_why says why)
 entry_button:
     PROLOGUE
     mov rbx, rdi
+    mov qword ptr [rip + xp_eb_why], 0
     mov eax, XBB_UNAVAILABLE
     lea rdx, [rip + .Lb_unavailable]
     cmp qword ptr [rbx + XI_digest], 0
@@ -2421,7 +2424,25 @@ entry_button:
     mov eax, XBB_NEWER
     lea rdx, [rip + xp_eb]
     jmp 9f
-1:  mov rdi, [rbx + XI_name]
+1:
+    mov rdi, [rbx + XI_name]
+    call ext_install_progress   # XPS_* (extinstall.s)
+    test eax, eax
+    jz 10f
+    cmp eax, 6
+    jne 15f
+    mov [rip + xp_eb_why], rcx
+    mov eax, XBB_RETRY
+    lea rdx, [rip + .Lb_retry]
+    jmp 9f
+15: mov edi, eax
+    mov rsi, rdx
+    call busy_label             # rax the label
+    mov rdx, rax
+    mov eax, XBB_BUSY
+    jmp 9f
+10:
+    mov rdi, [rbx + XI_name]
     call strlen
     mov rdi, [rbx + XI_name]
     mov rsi, rax
@@ -2623,7 +2644,15 @@ draw_entry:
     add edi, ID_XM + 0x2000
     mov rcx, r14
     xor r8d, r8d
-    cmp dword ptr [rsp + 20], XBB_UPDATE
+    cmp dword ptr [rsp + 20], XBB_BUSY
+    jne 11f
+    mov r8d, 3                  # working on it: the soft accent, no click
+    jmp 2f
+11: cmp dword ptr [rsp + 20], XBB_RETRY
+    jne 12f
+    mov r8d, 2                  # failed: Retry in the error color
+    jmp 2f
+12: cmp dword ptr [rsp + 20], XBB_UPDATE
     ja 2f
     cmp dword ptr [rsp + 20], XBB_INSTALLED
     je 2f
@@ -2634,9 +2663,15 @@ draw_entry:
     mov esi, [rsp + 20]
     cmp esi, XBB_INSTALL
     je 21f
+    cmp esi, XBB_RETRY
+    je 22f
     cmp esi, XBB_UPDATE
     jne 3f
 21: mov rdi, rbx
+    call entry_click
+    jmp 3f
+22: mov rdi, rbx
+    mov esi, XBB_INSTALL
     call entry_click
 3:  # the description, then what it can do
     mov eax, [rsp + 8]
@@ -2660,10 +2695,137 @@ draw_entry:
     mov ecx, MI_20
     mov r8d, [rsp + 12]
     call para
-    mov eax, [rsp + 8]
+    # working on it: a thin bar along the card's bottom (its share grows with the stage); failed: why
+    cmp dword ptr [rsp + 20], XBB_BUSY
+    jne 5f
+    mov rdi, [rbx + XI_name]
+    call ext_install_progress
+    mov edi, eax
+    mov esi, [rip + xp_x]
+    mov edx, [rsp + 8]
+    add edx, r13d
+    sub edx, [rip + g_mt + 4*MI_4]
+    mov ecx, [rip + xp_w]
+    call progress_bar
+    jmp 6f
+5:  cmp dword ptr [rsp + 20], XBB_RETRY
+    jne 6f
+    mov rsi, [rip + xp_eb_why]
+    test rsi, rsi
+    jz 6f
+    mov eax, [rip + g_mt + 4*MI_4]
+    add [rip + xp_y], eax
+    lea rdi, [rip + g_face_small]
+    COLOR edx, T_ERROR
+    mov ecx, MI_20
+    mov r8d, [rsp + 12]
+    call para
+    mov eax, [rip + xp_y]
+    sub eax, [rsp + 8]
+    add eax, r12d
+    cmp eax, r13d
+    jle 6f
+    mov r13d, eax
+6:  mov eax, [rsp + 8]
     add eax, r13d
     add eax, [rip + g_mt + 4*MI_12]
     mov [rip + xp_y], eax
+    EPILOGUE
+
+# busy_label(XPS_*, bytes) -> rax the button's label: Waiting…, Downloading 4.1 MB, Verifying…,
+#   Unpacking…, Asking…
+busy_label:
+    PROLOGUE
+    mov ebx, edi
+    mov r12, rsi
+    lea rax, [rip + .Lb_waiting]
+    cmp ebx, 1
+    je 9f
+    lea rax, [rip + .Lb_verifying]
+    cmp ebx, 3
+    je 9f
+    lea rax, [rip + .Lb_unpacking]
+    cmp ebx, 4
+    je 9f
+    lea rax, [rip + .Lb_asking]
+    cmp ebx, 5
+    je 9f
+    lea rax, [rip + .Lb_downloading]
+    cmp r12, 100000
+    jb 9f
+    # "Downloading 4.1 MB"
+    lea rdi, [rip + xp_eb]
+    lea rsi, [rip + .Lb_downloading_n]
+    call cstr_copy
+    mov r13, rax
+    mov rax, r12
+    mov ecx, 104858             # tenths of a MB
+    xor edx, edx
+    div rcx
+    mov r14, rax                # tenths
+    xor edx, edx
+    mov ecx, 10
+    div rcx                     # rax whole MB, rdx tenths digit
+    push rdx
+    push rdx
+    mov rdi, r13
+    mov rsi, rax
+    call fmt_u64                # rax its length
+    add rax, r13
+    pop rdx
+    pop rdx
+    mov byte ptr [rax], '.'
+    add dl, '0'
+    mov [rax + 1], dl
+    lea rdi, [rax + 2]
+    lea rsi, [rip + .Lb_mb]
+    call cstr_copy
+    lea rax, [rip + xp_eb]
+9:  EPILOGUE
+
+# progress_bar(XPS_*, x, y, w): a 3 px bar in the accent over the border color; its filled share:
+#   waiting 5%, downloading 45%, verifying 75%, unpacking 90%, asking 100%
+progress_bar:
+    PROLOGUE 16
+    mov ebx, edi
+    mov r12d, esi
+    mov r13d, edx
+    mov r14d, ecx
+    mov edi, 3
+    call sc
+    cmp eax, 1
+    jge 0f
+    mov eax, 1
+0:  mov [rsp], eax
+    mov edi, r12d
+    mov esi, r13d
+    mov edx, r14d
+    mov ecx, eax
+    COLOR r8d, T_BORDER
+    call gfx_fill
+    mov eax, 5
+    cmp ebx, 2
+    jne 1f
+    mov eax, 45
+1:  cmp ebx, 3
+    jne 2f
+    mov eax, 75
+2:  cmp ebx, 4
+    jne 3f
+    mov eax, 90
+3:  cmp ebx, 5
+    jne 4f
+    mov eax, 100
+4:  imul eax, r14d
+    mov ecx, 100
+    xor edx, edx
+    div ecx
+    mov edx, eax
+    mov edi, r12d
+    mov esi, r13d
+    mov ecx, [rsp]
+    COLOR r8d, T_ACCENT
+    call gfx_fill
     EPILOGUE
 
 # entry_badge(x, y, size, entry): a rounded square in the entry's color (or one its name picks)
@@ -2883,7 +3045,10 @@ FN extpage_browse_click
     jz 1b
     mov rdi, rbx
     call entry_button
-    cmp eax, XBB_INSTALL
+    cmp eax, XBB_RETRY
+    jne 1f
+    mov eax, XBB_INSTALL        # Retry installs again
+1:  cmp eax, XBB_INSTALL
     je 2f
     cmp eax, XBB_UPDATE
     jne 8f
@@ -2897,7 +3062,9 @@ FN extpage_browse_click
 
 .section .rodata
 .p2align 3
-xbb_words: .quad .Lw_install, .Lw_installed, .Lw_update, .Lw_unavailable, .Lw_newer
+xbb_words: .quad .Lw_install, .Lw_installed, .Lw_update, .Lw_unavailable, .Lw_newer, .Lw_busy, .Lw_retry
+.Lw_busy: .asciz "busy"
+.Lw_retry: .asciz "retry"
 .Lw_install: .asciz "install"
 .Lw_installed: .asciz "installed"
 .Lw_update: .asciz "update"
@@ -2913,6 +3080,14 @@ xbb_words: .quad .Lw_install, .Lw_installed, .Lw_update, .Lw_unavailable, .Lw_ne
 .Lb_refresh: .asciz "Refresh"
 .Lb_installed: .asciz "Installed"
 .Lb_install_one: .asciz "Install"
+.Lb_retry: .asciz "Retry"
+.Lb_waiting: .asciz "Waiting\342\200\246"
+.Lb_downloading: .asciz "Downloading\342\200\246"
+.Lb_downloading_n: .asciz "Downloading "
+.Lb_mb: .asciz " MB"
+.Lb_verifying: .asciz "Verifying\342\200\246"
+.Lb_unpacking: .asciz "Unpacking\342\200\246"
+.Lb_asking: .asciz "Asking\342\200\246"
 .Lb_unavailable: .asciz "Not for this system"
 .Lb_needs_flint: .asciz "Needs flint "
 .Lph_search: .asciz "Search extensions"
@@ -2939,6 +3114,8 @@ g_xp_browse: .long 0            # the list shows Browse (the index), not what is
 .p2align 3
 xp_search: .zero TF_SIZE        # Browse's search
 xp_eb: .zero 128                # an entry's button label
+.p2align 3
+xp_eb_why: .quad 0              # why its install failed (XBB_RETRY), or 0
 xp_pv: .zero EXT_SIZE           # an entry's needs, for ext_needs_words
 xp_perm: .zero SB_SIZE          # what an entry can do, in words
 xp_dump_more: .long 0           # extpage_dump adds protocol 1.1's lines (print-ext-page-more)

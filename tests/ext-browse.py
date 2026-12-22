@@ -69,8 +69,8 @@ class Browse(updates.Updates):
         out = self.browse(['ext-browse-install demo/hello', 'wait-install', 'print-dialog', 'dialog yes',
                            'wait-ext hello running', 'print-ext-versions demo/hello', 'print-ext-browse'])
         self.assertIn('dialog=Add “Hello”?', out)
-        self.assertIn('text=Version 0.2.0 from github.com/demo/hello. It can read and change the files you have open.',
-                      out)
+        i = out.index('text=Version 0.2.0 from github.com/demo/hello')
+        self.assertEqual(out[i + 1:i + 3], ['It can:', '\u2022 read and change the files you have open'], out)
         self.assertIn('Reviewed for the flint extensions index.', out)
         self.assertIn('version=0.2.0 source=github tag=v0.2.0 previous=- link=no fresh=0', out)
         self.assertIn('demo/hello 0.2.0 button=installed', out)
@@ -224,12 +224,34 @@ class Browse(updates.Updates):
         self.assertIn('install=failed', out)        # not pinned: no release of it, and no crash
 
 
+    def test_a_failed_install_offers_retry_with_the_reason(self):
+        # the card's button said nothing about a failed install: it stayed Install
+        self.index()
+        self.rel.publish('demo', 'hello', files('0.2.9'), 'v0.2.0')   # not what the index reviewed
+        out = self.browse(['ext-browse-install demo/hello', 'wait-install', 'print-ext-browse'])
+        self.assertIn('demo/hello 0.2.0 button=retry', out)
+
+    def test_the_card_shows_the_install_while_it_runs(self):
+        # Install looked idle until the extension appeared: now the button says how far it got
+        import extrel as er
+        self.index()
+        with er.Server(self.rel, slow=1.5) as srv:
+            self.env['FLINT_EXT_BASE'] = srv.url
+            out = self.browse(['ext-browse-install demo/hello', 'wait 500', 'print-ext-browse', 'wait-install',
+                               'print-dialog', 'dialog yes', 'wait-ext hello running', 'print-ext-browse'])
+        lists = [i for i, l in enumerate(out) if l.startswith('index=')]
+        mid = out[lists[1]:lists[1] + 6]
+        self.assertIn('demo/hello 0.2.0 button=busy', mid, out)
+        self.assertIn('demo/hello 0.2.0 button=installed', out[lists[-1]:])
+
+
 for _name in dir(host.Host):
     if _name.startswith('test_'):
         setattr(Browse, _name, None)
 for _name in dir(updates.Updates):
     if _name.startswith('test_'):
         setattr(Browse, _name, None)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -139,9 +139,9 @@ class Showcase(unittest.TestCase):
             self.assertEqual(out['install'], ['install=asking'])
             self.assertEqual(out['dialog'][0], 'dialog=Add “Showcase”?')
             self.assertTrue(out['dialog'][1].startswith('text=Version '), out['dialog'])
-            self.assertIn('from github.com/flint-editor/showcase. It can read and change the files you have open, '
-                          'read the files in your project, suggest terminal commands for you to run.',
-                          out['dialog'][1])
+            self.assertIn('from github.com/flint-editor/showcase\nIt can:\n\u2022 read and change the files you '
+                          'have open\n\u2022 read the files in your project\n\u2022 suggest terminal commands for you '
+                          'to run', out['dialog'][1])
             # the index's word on a line of its own (reviewed once flint-editor/extensions lists it)
             self.assertIn(out['dialog'][2], ('Not in the flint extensions index: nobody has reviewed it.',
                                              'Reviewed for the flint extensions index.'))

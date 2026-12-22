@@ -51,8 +51,8 @@ class DevInstall(updates.Updates):
         out = self.ui(['ext-install-folder %s copy' % d.as_posix(), 'wait-install', 'print-dialog', 'dialog yes',
                        'wait-ext hello running', 'print-ext-versions demo/hello'])
         self.assertEqual(out[1], 'dialog=Add “Hello”?')
-        self.assertEqual(out[2], 'text=Version 0.2.0 from the folder %s. It can read and change the files you have '
-                                 'open.' % d.as_posix())
+        self.assertEqual(out[2:5], ['text=Version 0.2.0 from the folder %s' % d.as_posix(), 'It can:',
+                                    '\u2022 read and change the files you have open'])
         self.assertIn('version=0.2.0 source=folder tag=- previous=- link=no fresh=0', out)
         self.assertTrue((self.exts / 'demo/hello/main.py').exists())
         rec = self.record()
@@ -72,8 +72,8 @@ class DevInstall(updates.Updates):
         out = self.ui(['ext-install-folder %s link' % d.as_posix(), 'wait-install', 'print-dialog', 'dialog yes',
                        'wait-ext hello running', 'print-ext-versions demo/hello', 'cmd hello.say', 'wait 300',
                        'wait 300', 'print-doc'])
-        self.assertEqual(out[2], 'text=Version 0.2.0, linked to the folder %s (development). It can read and change '
-                                 'the files you have open.' % d.as_posix())
+        self.assertEqual(out[2:5], ['text=Version 0.2.0, linked to the folder %s (development)' % d.as_posix(),
+                                    'It can:', '\u2022 read and change the files you have open'])
         self.assertIn('version=0.2.0 source=folder tag=- previous=- link=yes fresh=0', out)
         self.assertTrue(any(l.startswith('onehello') for l in out), out)
         self.assertEqual(sorted(p.name for p in (self.exts / 'demo/hello').iterdir()), ['.flint-install'])
@@ -93,8 +93,8 @@ class DevInstall(updates.Updates):
         (d / 'hello.tar.gz').write_bytes(data)
         out = self.ui(['ext-install-archive %s' % (d / 'hello.tar.gz').as_posix(), 'wait-install', 'print-dialog',
                        'dialog yes', 'wait-ext hello running', 'print-ext-versions demo/hello'])
-        self.assertEqual(out[2], 'text=Version 0.3.0 from the archive %s. It can read and change the files you have '
-                                 'open.' % (d / 'hello.tar.gz').as_posix())
+        self.assertEqual(out[2:5], ['text=Version 0.3.0 from the archive %s' % (d / 'hello.tar.gz').as_posix(),
+                                    'It can:', '\u2022 read and change the files you have open'])
         self.assertIn('version=0.3.0 source=archive tag=- previous=- link=no fresh=0', out)
         self.assertEqual(self.record()['sha256'], hashlib.sha256(data).hexdigest())
         (d / 'sha256sums.txt').write_text('%s  hello.tar.gz\n' % ('0' * 64), encoding='utf-8')
