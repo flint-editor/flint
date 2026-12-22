@@ -3388,6 +3388,8 @@ offer_tab:
     je 8f
     cmp eax, FOCUS_LSP_SEARCH
     je 8f
+    cmp eax, FOCUS_ACPREG_SEARCH
+    je 8f
     cmp eax, FOCUS_CS_HEX
     je 8f
 2:  mov r13d, [rip + g_focus]

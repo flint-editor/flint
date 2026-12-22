@@ -2323,6 +2323,7 @@ ENDSTRUCT VW_SIZE
 .equ FOCUS_EXT_SEARCH, 30       # the Extensions page's Browse search (extpage.s)
 .equ FOCUS_LSP_SEARCH, 70       # the Language Servers page's Browse search (lsppage.s)
 .equ FOCUS_CS_HEX, 71           # the Color Scheme page's picker fields (cspage.s)
+.equ FOCUS_ACPREG_SEARCH, 72    # the Add an agent page's search (acpreg.s)
 # an entry of the flint extensions index (extindexfile.s): pointers to cstrs, 0 when absent
 STRUCT
 F XI_name, 8                    # "owner/name"
@@ -4157,6 +4158,7 @@ ENDSTRUCT OT_SIZE
 .equ TAB_LSP, 9                  # the Language Servers page (lsppage.s)
 .equ TAB_DAP, 10                 # the Debug Adapters page (lsppage.s)
 .equ TAB_COLORS, 11              # the Color Scheme page (cspage.s)
+.equ TAB_ACPREG, 12              # the ACP agent registry's Add an agent page (acpreg.s)
 .equ ID_MDTAB, 0x6c3000         # + 0xfff: its links, Comment, scrollbar
 .equ PROMPT_MD_COMMENT, 110
 .equ PROMPT_AGENT_COMMENT, 111  # a comment on the editor's lines for the agent (agentcomment.s)

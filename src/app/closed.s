@@ -187,6 +187,8 @@ reopen_probe:
     je .Lrp_dap
     cmp rax, TAB_COLORS
     je .Lrp_colors
+    cmp rax, TAB_ACPREG
+    je .Lrp_acpreg
     cmp rax, TAB_GIT
     je .Lrp_git
     cmp rax, CK_DIFF
@@ -248,6 +250,9 @@ reopen_probe:
 .Lrp_colors:
     call cmd_color_scheme
     jmp .Lrp_place
+.Lrp_acpreg:
+    call cmd_acp_registry
+    jmp .Lrp_place
 .Lrp_git:
     cmp dword ptr [rip + g_git_on], 0
     je 8f
@@ -290,6 +295,8 @@ probe_open:
     cmp r13, TAB_DAP
     je 1f
     cmp r13, TAB_COLORS
+    je 1f
+    cmp r13, TAB_ACPREG
     je 1f
     cmp r13, TAB_GIT
     je 1f

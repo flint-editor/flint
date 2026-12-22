@@ -97,6 +97,16 @@ acp.opencode = opencode acp
 (or give its full path); the words after it are its arguments. Without such a line the panel has
 nothing to start.
 
+**More agents…** (under the panel's cards, in New ▾, or **Agents: Add an Agent from the ACP Registry**)
+opens the **Add an agent** page: every agent the [ACP registry](https://agentclientprotocol.com/registry)
+lists, with a search and filters (added or not, npx, uvx or a download, sign-in in the browser or a
+terminal). An agent's details say how flint runs it, how it signs in and what the registry's nightly
+check found (whether it starts; resume, session list, fork, model choice). **Add** writes `acp.NAME` for
+you: an npx or uvx agent at once; a download for your system is fetched, checked against the
+registry's sha256 and unpacked into `~/.local/share/flint/agents/ID/VERSION` first (macOS and Linux),
+and a newer version in the registry shows **Update**. The registry is fetched when the page opens and
+its copy is over an hour old, or on **Refresh**; without a network the last copy serves.
+
 **+ NAME** opens a new conversation: write the first prompt in the box and press Enter. The reply
 streams in as Markdown (headings, lists, tables, code with highlighting), with the agent's thinking,
 its plan, its tool calls and the diffs of its edits as rows of their own. **Stop** cancels the turn.

@@ -2529,6 +2529,7 @@ g_commands:
     COMMAND extensions, "Extensions", cmd_extensions, ""
     COMMAND lsp_servers, "View Language Servers", cmd_lsp_servers, ""
     COMMAND dap_adapters, "View Debug Adapters", cmd_dap_adapters, ""
+    COMMAND acp_registry, "Agents: Add an Agent from the ACP Registry", cmd_acp_registry, ""
     COMMAND color_scheme, "View Color Scheme", cmd_color_scheme, ""
     COMMAND extensions_menu, "Extensions Menu", extbar_open_menu, ""
     COMMAND install_extension, "Install Extension from GitHub", cmd_install_extension, ""
