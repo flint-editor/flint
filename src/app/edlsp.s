@@ -37,7 +37,7 @@ F EQ_kind, 4
 F EQ_n, 4               # requests out
 F EQ_doc, 8
 F EQ_wait, 8            # waiting for a provider to start until then, 0 asked
-F EQ_reqs, 16 * EQR_MAX # ext, id
+F EQ_reqs, 16*EQR_MAX # ext, id
 F EQ_line, SB_SIZE      # the request line (asked again after a wait)
 F EQ_out, SB_SIZE
 F EQ_count, 8

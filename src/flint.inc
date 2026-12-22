@@ -2177,7 +2177,7 @@ F EXT_icon_px, 8*ICON_SLOTS   # copies at the sizes badges ask for, corners roun
 F EXT_icon_sz, 4*ICON_SLOTS
 F EXT_icon_next, 4      # the slot the next new size replaces
 F EXT_icon_pad, 4
-F EXT_features, FEAT_MAX / 8    # bit FEAT_*: what was agreed after hello (section 12 of the spec)
+F EXT_features, FEAT_MAX/8    # bit FEAT_*: what was agreed after hello (section 12 of the spec)
 F EXT_feat_asks, 4      # 1 when an agreed feature has flint send requests (its replies are read)
 F EXT_feat_pad, 4
 F EXT_pv_complete, 8    # [provides] complete: the files it completes in (patterns, cstr) or 0
@@ -4602,7 +4602,7 @@ F LSR_ext, 8            # the extension that listed it
 F LSR_kind, 8           # LSK_SERVERS or LSK_ADAPTERS
 F LSR_pid, 8            # the process the extension names (0 none); an adapter's: the session's
 F LSR_given, 8          # the state the extension sent (LSR_state may say running: lspsrv_live)
-F LSR_str, 16 * LSF_ALL
+F LSR_str, 16*LSF_ALL
 ENDSTRUCT LSR_SIZE
 
 # ---- views group: places, the shared tree widget, retained extension views ----

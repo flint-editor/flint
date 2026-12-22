@@ -1139,6 +1139,6 @@ ab: .ascii "ab"
 abz: .ascii "abz"
 # Windows rejects a class name or wide string at an odd address (ERROR_NOACCESS); Wine accepts it.
 .p2align 1
-target_class: .short 'r','h','u','n','-','r','e','e','n','t','r','y','-','t',0
+target_class: .short 'f','l','i','n','t','-','r','e','e','n','t','r','y','-','t',0
 .p2align 1
-owner_class: .short 'r','h','u','n','-','r','e','e','n','t','r','y','-','o',0
+owner_class: .short 'f','l','i','n','t','-','r','e','e','n','t','r','y','-','o',0

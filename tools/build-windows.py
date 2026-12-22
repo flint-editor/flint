@@ -115,6 +115,9 @@ def assets():
     encoded_update = base64.b64encode(bootstrap_update.encode('utf-16le')).decode('ascii')
     assert len(encoded_update) < 30000, 'Update helper exceeds the Windows command-line budget'
     lines += ['.globl windows_update_script', 'windows_update_script: .asciz "' + encoded_update + '"']
+    # a Mermaid diagram's renderer (src/app/mermaid.s) runs under sh, as on Linux and macOS; on Windows
+    # it starts where an sh is on PATH (Git for Windows, MSYS2), and the preview says why otherwise
+    emit('mermaid_script', ROOT / 'runtime/mermaid/render.sh')
     emit('font_mono', ROOT / 'assets/fonts/IosevkaFixed-Regular.ttf')
     lines += ['.globl font_ui, font_ui_end', '.set font_ui,font_mono',
               '.set font_ui_end,font_mono_end']

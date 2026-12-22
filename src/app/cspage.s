@@ -5,6 +5,18 @@
 # in ~/.config/flint/themes that then becomes the theme. Closing the tab unsaved puts the file's
 # colors back.
 .include "flint.inc"
+
+# each key's sample: its words and how they are drawn, defined before their first use (llvm-mc on Windows takes no forward value as a byte immediate) (KT words in the color, KS and a dotted line,
+#   KG words on a ground of the color, KA on the accent in accent_fg, KV a caret or guide, KH a rule,
+#   KB a scrollbar thumb, KI an icon's square)
+.equ KT, 0
+.equ KS, 1
+.equ KG, 2
+.equ KA, 3
+.equ KV, 4
+.equ KH, 5
+.equ KB, 6
+.equ KI, 7
 .equ ID_CS, 0x910000            # + 1 Save, + 2 Revert, + 3 Pick, + 5 Use derived,
                                 #   + 6 Undo, + 7 the swatch, + 8 Done, + 9 the picker's ground,
                                 #   + 0xa the square, + 0xb hue, + 0xc opacity, + 0x10 + i a group,
@@ -4626,17 +4638,6 @@ grounds:
     .byte T_TAB_ACTIVE, T_SELECTION, T_LINE_HL, T_MATCH, T_GUIDE, T_INLAY_BG, T_HIGHLIGHT
     .byte T_HIGHLIGHT_WRITE, T_CODE_BG, T_PROMPT_BG, T_AGENT_INPUT, T_SCROLLBAR, NO
 
-# each key's sample: its words and how they are drawn (KT words in the color, KS and a dotted line,
-#   KG words on a ground of the color, KA on the accent in accent_fg, KV a caret or guide, KH a rule,
-#   KB a scrollbar thumb, KI an icon's square)
-.equ KT, 0
-.equ KS, 1
-.equ KG, 2
-.equ KA, 3
-.equ KV, 4
-.equ KH, 5
-.equ KB, 6
-.equ KI, 7
 sample_kind:
     .byte KG, KT, KA, KG, KG, KH, KT, KT, KT, KG, KG, KV, KG, KG, KG, KG, KB, KG, KG, KG
     .byte KS, KS, KT, KG, KV, KA, KT

@@ -48,7 +48,7 @@ installer handles this for you). Windows SmartScreen may warn about an unknown p
 **Updates are automatic.** flint checks
 [the latest release](https://github.com/flint-editor/flint/releases/latest) in the background (shortly
 after it starts, then once a day, and on **Settings → Check now**), installs it and asks you to restart.
-Every push to `main` publishes a new release, so installs follow `main`. To turn the checks off, set
+Every version tag (`vX.Y.Z`) publishes a release, and installs update to the latest one. To turn the checks off, set
 `check = false` under `[updates]` in `~/.config/flint/config`.
 
 ## Features
@@ -211,12 +211,21 @@ python tools/build-windows.py test   # Windows
 
 | Workflow | When | What |
 | --- | --- | --- |
-| [`ci.yml`](.github/workflows/ci.yml) | pull requests, pushes to other branches | build and the test suites on Linux (X11 and Wayland), macOS and Windows |
-| [`release.yml`](.github/workflows/release.yml) | every push to `main` or `master` | runs `ci.yml`, then builds the release archives for the three systems and publishes `vX.Y.Z` with `install.sh`, `install.ps1` and `SHA256SUMS` |
+| [`ci.yml`](.github/workflows/ci.yml) | pull requests | per system: build, then the test suites on that build (Linux X11 and Wayland, macOS, Windows); independent suites run in parallel. Only the systems a change reaches are tested ([`tools/ci-changes.py`](tools/ci-changes.py)): one system's own files test that system, shared code all three, docs none |
+| [`release.yml`](.github/workflows/release.yml) | a pushed tag `vX.Y.Z` | builds the release archives for the three systems and publishes `vX.Y.Z` with `install.sh`, `install.ps1` and `SHA256SUMS` |
+| [`pages.yml`](.github/workflows/pages.yml) | merges that change `site/` or the screenshots | the website at https://flint-editor.github.io/flint/ |
 
-The version is `VERSION`, or one patch above the newest tag if `VERSION` was already released, so every
-push to `main` produces a new version that running copies of flint update to. Set `VERSION` in a commit
-for a minor or major release.
+`main` is protected: changes land through pull requests, and a pull request merges only when the
+Linux, macOS and Windows jobs of `ci.yml` have passed, so the release does not run the tests again.
+
+To release, tag a commit on `main` and push the tag:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+The tag is the version: the release stamps it into the builds, so `flint --version` and the updater
+see it. A tag with a dash (`v0.1.0-rc1`) is published as a prerelease, which installs do not take.
 
 ## License
 

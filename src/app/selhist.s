@@ -22,7 +22,7 @@
 
 STRUCT
 F ST_n, 8
-F ST_pairs, 16 * SH_PAIRS       # {cur, anchor}, the primary first, as doc_selections_set takes them
+F ST_pairs, 16*SH_PAIRS       # {cur, anchor}, the primary first, as doc_selections_set takes them
 ENDSTRUCT ST_SIZE
 
 STRUCT
@@ -33,7 +33,7 @@ F SL_i, 8                       # SL_n: at the present; below it, at that state 
 F SL_ver, 8                     # DOC_version when SL_last was read (-1: not yet)
 F SL_busy, 8                    # Back or Forward set the selections: not a step of its own
 F SL_last, ST_SIZE              # the selections last seen
-F SL_st, ST_SIZE * SH_MAX       # the oldest first
+F SL_st, ST_SIZE*SH_MAX       # the oldest first
 ENDSTRUCT SL_SIZE
 
 .bss

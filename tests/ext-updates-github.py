@@ -159,4 +159,8 @@ class GitHubUpdates(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    # needs flint-editor/showcase's releases (v0.1.0, v0.1.2 and a later one) on github.com: opt in
+    if not os.environ.get('FLINT_TEST_GITHUB'):
+        print('skip ext-updates-github (set FLINT_TEST_GITHUB=1 to test updates against github.com)')
+        sys.exit(0)
     unittest.main()

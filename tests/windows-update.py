@@ -7,6 +7,7 @@ import hashlib
 import http.server
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -52,8 +53,10 @@ with tempfile.TemporaryDirectory(prefix='flint-update-') as temporary:
             data = (portable / name).read_bytes()
             if name.startswith('flint.'):
                 # Change only the embedded version string for this synthetic release.
-                assert data.count(CURRENT.encode() + b'\0') == 1
-                data = data.replace(CURRENT.encode() + b'\0', LATEST.encode() + b'\0')
+                # the version alone, not the tail of another string ("127.0.0.1" ends in "0.0.1")
+                embedded = re.compile(rb'(?<![0-9.])' + re.escape(CURRENT.encode()) + rb'\0')
+                assert len(embedded.findall(data)) == 1, embedded.findall(data)
+                data = embedded.sub(LATEST.encode() + b'\0', data)
             archive.writestr(f'flint-{LATEST}/{name}', data)
     digest = hashlib.sha256((release / asset).read_bytes()).hexdigest()
     checksums = release / 'SHA256SUMS'

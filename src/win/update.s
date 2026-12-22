@@ -192,7 +192,7 @@ FN win_update_error
 .Lurl: .asciz "FLINT_UP_URL="
 .Lpid: .asciz "FLINT_UP_PID="
 .Larguments: .asciz "FLINT_UP_ARGS="
-.Ltitle: .short 'r', 'h', 'u', 'n', 0
-.Lfailed: .short 'T', 'h', 'e', ' ', 'u', 'p', 'd', 'a', 't', 'e', 'r', ' ', 'c', 'o', 'u', 'l', 'd', ' ', 'n', 'o', 't', ' ', 's', 't', 'a', 'r', 't', '.', ' ', 'R', 'e', 'o', 'p', 'e', 'n', ' ', 'r', 'h', 'u', 'n', ' ', 'a', 'n', 'd', ' ', 't', 'r', 'y', ' ', 'a', 'g', 'a', 'i', 'n', '.', 0
+.Ltitle: .short 'f', 'l', 'i', 'n', 't', 0
+.Lfailed: .short 'T', 'h', 'e', ' ', 'u', 'p', 'd', 'a', 't', 'e', 'r', ' ', 'c', 'o', 'u', 'l', 'd', ' ', 'n', 'o', 't', ' ', 's', 't', 'a', 'r', 't', '.', ' ', 'R', 'e', 'o', 'p', 'e', 'n', ' ', 'f', 'l', 'i', 'n', 't', ' ', 'a', 'n', 'd', ' ', 't', 'r', 'y', ' ', 'a', 'g', 'a', 'i', 'n', '.', 0
 .p2align 3
 .Lprefixes: .quad .Laction, .Lversion, .Lexe, .Lurl, .Lpid, .Larguments

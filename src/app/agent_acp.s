@@ -2301,7 +2301,7 @@ q_key:
 #   answered cancelled and the next one tried. With none left the turn goes on (WORKING), or is over (READY).
 #   Locals: [rsp] the labels (OPTS_MAX slots)
 perm_show:
-    PROLOGUE 8 * OPTS_MAX
+    PROLOGUE 8*OPTS_MAX
     mov rbx, rdi
 1:  cmp qword ptr [rbx + AL_reqs + VEC_len], 0
     je 8f
