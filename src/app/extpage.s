@@ -10,6 +10,14 @@
                                 #   + 8 browse, + 9 refresh, + 10 submit to index; + 0x1000 + i: a card's Update;
                                 #   + 0x2000 + i: a Browse card's button
 .equ XB_SHOWN, 100              # Browse cards drawn (the search narrows the rest)
+# entry_button's answers (a Browse entry's button), defined first: used before entry_button
+.equ XBB_INSTALL, 0
+.equ XBB_INSTALLED, 1
+.equ XBB_UPDATE, 2
+.equ XBB_UNAVAILABLE, 3
+.equ XBB_NEWER, 4
+.equ XBB_BUSY, 5                # the install batch works on it: Downloading 4.1 MB, Verifying…
+.equ XBB_RETRY, 6               # its install failed (xp_eb_why says why)
 
 .bss
 .p2align 3
@@ -17,12 +25,29 @@
 g_xp_detail: .quad 0            # the extension whose details are shown, or 0 for the list
 xp_scroll: .long 0
 xp_content_h: .long 0
+xp_wide: .long 0                # side by side: the list and the chosen one (draw_wide)
+xp_lscroll: .long 0             # the list's scroll, side by side
+xp_lcontent_h: .long 0
+xp_bsel: .long 0                # the Browse entry chosen, side by side
+xp_tab: .long 0                 # side by side: 0 Installed, 1 Browse, 2 Updates
+xp_cat: .long 0                 # the category chosen: 0 all, else xp_cats[xp_cat - 1]
+xp_ncats: .long 0
+xp_only_upd: .long 0            # rows_installed lists only those with an update
+.p2align 3
+xp_cats: .zero 8 * 16           # the categories the index's entries have (their strings)
+xp_seg0: .zero 64               # "Installed (5)"
+xp_seg2: .zero 64               # "Updates (1)"
+xp_chip_x: .long 0
+.p2align 3
+xp_bar_bytes: .quad 0           # the bytes downloaded, for progress_bar
+xp_fmt_kb: .byte 0              # fmt_mb wrote KB (busy_label adds no " MB")              # the next program chip's x (perm_chip), 0 at a row's start
 xp_x: .long 0                   # the column
 xp_w: .long 0
 xp_y: .long 0                   # the running y
 xp_bx: .long 0                  # a row of buttons: the next x
 xp_prompt_sd: .quad 0           # the text setting being edited
 xp_line: .zero SB_SIZE
+xp_cost: .zero SB_SIZE          # a row's "61 MB · 0.4%"
 xp_buf: .zero 256
 
 .text
@@ -100,6 +125,19 @@ FN extpage_draw
     mov edx, [rsp + 8]
     mov ecx, [rsp + 12]
     call gfx_clip_push
+    # wide enough: the list and the chosen extension side by side (draw_wide)
+    mov edi, 1100
+    call sc
+    cmp [rsp + 8], eax
+    jl 0f
+    mov edi, [rsp]
+    mov esi, [rsp + 4]
+    mov edx, [rsp + 8]
+    mov ecx, [rsp + 12]
+    call draw_wide
+    call gfx_clip_pop
+    EPILOGUE
+0:  mov dword ptr [rip + xp_wide], 0
     # the wheel scrolls; the scroll stays within the content
     mov edi, [rsp]
     mov esi, [rsp + 4]
@@ -155,9 +193,1471 @@ FN extpage_draw
     call gfx_clip_pop
     EPILOGUE
 
+# ---------------- side by side (a wide page) ----------------
+
+# draw_wide(x, y, w, h): the head across the page, then the list on the left (compact rows, its own
+#   scroll) and on the right what is chosen there: an installed extension's details, or a Browse
+#   entry's card. The first one is chosen when nothing is.
+draw_wide:
+    PROLOGUE 64
+    mov [rsp], edi
+    mov [rsp + 4], esi
+    mov [rsp + 8], edx
+    mov [rsp + 12], ecx
+    mov dword ptr [rip + xp_wide], 1
+    # the head
+    mov eax, [rsp]
+    add eax, [rip + g_mt + 4*MI_24]
+    mov [rip + xp_x], eax
+    mov eax, [rsp + 8]
+    sub eax, [rip + g_mt + 4*MI_24]
+    sub eax, [rip + g_mt + 4*MI_24]
+    mov [rip + xp_w], eax
+    mov eax, [rsp + 4]
+    add eax, [rip + g_mt + 4*MI_20]
+    mov [rip + xp_y], eax
+    # the tab: Browse follows g_xp_browse (the narrow page and ext-browse set it)
+    cmp dword ptr [rip + g_xp_browse], 0
+    je 15f
+    mov dword ptr [rip + xp_tab], 1
+    jmp 16f
+15: cmp dword ptr [rip + xp_tab], 1
+    jne 16f
+    mov dword ptr [rip + xp_tab], 0
+16: call draw_head_wide
+    mov eax, [rip + xp_y]
+    mov [rsp + 16], eax         # the panes' top
+    # the list's width: 460 at most, 40% of the page at least
+    mov edi, 460
+    call sc
+    mov ecx, [rsp + 8]
+    imul ecx, 2
+    mov edx, 0
+    push rax
+    mov eax, ecx
+    mov ecx, 5
+    xor edx, edx
+    div ecx                     # 40% of the page
+    mov ecx, eax
+    pop rax
+    cmp eax, ecx
+    cmovg eax, ecx
+    mov [rsp + 20], eax         # the list's width
+    mov eax, [rsp + 4]
+    add eax, [rsp + 12]
+    sub eax, [rsp + 16]
+    mov [rsp + 24], eax         # the panes' height
+    # the line between head and panes, and between the panes
+    mov edi, [rsp]
+    mov esi, [rsp + 16]
+    mov edx, [rsp + 8]
+    mov ecx, 1
+    COLOR r8d, T_BORDER
+    call gfx_fill
+    mov edi, [rsp]
+    add edi, [rsp + 20]
+    mov esi, [rsp + 16]
+    mov edx, 1
+    mov ecx, [rsp + 24]
+    COLOR r8d, T_BORDER
+    call gfx_fill
+    # ---- the list
+    mov edi, [rsp]
+    mov esi, [rsp + 16]
+    mov edx, [rsp + 20]
+    mov ecx, [rsp + 24]
+    call gfx_clip_push
+    mov edi, [rsp]
+    mov esi, [rsp + 16]
+    mov edx, [rsp + 20]
+    mov ecx, [rsp + 24]
+    call ui_in
+    test eax, eax
+    jz 1f
+    mov eax, [rip + g_scroll_y]
+    add [rip + xp_lscroll], eax
+1:  mov eax, [rip + xp_lcontent_h]
+    sub eax, [rsp + 24]
+    jns 2f
+    xor eax, eax
+2:  cmp [rip + xp_lscroll], eax
+    jle 3f
+    mov [rip + xp_lscroll], eax
+3:  cmp dword ptr [rip + xp_lscroll], 0
+    jge 4f
+    mov dword ptr [rip + xp_lscroll], 0
+4:  mov eax, [rsp]
+    add eax, [rip + g_mt + 4*MI_12]
+    mov [rip + xp_x], eax
+    mov eax, [rsp + 20]
+    sub eax, [rip + g_mt + 4*MI_24]
+    mov [rip + xp_w], eax
+    mov eax, [rsp + 16]
+    add eax, [rip + g_mt + 4*MI_12]
+    sub eax, [rip + xp_lscroll]
+    mov [rip + xp_y], eax
+    mov [rsp + 28], eax         # its top, for the list's height
+    cmp dword ptr [rip + xp_tab], 1
+    je 5f
+    cmp dword ptr [rip + xp_tab], 2
+    jne 51f
+    call draw_updates
+    mov edi, 1                  # only those with an update
+    call rows_installed
+    jmp 6f
+51: xor edi, edi
+    call rows_installed
+    jmp 6f
+5:  call rows_browse
+6:  mov eax, [rip + xp_y]
+    add eax, [rip + g_mt + 4*MI_24]
+    sub eax, [rsp + 28]
+    mov [rip + xp_lcontent_h], eax
+    call gfx_clip_pop
+    # ---- what is chosen
+    mov edi, [rsp]
+    add edi, [rsp + 20]
+    inc edi
+    mov [rsp + 32], edi         # the right pane's x
+    mov edx, [rsp + 8]
+    sub edx, [rsp + 20]
+    dec edx
+    mov [rsp + 36], edx         # its width
+    mov esi, [rsp + 16]
+    mov ecx, [rsp + 24]
+    call gfx_clip_push
+    mov edi, [rsp + 32]
+    mov esi, [rsp + 16]
+    mov edx, [rsp + 36]
+    mov ecx, [rsp + 24]
+    call ui_in
+    test eax, eax
+    jz 7f
+    mov eax, [rip + g_scroll_y]
+    add [rip + xp_scroll], eax
+7:  mov eax, [rip + xp_content_h]
+    sub eax, [rsp + 24]
+    jns 71f
+    xor eax, eax
+71: cmp [rip + xp_scroll], eax
+    jle 72f
+    mov [rip + xp_scroll], eax
+72: cmp dword ptr [rip + xp_scroll], 0
+    jge 73f
+    mov dword ptr [rip + xp_scroll], 0
+73: # the column: 760 wide at most
+    mov edi, 760
+    call sc
+    mov ecx, [rsp + 36]
+    sub ecx, [rip + g_mt + 4*MI_28]
+    sub ecx, [rip + g_mt + 4*MI_28]
+    cmp eax, ecx
+    cmovg eax, ecx
+    mov ecx, 1
+    cmp eax, ecx
+    cmovl eax, ecx
+    mov [rip + xp_w], eax
+    mov eax, [rsp + 32]
+    add eax, [rip + g_mt + 4*MI_28]
+    mov [rip + xp_x], eax
+    mov eax, [rsp + 16]
+    add eax, [rip + g_mt + 4*MI_20]
+    sub eax, [rip + xp_scroll]
+    mov [rip + xp_y], eax
+    mov [rsp + 28], eax
+    cmp dword ptr [rip + xp_tab], 1
+    je 8f
+    # an installed extension: the one chosen when the list shows it, else the first it shows
+    mov rdi, [rip + g_xp_detail]
+    test rdi, rdi
+    jz 741f
+    call row_shown
+    test eax, eax
+    jnz 74f
+741: call first_shown
+    test rax, rax
+    jz 9f
+    mov [rip + g_xp_detail], rax
+74: call draw_detail
+    jmp 9f
+8:  # a Browse entry: the one chosen when the category leaves it, else the first it leaves
+    mov ecx, [rip + xp_bsel]
+    cmp ecx, [rip + g_xi_count]
+    jae 811f
+    mov edi, ecx
+    call extindex_at
+    mov rdi, rax
+    call entry_shown
+    test eax, eax
+    jnz 812f
+811: xor ecx, ecx
+813: cmp ecx, [rip + g_xi_count]
+    jae 9f
+    mov [rip + xp_bsel], ecx
+    mov edi, ecx
+    call extindex_at
+    mov rdi, rax
+    call entry_shown
+    test eax, eax
+    jnz 812f
+    mov ecx, [rip + xp_bsel]
+    inc ecx
+    jmp 813b
+812: mov edi, [rip + xp_bsel]
+    call draw_entry_detail
+9:  mov eax, [rip + xp_y]
+    add eax, [rip + g_mt + 4*MI_48]
+    sub eax, [rsp + 28]
+    mov [rip + xp_content_h], eax
+    call gfx_clip_pop
+    EPILOGUE
+
+# draw_entry_detail(i): a Browse entry, side by side with the list: badge, title, its button (how far an
+#   install got, Retry); "owner/name · 0.2.0 · In the flint index"; its description; what it can do as
+#   rows (perm_row)
+draw_entry_detail:
+    PROLOGUE 32
+    mov [rsp + 24], edi
+    call extindex_at
+    mov rbx, rax
+    mov eax, [rip + xp_y]
+    mov [rsp], eax              # the head's top
+    mov edi, [rip + xp_x]
+    mov esi, eax
+    M edx, MI_48
+    mov rcx, rbx
+    call entry_badge
+    # the button on the right
+    mov rdi, rbx
+    call entry_button
+    mov [rsp + 4], eax
+    mov r13, rdx
+    mov rdi, r13
+    call label_width
+    mov esi, [rip + xp_x]
+    add esi, [rip + xp_w]
+    sub esi, eax
+    mov [rsp + 8], esi          # the title's right edge, before a gap
+    mov edi, [rsp + 24]
+    add edi, ID_XM + 0x7000
+    mov edx, [rsp]
+    add edx, [rip + g_mt + 4*MI_8]
+    mov rcx, r13
+    xor r8d, r8d
+    mov eax, [rsp + 4]
+    cmp eax, XBB_BUSY
+    jne 1f
+    mov r8d, 3
+    jmp 4f
+1:  cmp eax, XBB_RETRY
+    jne 2f
+    mov r8d, 2
+    jmp 4f
+2:  cmp eax, XBB_INSTALL
+    je 3f
+    cmp eax, XBB_UPDATE
+    jne 4f
+3:  mov r8d, 1
+4:  mov [rsp + 12], esi
+    mov [rsp + 16], edx
+    call button
+    cmp dword ptr [rsp + 4], XBB_BUSY
+    jne 1099f
+    mov [rsp + 20], eax
+    mov edi, [rsp + 12]
+    add edi, edx
+    mov esi, [rsp + 16]
+    call busy_cancel
+    mov eax, [rsp + 20]
+1099:
+    test eax, UB_CLICK
+    jz 6f
+    mov esi, [rsp + 4]
+    cmp esi, XBB_RETRY
+    jne 5f
+    mov esi, XBB_INSTALL
+5:  cmp esi, XBB_INSTALL
+    je 51f
+    cmp esi, XBB_UPDATE
+    jne 6f
+51: mov rdi, rbx
+    call entry_click
+6:  # the title
+    mov eax, [rsp + 8]
+    sub eax, [rip + xp_x]
+    sub eax, [rip + g_mt + 4*MI_48]
+    sub eax, [rip + g_mt + 4*MI_32]
+    jle 7f
+    push rax
+    COLOR eax, T_FG
+    push rax
+    mov rdi, [rbx + XI_title]
+    call strlen
+    mov r9, rax
+    mov r8, [rbx + XI_title]
+    lea rdi, [rip + g_face_big]
+    mov esi, [rip + xp_x]
+    add esi, [rip + g_mt + 4*MI_48]
+    add esi, [rip + g_mt + 4*MI_16]
+    mov edx, [rsp + 16]
+    M ecx, MI_48
+    call ui_text_v_fit
+    add rsp, 16
+7:  mov eax, [rsp]
+    add eax, [rip + g_mt + 4*MI_48]
+    add eax, [rip + g_mt + 4*MI_12]
+    mov [rip + xp_y], eax
+    # owner/name · version · In the flint index
+    lea rdi, [rip + xp_line]
+    call sb_clear
+    lea rdi, [rip + xp_line]
+    mov rsi, [rbx + XI_name]
+    call sb_push_cstr
+    mov rsi, [rbx + XI_version]
+    test rsi, rsi
+    jz 8f
+    lea rdi, [rip + xp_line]
+    lea rsi, [rip + .Lt_dot_short]
+    call sb_push_cstr
+    lea rdi, [rip + xp_line]
+    mov rsi, [rbx + XI_version]
+    call sb_push_cstr
+8:  lea rdi, [rip + xp_line]
+    lea rsi, [rip + .Lt_dot_short]
+    call sb_push_cstr
+    lea rdi, [rip + xp_line]
+    lea rsi, [rip + .Lt_in_index]
+    call sb_push_cstr
+    call line_cstr
+    mov rsi, rax
+    lea rdi, [rip + g_face_small]
+    COLOR edx, T_MUTED
+    mov ecx, MI_24
+    call line_text
+    # how far an install got, or why it failed
+    cmp dword ptr [rsp + 4], XBB_BUSY
+    jne 9f
+    mov rdi, [rbx + XI_name]
+    call ext_install_progress
+    mov [rip + xp_bar_bytes], rdx
+    mov edi, eax
+    mov esi, [rip + xp_x]
+    mov edx, [rip + xp_y]
+    add edx, [rip + g_mt + 4*MI_4]
+    mov ecx, [rip + xp_w]
+    call progress_bar
+    M eax, MI_16
+    add [rip + xp_y], eax
+    jmp 10f
+9:  cmp dword ptr [rsp + 4], XBB_RETRY
+    jne 10f
+    mov rsi, [rip + xp_eb_why]
+    test rsi, rsi
+    jz 10f
+    lea rdi, [rip + g_face_small]
+    COLOR edx, T_ERROR
+    mov ecx, MI_24
+    mov r8d, [rip + xp_x]
+    call para
+10: # the description
+    mov eax, [rip + g_mt + 4*MI_8]
+    add [rip + xp_y], eax
+    mov rsi, [rbx + XI_desc]
+    test rsi, rsi
+    jnz 11f
+    lea rsi, [rip + .Lt_no_desc]
+11: lea rdi, [rip + g_face_ui]
+    COLOR edx, T_FG
+    mov ecx, MI_28
+    mov r8d, [rip + xp_x]
+    call para
+    # what it can do
+    mov rdi, rbx
+    lea rsi, [rip + xp_pv]
+    call extindex_entry_needs
+    lea rsi, [rip + .Ls_permissions]
+    call section
+    lea rdi, [rip + xp_pv]
+    call draw_permissions
+    EPILOGUE
+
+# draw_head_wide(): side by side, the head: "Extensions" and a line under it on the left; the search (⌘F),
+#   Check for updates and Install ▾ on the right; then Installed (N) · Browse · Updates (N) as one
+#   segmented control; in Browse the categories' chips and, on the right, the index's age and Refresh
+draw_head_wide:
+    PROLOGUE 32
+    mov eax, [rip + xp_y]
+    mov [rsp], eax              # the head's top
+    mov r12d, [rip + xp_x]
+    add r12d, [rip + xp_w]      # from the right
+    # Install ▾
+    lea rdi, [rip + .Lb_install]
+    call label_width
+    sub r12d, eax
+    mov edi, ID_XP
+    mov esi, r12d
+    mov edx, [rsp]
+    lea rcx, [rip + .Lb_install]
+    mov r8d, 1
+    call button
+    test eax, UB_CLICK
+    jz 1f
+    lea rdi, [rip + install_items]
+    mov esi, r12d
+    mov edx, [rsp]
+    add edx, [rip + g_mt + 4*MI_32]
+    call ctx_menu_open
+1:  sub r12d, [rip + g_mt + 4*MI_8]
+    lea rdi, [rip + .Lb_check]
+    call label_width
+    sub r12d, eax
+    mov edi, ID_XM + 1
+    mov esi, r12d
+    mov edx, [rsp]
+    lea rcx, [rip + .Lb_check]
+    xor r8d, r8d
+    call button
+    test eax, UB_CLICK
+    jz 2f
+    call cmd_check_extensions
+2:  sub r12d, [rip + g_mt + 4*MI_8]
+    mov edi, 280
+    call sc
+    sub r12d, eax
+    mov r13d, eax
+    call search_field_at        # (r12d, [rsp] top, r13d wide)
+    # the title and the line under it, left of them
+    mov edi, [rip + xp_x]
+    mov esi, [rsp]
+    mov edx, r12d
+    sub edx, [rip + g_mt + 4*MI_16]
+    sub edx, edi
+    jns 3f
+    xor edx, edx
+3:  M ecx, MI_64
+    call gfx_clip_push
+    lea rdi, [rip + g_face_big]
+    mov esi, [rip + xp_x]
+    mov edx, [rsp]
+    sub edx, [rip + g_mt + 4*MI_4]
+    M ecx, MI_40
+    lea r8, [rip + .Lt_title]
+    COLOR r9d, T_FG
+    call ui_text_c
+    lea rdi, [rip + g_face_small]
+    mov esi, [rip + xp_x]
+    mov edx, [rsp]
+    add edx, [rip + g_mt + 4*MI_32]
+    add edx, [rip + g_mt + 4*MI_4]
+    M ecx, MI_20
+    lea r8, [rip + .Lt_intro]
+    COLOR r9d, T_MUTED
+    call ui_text_c
+    call gfx_clip_pop
+    mov eax, [rsp]
+    add eax, [rip + g_mt + 4*MI_64]
+    mov [rip + xp_y], eax
+    # Installed (N) · Browse · Updates (N)
+    call draw_segmented
+    M eax, MI_40
+    add eax, [rip + g_mt + 4*MI_4]
+    add [rip + xp_y], eax
+    cmp dword ptr [rip + xp_tab], 1
+    jne 8f
+    # Browse: the categories, and the index's age and Refresh on the right
+    call build_cats
+    mov eax, [rip + xp_x]
+    mov [rip + xp_bx], eax
+    xor r14d, r14d
+4:  cmp r14d, [rip + xp_ncats]
+    ja 6f
+    lea rsi, [rip + .Lt_cat_all]
+    test r14d, r14d
+    jz 41f
+    lea rax, [rip + xp_cats]
+    mov rsi, [rax + r14*8 - 8]
+41: xor edx, edx
+    cmp r14d, [rip + xp_cat]
+    jne 42f
+    mov edx, 3
+42: lea edi, [r14 + ID_XM + 0x9000]
+    call row_button_small
+    test eax, UB_CLICK
+    jz 43f
+    mov [rip + xp_cat], r14d
+    mov dword ptr [rip + xp_lscroll], 0
+    mov dword ptr [rip + xp_bsel], 0
+43: inc r14d
+    jmp 4b
+6:  lea rdi, [rip + .Lb_refresh]
+    call label_width
+    mov esi, [rip + xp_x]
+    add esi, [rip + xp_w]
+    sub esi, eax
+    mov [rsp + 8], esi
+    mov edi, ID_XM + 9
+    mov edx, [rip + xp_y]
+    lea rcx, [rip + .Lb_refresh]
+    xor r8d, r8d
+    call button
+    test eax, UB_CLICK
+    jz 7f
+    call extindex_refresh
+7:  lea rdi, [rip + xp_line]
+    call sb_clear
+    call push_index_age
+    call line_cstr
+    mov r13, rax
+    mov rdi, rax
+    call label_width_small
+    mov esi, [rsp + 8]
+    sub esi, eax
+    sub esi, [rip + g_mt + 4*MI_12]
+    lea rdi, [rip + g_face_small]
+    mov edx, [rip + xp_y]
+    M ecx, MI_32
+    mov r8, r13
+    COLOR r9d, T_MUTED
+    call ui_text_c
+    M eax, MI_40
+    add eax, [rip + g_mt + 4*MI_4]
+    add [rip + xp_y], eax
+8:  EPILOGUE
+
+# search_field_at(): the search at r12d, [caller's rsp] top (passed in xp_y? no: [rsp + 8] of the caller),
+#   r13d wide: it narrows Browse's entries and, in Installed and Updates, the rows
+search_field_at:
+    PROLOGUE
+    mov dword ptr [rip + xp_search + TF_id], ID_XM + 6
+    xor r9d, r9d
+    cmp dword ptr [rip + g_focus], FOCUS_EXT_SEARCH
+    jne 1f
+    mov r9d, 1
+1:  lea rax, [rip + .Lph_search_k]
+    push rax
+    push rax
+    lea rdi, [rip + xp_search]
+    mov esi, r12d
+    mov edx, [rip + xp_y]
+    mov ecx, r13d
+    M r8d, MI_32
+    call ui_textfield
+    add rsp, 16
+    test eax, UB_PRESS
+    jz 2f
+    mov dword ptr [rip + g_focus], FOCUS_EXT_SEARCH
+    mov dword ptr [rip + g_dirty], 1
+2:  EPILOGUE
+
+# draw_segmented(): Installed (N) · Browse · Updates (N) as one control at xp_x, xp_y (the chosen one in
+#   the soft accent); a click sets xp_tab (Browse fetches the index when it is old)
+draw_segmented:
+    PROLOGUE 48
+    # the labels
+    call installed_count
+    lea rdi, [rip + xp_seg0]
+    lea rsi, [rip + .Lb_installed_n]
+    call cstr_copy
+    mov rdi, rax
+    mov esi, ebx
+    call fmt_u64
+    mov byte ptr [rdi], ')'
+    mov byte ptr [rdi + 1], 0
+    call extupdate_count
+    mov r12d, eax
+    lea rdi, [rip + xp_seg2]
+    lea rsi, [rip + .Lb_updates_n]
+    call cstr_copy
+    mov rdi, rax
+    mov esi, r12d
+    call fmt_u64
+    mov byte ptr [rdi], ')'
+    mov byte ptr [rdi + 1], 0
+    # the widths
+    lea rdi, [rip + xp_seg0]
+    call label_width
+    mov [rsp], eax
+    lea rdi, [rip + .Lb_browse]
+    call label_width
+    mov [rsp + 4], eax
+    lea rdi, [rip + xp_seg2]
+    call label_width
+    mov [rsp + 8], eax
+    mov eax, [rsp]
+    add eax, [rsp + 4]
+    add eax, [rsp + 8]
+    add eax, [rip + g_mt + 4*MI_8]
+    mov [rsp + 12], eax         # the whole control
+    mov edi, [rip + xp_x]
+    mov esi, [rip + xp_y]
+    mov edx, eax
+    M ecx, MI_40
+    M r8d, MI_RADIUS
+    COLOR r9d, T_BORDER
+    COLOR eax, T_PANEL
+    push rax
+    push rax
+    call gfx_frame
+    add rsp, 16
+    mov r13d, [rip + xp_x]
+    add r13d, [rip + g_mt + 4*MI_4]     # the next segment's x
+    xor r14d, r14d
+1:  cmp r14d, 3
+    jae 9f
+    mov r15d, [rsp + r14*4]     # its width
+    lea rcx, [rip + seg_labels]
+    mov rax, [rcx + r14*8]
+    mov [rsp + 16], rax
+    lea edi, [r14 + ID_XM + 0x9800]
+    mov esi, r13d
+    mov edx, [rip + xp_y]
+    add edx, [rip + g_mt + 4*MI_4]
+    mov ecx, r15d
+    M r8d, MI_32
+    call ui_btn
+    mov [rsp + 24], eax
+    cmp r14d, [rip + xp_tab]
+    jne 2f
+    mov edi, r13d
+    mov esi, [rip + xp_y]
+    add esi, [rip + g_mt + 4*MI_4]
+    mov edx, r15d
+    M ecx, MI_32
+    M r8d, MI_RADIUS
+    COLOR r9d, T_ACTIVE
+    call gfx_round_rect
+    jmp 3f
+2:  test dword ptr [rsp + 24], UB_HOVER
+    jz 3f
+    mov edi, r13d
+    mov esi, [rip + xp_y]
+    add esi, [rip + g_mt + 4*MI_4]
+    mov edx, r15d
+    M ecx, MI_32
+    M r8d, MI_RADIUS
+    COLOR r9d, T_HOVER
+    call gfx_round_rect
+3:  COLOR eax, T_MUTED
+    cmp r14d, [rip + xp_tab]
+    jne 31f
+    COLOR eax, T_FG
+31: push rax
+    push rax
+    lea rdi, [rip + g_face_ui]
+    mov esi, r13d
+    mov edx, [rip + xp_y]
+    add edx, [rip + g_mt + 4*MI_4]
+    mov ecx, r15d
+    M r8d, MI_32
+    mov r9, [rsp + 32]
+    call ui_text_center
+    add rsp, 16
+    test dword ptr [rsp + 24], UB_CLICK
+    jz 4f
+    mov edi, r14d
+    call extpage_set_tab
+4:  add r13d, r15d
+    inc r14d
+    jmp 1b
+9:  EPILOGUE
+
+# FN extpage_tab_dump(sb): print-ext-tab: "tab=installed|browse|updates installed=N updates=N
+#   category=NAME categories=All,a,b", then in Updates a line "update NAME" per extension with one
+FN extpage_tab_dump
+    PROLOGUE
+    mov r12, rdi
+    mov rdi, r12
+    lea rsi, [rip + .Ld_tab]
+    call sb_push_cstr
+    mov eax, [rip + xp_tab]
+    lea rcx, [rip + tab_words]
+    mov rsi, [rcx + rax*8]
+    mov rdi, r12
+    call sb_push_cstr
+    mov rdi, r12
+    lea rsi, [rip + .Ld_tab_installed]
+    call sb_push_cstr
+    call installed_count
+    mov rdi, r12
+    mov esi, ebx
+    call sb_push_u64
+    mov rdi, r12
+    lea rsi, [rip + .Ld_tab_updates]
+    call sb_push_cstr
+    call extupdate_count
+    mov rdi, r12
+    mov esi, eax
+    call sb_push_u64
+    call build_cats
+    mov rdi, r12
+    lea rsi, [rip + .Ld_category]
+    call sb_push_cstr
+    lea rsi, [rip + .Lt_cat_all]
+    mov eax, [rip + xp_cat]
+    test eax, eax
+    jz 1f
+    lea rcx, [rip + xp_cats]
+    mov rsi, [rcx + rax*8 - 8]
+1:  mov rdi, r12
+    call sb_push_cstr
+    mov rdi, r12
+    lea rsi, [rip + .Ld_categories]
+    call sb_push_cstr
+    mov rdi, r12
+    lea rsi, [rip + .Lt_cat_all]
+    call sb_push_cstr
+    xor r13d, r13d
+2:  cmp r13d, [rip + xp_ncats]
+    jae 3f
+    mov rdi, r12
+    mov esi, ','
+    call sb_push_byte
+    lea rcx, [rip + xp_cats]
+    mov rsi, [rcx + r13*8]
+    mov rdi, r12
+    call sb_push_cstr
+    inc r13d
+    jmp 2b
+3:  mov rdi, r12
+    mov esi, 10
+    call sb_push_byte
+    cmp dword ptr [rip + xp_tab], 2
+    jne 9f
+    xor r13d, r13d
+4:  cmp r13, [rip + g_exts + VEC_len]
+    jae 9f
+    imul rbx, r13, EXT_SIZE
+    add rbx, [rip + g_exts + VEC_ptr]
+    inc r13
+    mov rdi, rbx
+    call row_shown
+    test eax, eax
+    jz 4b
+    mov rdi, r12
+    lea rsi, [rip + .Ld_update]
+    call sb_push_cstr
+    mov rdi, r12
+    mov rsi, [rbx + EXT_name]
+    call sb_push_cstr
+    mov rdi, r12
+    mov esi, 10
+    call sb_push_byte
+    jmp 4b
+9:  EPILOGUE
+
+# FN extpage_set_category(ptr, len): ext-category: the chip of that name (All or an unknown name: all)
+FN extpage_set_category
+    PROLOGUE
+    mov r12, rdi
+    mov r13, rsi
+    call build_cats
+    mov dword ptr [rip + xp_cat], 0
+    xor r14d, r14d
+1:  cmp r14d, [rip + xp_ncats]
+    jae 9f
+    lea rcx, [rip + xp_cats]
+    mov rdx, [rcx + r14*8]
+    inc r14d
+    mov rdi, r12
+    mov rsi, r13
+    call str_eq_cstr
+    test eax, eax
+    jz 1b
+    mov [rip + xp_cat], r14d
+9:  mov dword ptr [rip + g_dirty], 1
+    EPILOGUE
+
+# FN extpage_set_tab(0 installed, 1 browse, 2 updates): the segmented control's choice (ext-tab)
+FN extpage_set_tab
+    PROLOGUE
+    mov [rip + xp_tab], edi
+    mov dword ptr [rip + xp_lscroll], 0
+    mov dword ptr [rip + xp_scroll], 0
+    cmp edi, 1
+    jne 1f
+    call extpage_browse
+    jmp 9f
+1:  mov dword ptr [rip + g_xp_browse], 0
+9:  mov dword ptr [rip + g_dirty], 1
+    EPILOGUE
+
+# installed_count() -> ebx the extensions the list shows
+installed_count:
+    xor ebx, ebx
+    xor ecx, ecx
+1:  cmp rcx, [rip + g_exts + VEC_len]
+    jae 2f
+    imul rax, rcx, EXT_SIZE
+    add rax, [rip + g_exts + VEC_ptr]
+    inc rcx
+    cmp dword ptr [rax + EXT_status], ES_REMOVED
+    je 1b
+    inc ebx
+    jmp 1b
+2:  ret
+
+# build_cats(): xp_cats, the categories the index's entries have (in the index's order, at most 15),
+#   xp_ncats how many; the list is left as the search makes it
+build_cats:
+    PROLOGUE
+    mov dword ptr [rip + xp_ncats], 0
+    xor edi, edi
+    xor esi, esi
+    call extindex_list
+    xor r12d, r12d
+1:  cmp r12d, [rip + g_xi_count]
+    jae 8f
+    mov edi, r12d
+    call extindex_at
+    inc r12d
+    mov r13, [rax + XI_category]
+    test r13, r13
+    jz 1b
+    cmp byte ptr [r13], 0
+    je 1b
+    xor ecx, ecx                # already listed?
+2:  cmp ecx, [rip + xp_ncats]
+    jae 3f
+    lea rax, [rip + xp_cats]
+    mov rdi, [rax + rcx*8]
+    mov rsi, r13
+    push rcx
+    push rcx
+    call strcmp_eq
+    pop rcx
+    pop rcx
+    test eax, eax
+    jnz 1b
+    inc ecx
+    jmp 2b
+3:  cmp dword ptr [rip + xp_ncats], 15
+    jae 8f
+    mov ecx, [rip + xp_ncats]
+    lea rax, [rip + xp_cats]
+    mov [rax + rcx*8], r13
+    inc dword ptr [rip + xp_ncats]
+    jmp 1b
+8:  mov eax, [rip + xp_cat]
+    cmp eax, [rip + xp_ncats]
+    jbe 9f
+    mov dword ptr [rip + xp_cat], 0
+9:  lea rdi, [rip + xp_search]
+    call tf_text
+    mov rdi, rax
+    mov rsi, rdx
+    call extindex_list
+    EPILOGUE
+
+# entry_shown(entry) -> eax 1 when the chosen category leaves it
+entry_shown:
+    mov eax, 1
+    mov ecx, [rip + xp_cat]
+    test ecx, ecx
+    jz 9f
+    cmp ecx, [rip + xp_ncats]
+    ja 9f
+    mov rsi, [rdi + XI_category]
+    xor eax, eax
+    test rsi, rsi
+    jz 9f
+    lea rax, [rip + xp_cats]
+    mov rdi, [rax + rcx*8 - 8]
+    jmp strcmp_eq
+9:  ret
+
+# ext_matches(ext) -> eax 1 when the search is empty or its title or name holds the search's words
+ext_matches:
+    PROLOGUE
+    mov rbx, rdi
+    lea rdi, [rip + xp_search]
+    call tf_text
+    mov r12, rax
+    mov r13, rdx
+    mov eax, 1
+    test r13, r13
+    jz 9f
+    mov rdi, rbx
+    call ext_title
+    mov r14, rax
+    mov rdi, rax
+    call strlen
+    mov rdi, r14
+    mov rsi, rax
+    mov rdx, r12
+    mov rcx, r13
+    call str_ifind
+    mov ecx, eax
+    mov eax, 1
+    test ecx, ecx
+    jns 9f
+    xor eax, eax
+9:  EPILOGUE
+
+# row_button_small(id, label, style) -> UB bits: a chip-sized button (28 high) at xp_bx, xp_y
+row_button_small:
+    jmp row_button
+
+# row_shown(ext) -> eax 1 when the list shows it: not removed, the search leaves it, and in Updates it has
+#   one
+row_shown:
+    PROLOGUE
+    mov rbx, rdi
+    xor eax, eax
+    cmp dword ptr [rbx + EXT_status], ES_REMOVED
+    je 9f
+    cmp dword ptr [rip + xp_tab], 2
+    jne 1f
+    mov rdi, rbx
+    call update_label
+    test rax, rax
+    mov eax, 0
+    jz 9f
+1:  mov rdi, rbx
+    call ext_matches
+9:  EPILOGUE
+
+# first_shown() -> rax the first extension the list shows, or 0
+first_shown:
+    PROLOGUE
+    xor r12d, r12d
+1:  cmp r12, [rip + g_exts + VEC_len]
+    jae 8f
+    imul rbx, r12, EXT_SIZE
+    add rbx, [rip + g_exts + VEC_ptr]
+    inc r12
+    mov rdi, rbx
+    call row_shown
+    test eax, eax
+    jz 1b
+    mov rax, rbx
+    EPILOGUE
+8:  xor eax, eax
+    EPILOGUE
+
+# first_visible() -> rax the first extension the list shows, or 0
+first_visible:
+    xor ecx, ecx
+1:  cmp rcx, [rip + g_exts + VEC_len]
+    jae 2f
+    imul rax, rcx, EXT_SIZE
+    add rax, [rip + g_exts + VEC_ptr]
+    inc rcx
+    cmp dword ptr [rax + EXT_status], ES_REMOVED
+    je 1b
+    ret
+2:  xor eax, eax
+    ret
+
+# rows_installed(): a compact row per installed extension, or "No extensions yet"
+rows_installed:
+    PROLOGUE
+    mov [rip + xp_only_upd], edi
+    xor r13d, r13d
+    xor r12d, r12d
+1:  cmp r12, [rip + g_exts + VEC_len]
+    jae 8f
+    imul rbx, r12, EXT_SIZE
+    add rbx, [rip + g_exts + VEC_ptr]
+    inc r12
+    mov rdi, rbx
+    call row_shown
+    test eax, eax
+    jz 1b
+    inc r13d
+    lea edi, [r12 - 1]
+    call row_ext
+    jmp 1b
+8:  test r13d, r13d
+    jnz 9f
+    lea rsi, [rip + .Lt_up_to_date]
+    cmp dword ptr [rip + xp_only_upd], 0
+    jne 81f
+    lea rsi, [rip + .Lt_none]
+81: lea rdi, [rip + g_face_small]
+    COLOR edx, T_MUTED
+    mov ecx, MI_28
+    call line_text
+9:  EPILOGUE
+
+# row_ext(index): rbx's row: badge, title and version, how it is (running and its cost, off, what is
+#   wrong), Update when one is offered, its switch; a click chooses it
+row_ext:
+    PROLOGUE 48
+    mov r15d, edi
+    mov edi, 56
+    call sc
+    mov r14d, eax               # the row's height
+    mov eax, [rip + xp_y]
+    mov [rsp], eax
+    # the row: chosen (the soft accent and a bar at its left), hovered
+    mov edi, r15d
+    add edi, ID_XM + 0x3000
+    mov esi, [rip + xp_x]
+    mov edx, [rsp]
+    mov ecx, [rip + xp_w]
+    mov r8d, r14d
+    call ui_btn
+    mov [rsp + 4], eax
+    cmp rbx, [rip + g_xp_detail]
+    jne 1f
+    mov edi, [rip + xp_x]
+    mov esi, [rsp]
+    mov edx, [rip + xp_w]
+    mov ecx, r14d
+    M r8d, MI_RADIUS
+    COLOR r9d, T_ACTIVE
+    call gfx_round_rect
+    mov edi, [rip + xp_x]
+    mov esi, [rsp]
+    add esi, [rip + g_mt + 4*MI_8]
+    M edx, MI_2
+    add edx, 1
+    mov ecx, r14d
+    sub ecx, [rip + g_mt + 4*MI_8]
+    sub ecx, [rip + g_mt + 4*MI_8]
+    COLOR r8d, T_ACCENT
+    call gfx_fill
+    jmp 2f
+1:  test dword ptr [rsp + 4], UB_HOVER
+    jz 2f
+    mov edi, [rip + xp_x]
+    mov esi, [rsp]
+    mov edx, [rip + xp_w]
+    mov ecx, r14d
+    M r8d, MI_RADIUS
+    COLOR r9d, T_HOVER
+    call gfx_round_rect
+2:  test dword ptr [rsp + 4], UB_CLICK
+    jz 3f
+    mov [rip + g_xp_detail], rbx
+    mov dword ptr [rip + xp_scroll], 0
+    mov dword ptr [rip + g_dirty], 1
+3:  # badge
+    mov edi, [rip + xp_x]
+    add edi, [rip + g_mt + 4*MI_12]
+    mov esi, r14d
+    sub esi, [rip + g_mt + 4*MI_32]
+    sar esi, 1
+    add esi, [rsp]
+    M edx, MI_32
+    mov rcx, rbx
+    call badge
+    mov eax, [rip + xp_x]
+    add eax, [rip + g_mt + 4*MI_12]
+    add eax, [rip + g_mt + 4*MI_32]
+    add eax, [rip + g_mt + 4*MI_12]
+    mov [rsp + 8], eax          # the text's x
+    # the right side: the switch, and Update left of it
+    mov eax, [rip + xp_x]
+    add eax, [rip + xp_w]
+    sub eax, [rip + g_mt + 4*MI_12]
+    sub eax, [rip + g_mt + 4*MI_32]
+    sub eax, [rip + g_mt + 4*MI_2]
+    mov [rsp + 12], eax         # the switch's x (it is 34 wide)
+    mov edi, r15d
+    shl edi, 2
+    add edi, ID_XP + 0x10
+    mov esi, eax
+    mov edx, r14d
+    sub edx, [rip + g_mt + 4*MI_20]
+    sar edx, 1
+    add edx, [rsp]
+    mov ecx, [rbx + EXT_disabled]
+    xor ecx, 1
+    call ui_toggle
+    test eax, eax
+    jz 4f
+    mov rdi, rbx
+    mov esi, [rbx + EXT_disabled]
+    xor esi, 1
+    call ext_set_disabled
+4:  mov eax, [rsp + 12]
+    sub eax, [rip + g_mt + 4*MI_12]
+    mov [rsp + 16], eax         # the text's right edge
+    mov rdi, rbx
+    call update_label
+    test rax, rax
+    jz 5f
+    lea rdi, [rip + .Lb_update]
+    call label_width
+    mov esi, [rsp + 16]
+    sub esi, eax
+    mov [rsp + 16], esi
+    mov edi, r15d
+    add edi, ID_XM + 0x5000
+    mov edx, r14d
+    sub edx, [rip + g_mt + 4*MI_32]
+    sar edx, 1
+    add edx, [rsp]
+    lea rcx, [rip + .Lb_update]
+    mov r8d, 3
+    call button
+    test eax, UB_CLICK
+    jz 41f
+    mov rdi, rbx
+    call extupdate_update
+41: mov eax, [rip + g_mt + 4*MI_8]
+    sub [rsp + 16], eax
+5:  # title and version
+    mov rdi, rbx
+    call ext_title
+    mov r8, rax
+    lea rdi, [rip + g_face_ui]
+    mov esi, [rsp + 8]
+    mov edx, [rsp]
+    add edx, [rip + g_mt + 4*MI_8]
+    M ecx, MI_20
+    COLOR r9d, T_FG
+    call ui_text_c
+    mov ecx, eax                # ui_text_c answers the text's right end
+    add ecx, [rip + g_mt + 4*MI_8]
+    mov rsi, [rbx + EXT_version]
+    test rsi, rsi
+    jz 6f
+    mov eax, [rsp + 16]
+    sub eax, ecx
+    jle 6f
+    push rax
+    COLOR eax, T_MUTED
+    push rax
+    mov r8, rsi
+    mov rdi, rsi
+    push rcx
+    push r8
+    call strlen
+    mov r9, rax
+    pop r8
+    pop rcx
+    lea rdi, [rip + g_face_small]
+    mov esi, ecx
+    mov edx, [rsp + 16]
+    add edx, [rip + g_mt + 4*MI_8]
+    M ecx, MI_20
+    call ui_text_v_fit
+    add rsp, 16
+6:  # how it is
+    lea rdi, [rip + xp_line]
+    call sb_clear
+    COLOR eax, T_MUTED
+    mov [rsp + 20], eax
+    cmp dword ptr [rbx + EXT_disabled], 0
+    je 61f
+    lea rdi, [rip + xp_line]
+    lea rsi, [rip + .Lt_row_off]
+    call sb_push_cstr
+    jmp 65f
+61: mov rdi, rbx
+    call ext_problem
+    test rax, rax
+    jz 62f
+    lea rdi, [rip + xp_line]
+    mov rsi, rax
+    call sb_push_cstr
+    COLOR eax, T_ERROR
+    mov [rsp + 20], eax
+    jmp 65f
+62: cmp dword ptr [rbx + EXT_status], ES_RUNNING
+    jne 64f
+    lea rdi, [rip + xp_line]
+    lea rsi, [rip + .Lt_row_running]
+    call sb_push_cstr
+    lea rdi, [rip + xp_cost]
+    call sb_clear
+    mov rdi, rbx
+    lea rsi, [rip + xp_cost]
+    call extres_card_cost
+    test eax, eax
+    jz 65f
+    lea rdi, [rip + xp_line]
+    lea rsi, [rip + .Lt_dot_short]
+    call sb_push_cstr
+    lea rdi, [rip + xp_line]
+    mov rsi, [rip + xp_cost + SB_ptr]
+    mov rdx, [rip + xp_cost + SB_len]
+    call sb_push
+    jmp 65f
+64: lea rdi, [rip + xp_line]
+    lea rsi, [rip + .Lt_row_ready]
+    call sb_push_cstr
+65: mov eax, [rsp + 16]
+    sub eax, [rsp + 8]
+    jle 9f
+    push rax
+    mov eax, [rsp + 28]
+    push rax
+    lea rdi, [rip + g_face_small]
+    mov esi, [rsp + 24]
+    mov edx, [rsp + 16]
+    add edx, [rip + g_mt + 4*MI_28]
+    M ecx, MI_20
+    mov r8, [rip + xp_line + SB_ptr]
+    mov r9, [rip + xp_line + SB_len]
+    call ui_text_v_fit
+    add rsp, 16
+9:  mov eax, [rsp]
+    add eax, r14d
+    add eax, [rip + g_mt + 4*MI_2]
+    mov [rip + xp_y], eax
+    EPILOGUE
+
+# rows_browse(): the search field, then a compact row per entry of the index that matches it
+rows_browse:
+    PROLOGUE 16
+    call extindex_count
+    test eax, eax
+    jz 8f
+    lea rdi, [rip + xp_search]
+    call tf_text
+    mov rdi, rax
+    mov rsi, rdx
+    call extindex_list
+    xor r12d, r12d
+3:  cmp r12d, [rip + g_xi_count]
+    jae 9f
+    cmp r12d, XB_SHOWN
+    jae 9f
+    mov edi, r12d
+    call extindex_at
+    mov rdi, rax
+    call entry_shown
+    test eax, eax
+    jz 31f
+    mov edi, r12d
+    call row_entry
+31: inc r12d
+    jmp 3b
+8:  # no index yet, getting it, or why not: as the narrow page says it
+    call extindex_state
+    lea rsi, [rip + .Lt_getting_index]
+    test edx, edx
+    jnz 81f
+    lea rsi, [rip + .Lt_index_empty]
+81: lea rdi, [rip + g_face_small]
+    COLOR edx, T_MUTED
+    mov ecx, MI_28
+    call line_text
+9:  EPILOGUE
+
+# row_entry(i): a Browse entry's row: badge, title and version, its description's first line, its
+#   button (Install, Installed, Update, how far an install got, Retry); a click chooses it
+row_entry:
+    PROLOGUE 48
+    mov r15d, edi
+    call extindex_at
+    mov rbx, rax
+    mov edi, 56
+    call sc
+    mov r14d, eax
+    mov eax, [rip + xp_y]
+    mov [rsp], eax
+    mov edi, r15d
+    add edi, ID_XM + 0x4000
+    mov esi, [rip + xp_x]
+    mov edx, [rsp]
+    mov ecx, [rip + xp_w]
+    mov r8d, r14d
+    call ui_btn
+    mov [rsp + 4], eax
+    cmp r15d, [rip + xp_bsel]
+    jne 1f
+    mov edi, [rip + xp_x]
+    mov esi, [rsp]
+    mov edx, [rip + xp_w]
+    mov ecx, r14d
+    M r8d, MI_RADIUS
+    COLOR r9d, T_ACTIVE
+    call gfx_round_rect
+    mov edi, [rip + xp_x]
+    mov esi, [rsp]
+    add esi, [rip + g_mt + 4*MI_8]
+    M edx, MI_2
+    add edx, 1
+    mov ecx, r14d
+    sub ecx, [rip + g_mt + 4*MI_8]
+    sub ecx, [rip + g_mt + 4*MI_8]
+    COLOR r8d, T_ACCENT
+    call gfx_fill
+    jmp 2f
+1:  test dword ptr [rsp + 4], UB_HOVER
+    jz 2f
+    mov edi, [rip + xp_x]
+    mov esi, [rsp]
+    mov edx, [rip + xp_w]
+    mov ecx, r14d
+    M r8d, MI_RADIUS
+    COLOR r9d, T_HOVER
+    call gfx_round_rect
+2:  test dword ptr [rsp + 4], UB_CLICK
+    jz 3f
+    mov [rip + xp_bsel], r15d
+    mov dword ptr [rip + xp_scroll], 0
+    mov dword ptr [rip + g_dirty], 1
+3:  mov edi, [rip + xp_x]
+    add edi, [rip + g_mt + 4*MI_12]
+    mov esi, r14d
+    sub esi, [rip + g_mt + 4*MI_32]
+    sar esi, 1
+    add esi, [rsp]
+    M edx, MI_32
+    mov rcx, rbx
+    call entry_badge
+    mov eax, [rip + xp_x]
+    add eax, [rip + g_mt + 4*MI_12]
+    add eax, [rip + g_mt + 4*MI_32]
+    add eax, [rip + g_mt + 4*MI_12]
+    mov [rsp + 8], eax
+    # its button on the right
+    mov rdi, rbx
+    call entry_button
+    mov [rsp + 20], eax
+    mov r13, rdx
+    mov rdi, r13
+    call label_width
+    mov esi, [rip + xp_x]
+    add esi, [rip + xp_w]
+    sub esi, [rip + g_mt + 4*MI_12]
+    sub esi, eax
+    mov [rsp + 16], esi         # the text's right edge, before the gap
+    mov edi, r15d
+    add edi, ID_XM + 0x6000
+    mov edx, r14d
+    sub edx, [rip + g_mt + 4*MI_32]
+    sar edx, 1
+    add edx, [rsp]
+    mov rcx, r13
+    xor r8d, r8d
+    mov eax, [rsp + 20]
+    cmp eax, XBB_BUSY
+    jne 31f
+    mov r8d, 3
+    jmp 34f
+31: cmp eax, XBB_RETRY
+    jne 32f
+    mov r8d, 2
+    jmp 34f
+32: cmp eax, XBB_INSTALL
+    je 33f
+    cmp eax, XBB_UPDATE
+    jne 34f
+33: mov r8d, 1
+34: mov [rsp + 24], esi
+    mov [rsp + 28], edx
+    call button
+    cmp dword ptr [rsp + 20], XBB_BUSY
+    jne 1099f
+    mov [rsp + 32], eax
+    mov edi, [rsp + 24]
+    add edi, edx
+    mov esi, [rsp + 28]
+    call busy_cancel
+    mov eax, [rsp + 32]
+1099:
+    test eax, UB_CLICK
+    jz 4f
+    mov esi, [rsp + 20]
+    cmp esi, XBB_RETRY
+    jne 35f
+    mov esi, XBB_INSTALL
+35: cmp esi, XBB_INSTALL
+    je 36f
+    cmp esi, XBB_UPDATE
+    jne 4f
+36: mov rdi, rbx
+    call entry_click
+4:  mov eax, [rip + g_mt + 4*MI_8]
+    sub [rsp + 16], eax
+    # title and version
+    lea rdi, [rip + g_face_ui]
+    mov esi, [rsp + 8]
+    mov edx, [rsp]
+    add edx, [rip + g_mt + 4*MI_8]
+    M ecx, MI_20
+    mov r8, [rbx + XI_title]
+    COLOR r9d, T_FG
+    call ui_text_c
+    mov ecx, eax                # ui_text_c answers the text's right end
+    add ecx, [rip + g_mt + 4*MI_8]
+    mov rsi, [rbx + XI_version]
+    test rsi, rsi
+    jz 5f
+    mov eax, [rsp + 16]
+    sub eax, ecx
+    jle 5f
+    push rax
+    COLOR eax, T_MUTED
+    push rax
+    push rcx
+    push rsi
+    mov rdi, rsi
+    call strlen
+    mov r9, rax
+    pop r8
+    pop rsi
+    lea rdi, [rip + g_face_small]
+    mov edx, [rsp + 16]
+    add edx, [rip + g_mt + 4*MI_8]
+    M ecx, MI_20
+    call ui_text_v_fit
+    add rsp, 16
+5:  # the description's first line
+    mov rsi, [rbx + XI_desc]
+    test rsi, rsi
+    jnz 51f
+    lea rsi, [rip + .Lt_no_desc]
+51: mov eax, [rsp + 16]
+    sub eax, [rsp + 8]
+    jle 6f
+    push rax
+    COLOR eax, T_MUTED
+    push rax
+    push rsi
+    push rsi
+    mov rdi, rsi
+    call strlen
+    mov r9, rax
+    pop r8
+    pop r8
+    lea rdi, [rip + g_face_small]
+    mov esi, [rsp + 24]
+    mov edx, [rsp + 16]
+    add edx, [rip + g_mt + 4*MI_28]
+    M ecx, MI_20
+    call ui_text_v_fit
+    add rsp, 16
+6:  # working on it: a bar along the row's bottom
+    cmp dword ptr [rsp + 20], XBB_BUSY
+    jne 9f
+    mov rdi, [rbx + XI_name]
+    call ext_install_progress
+    mov [rip + xp_bar_bytes], rdx
+    mov edi, eax
+    mov esi, [rip + xp_x]
+    mov edx, [rsp]
+    add edx, r14d
+    sub edx, [rip + g_mt + 4*MI_4]
+    mov ecx, [rip + xp_w]
+    call progress_bar
+9:  mov eax, [rsp]
+    add eax, r14d
+    add eax, [rip + g_mt + 4*MI_2]
+    mov [rip + xp_y], eax
+    EPILOGUE
+
 # ---------------- the list ----------------
 
 draw_list:
+    PROLOGUE 16
+    call draw_head
+    cmp dword ptr [rip + g_xp_browse], 0
+    je 12f
+    call draw_browse
+    EPILOGUE
+12: call draw_updates
+    jmp .Ldl_cards
+
+# draw_head(): "Extensions", on the right Check for updates and the Install menu; the intro; Installed |
+#   Browse (the list's head, in both layouts)
+draw_head:
     PROLOGUE 16
     # "Extensions", and on the right Check for updates and the Install menu
     lea rdi, [rip + g_face_big]
@@ -213,11 +1713,9 @@ draw_list:
     M eax, MI_16
     add [rip + xp_y], eax
     call draw_switch            # extension management: Installed | Browse
-    cmp dword ptr [rip + g_xp_browse], 0
-    je 12f
-    call draw_browse
     EPILOGUE
-12: call draw_updates
+
+.Ldl_cards:
     # the cards
     xor r13d, r13d              # visible ones drawn
     xor r12d, r12d
@@ -449,6 +1947,8 @@ draw_card:
 draw_detail:
     PROLOGUE 32
     mov rbx, [rip + g_xp_detail]
+    cmp dword ptr [rip + xp_wide], 0
+    jne .Ldd_head               # side by side with the list: no way back is needed
     # "← Extensions"
     lea rdi, [rip + .Lt_title]
     call label_width
@@ -484,6 +1984,7 @@ draw_detail:
     EPILOGUE
 1:  M eax, MI_40
     add [rip + xp_y], eax
+.Ldd_head:
     # badge, title, switch
     mov edi, [rip + xp_x]
     mov esi, [rip + xp_y]
@@ -735,19 +2236,9 @@ draw_permissions:
     mov al, [r12 + rcx]
     mov [rsp], al
     mov byte ptr [r12 + rcx], 0
-    # "•  Capital first"
-    lea rdi, [rip + xp_buf]
-    lea rsi, [rip + .Lbullet]
-    call cstr_copy
-    mov rdi, rax
-    mov rsi, r12
-    mov rcx, 200
-    call cstr_copy_cap
-    lea rsi, [rip + xp_buf]
-    lea rdi, [rip + g_face_ui]
-    COLOR edx, T_FG
-    mov ecx, MI_28
-    call line_text
+    mov rdi, r12
+    mov rsi, r13
+    call perm_row
     mov al, [rsp]
     mov [r12 + r13], al
     lea r12, [r12 + r13]
@@ -771,6 +2262,273 @@ draw_permissions:
     mov ecx, MI_24
     call line_text
     EPILOGUE
+
+# perm_row(item cstr, len): one thing it can do as a row: an icon, the words with a capital first (in the
+#   warning color when it changes files, uses the internet or runs programs); "run A B C …" says how
+#   many programs and shows their names as chips, five of them, then "+N more"
+perm_row:
+    PROLOGUE 48
+    mov rbx, rdi
+    mov r12, rsi
+    mov dword ptr [rsp], IC_DOT
+    COLOR eax, T_FG
+    mov [rsp + 4], eax
+    COLOR eax, T_MUTED
+    mov [rsp + 8], eax          # the icon's color
+    # which: by its words
+    lea rdx, [rip + .Lpw_only]
+    mov ecx, 8
+    call pfind
+    jl 1f
+    mov dword ptr [rsp], IC_CHECK
+    COLOR eax, T_SUCCESS
+    mov [rsp + 8], eax
+    jmp .Lpr_draw
+1:  cmp r12, 4
+    jbe 2f
+    cmp dword ptr [rbx], 0x206e7572     # "run "
+    jne 2f
+    lea rdx, [rip + .Lpw_terminal]
+    mov ecx, 8
+    call pfind
+    jge 2f                      # "run programs as you in terminal tabs …": a terminal row
+    jmp .Lpr_programs
+2:  lea rdx, [rip + .Lpw_internet]
+    mov ecx, 8
+    call pfind
+    jl 3f
+    mov dword ptr [rsp], IC_CLOUD
+    jmp .Lpr_warn
+3:  lea rdx, [rip + .Lpw_terminal]
+    mov ecx, 8
+    call pfind
+    jl 4f
+    mov dword ptr [rsp], IC_TERMINAL
+    lea rdx, [rip + .Lpw_run]
+    mov ecx, 3
+    call pfind
+    jge .Lpr_warn               # runs programs in terminals
+    lea rdx, [rip + .Lpw_type]
+    mov ecx, 4
+    call pfind
+    jge .Lpr_warn
+    jmp .Lpr_draw
+4:  lea rdx, [rip + .Lpw_git]
+    mov ecx, 3
+    call pfind
+    jl 5f
+    mov dword ptr [rsp], IC_BRANCH
+    jmp .Lpr_draw
+5:  lea rdx, [rip + .Lpw_keychain]
+    mov ecx, 8
+    call pfind
+    jl 6f
+    mov dword ptr [rsp], IC_LOCK
+    jmp .Lpr_draw
+6:  lea rdx, [rip + .Lpw_home]
+    mov ecx, 4
+    call pfind
+    jl 7f
+    mov dword ptr [rsp], IC_USER
+    jmp .Lpr_change
+7:  lea rdx, [rip + .Lpw_project]
+    mov ecx, 7
+    call pfind
+    jl 8f
+    mov dword ptr [rsp], IC_FOLDER
+    jmp .Lpr_change
+8:  lea rdx, [rip + .Lpw_open]
+    mov ecx, 4
+    call pfind
+    jl .Lpr_draw
+    mov dword ptr [rsp], IC_FILE
+.Lpr_change:
+    lea rdx, [rip + .Lpw_change]
+    mov ecx, 6
+    call pfind
+    jl .Lpr_draw
+    mov dword ptr [rsp], IC_EDIT
+.Lpr_warn:
+    COLOR eax, T_WARNING
+    mov [rsp + 4], eax
+    mov [rsp + 8], eax
+.Lpr_draw:
+    mov edi, [rip + xp_x]
+    mov esi, [rip + xp_y]
+    M edx, MI_20
+    M ecx, MI_28
+    mov r8d, [rsp]
+    mov r9d, [rsp + 8]
+    call draw_icon
+    lea rdi, [rip + xp_buf]
+    mov rsi, rbx
+    mov rcx, 200
+    call cstr_copy_cap
+    lea rdi, [rip + g_face_ui]
+    mov esi, [rip + xp_x]
+    add esi, [rip + g_mt + 4*MI_28]
+    mov edx, [rip + xp_y]
+    M ecx, MI_28
+    lea r8, [rip + xp_buf]
+    mov r9d, [rsp + 4]
+    call ui_text_c
+    M eax, MI_28
+    add [rip + xp_y], eax
+    EPILOGUE
+.Lpr_programs:
+    # "Run 12 programs", then the names as chips
+    lea r13, [rbx + 4]
+    xor r14d, r14d              # how many
+    mov rax, r13
+10: cmp byte ptr [rax], 0
+    je 11f
+    cmp byte ptr [rax], ' '
+    jne 101f
+    inc r14d
+101: inc rax
+    jmp 10b
+11: inc r14d
+    mov edi, [rip + xp_x]
+    mov esi, [rip + xp_y]
+    M edx, MI_20
+    M ecx, MI_28
+    mov r8d, IC_PLAY
+    COLOR r9d, T_WARNING
+    call draw_icon
+    lea rdi, [rip + xp_buf]
+    lea rsi, [rip + .Lpw_run_cap]
+    call cstr_copy
+    mov rdi, rax
+    mov esi, r14d
+    push rdi
+    push rdi
+    call fmt_u64
+    pop rdi
+    pop rdi
+    add rdi, rax
+    lea rsi, [rip + .Lpw_programs]
+    cmp r14d, 1
+    jne 12f
+    lea rsi, [rip + .Lpw_program]
+12: call cstr_copy
+    lea rdi, [rip + g_face_ui]
+    mov esi, [rip + xp_x]
+    add esi, [rip + g_mt + 4*MI_28]
+    mov edx, [rip + xp_y]
+    M ecx, MI_28
+    lea r8, [rip + xp_buf]
+    COLOR r9d, T_WARNING
+    call ui_text_c
+    M eax, MI_28
+    add [rip + xp_y], eax
+    # the chips: five names, then "+N more"; a new line when the column is full
+    mov dword ptr [rip + xp_chip_x], 0
+    xor r15d, r15d              # chips drawn
+13: cmp byte ptr [r13], 0
+    je 19f
+    cmp r15d, 5
+    jae 18f
+    # the name up to a space
+    xor ecx, ecx
+14: mov al, [r13 + rcx]
+    test al, al
+    jz 15f
+    cmp al, ' '
+    je 15f
+    cmp ecx, 60
+    jae 15f
+    lea rdx, [rip + xp_buf]
+    mov [rdx + rcx], al
+    inc ecx
+    jmp 14b
+15: lea rdx, [rip + xp_buf]
+    mov byte ptr [rdx + rcx], 0
+    add r13, rcx
+    cmp byte ptr [r13], ' '
+    jne 16f
+    inc r13
+16: call perm_chip
+    inc r15d
+    jmp 13b
+18: # +N more
+    mov ecx, r14d
+    sub ecx, r15d
+    lea rdi, [rip + xp_buf]
+    mov byte ptr [rdi], '+'
+    inc rdi
+    mov esi, ecx
+    push rdi
+    push rdi
+    call fmt_u64
+    pop rdi
+    pop rdi
+    add rdi, rax
+    lea rsi, [rip + .Lpw_more]
+    call cstr_copy
+    call perm_chip
+19: M eax, MI_28
+    add eax, [rip + g_mt + 4*MI_4]
+    add [rip + xp_y], eax
+    EPILOGUE
+
+# perm_chip(): xp_buf as a chip at [rsp+12 of perm_row's frame] (passed through xp_chip_x), on the
+#   row at xp_y; the next chip's x moves right, past the column's edge a new row starts
+perm_chip:
+    PROLOGUE
+    lea rdi, [rip + xp_buf]
+    call label_width_small
+    mov r12d, eax
+    add r12d, [rip + g_mt + 4*MI_12]
+    # perm_row's frame: its [rsp + 12] is the next chip's x (rbp - 56 + 8 + 12 there)
+    mov eax, [rip + xp_chip_x]
+    test eax, eax
+    jnz 1f
+    mov eax, [rip + xp_x]
+    add eax, [rip + g_mt + 4*MI_28]
+1:  mov ebx, eax
+    mov ecx, ebx
+    add ecx, r12d
+    mov edx, [rip + xp_x]
+    add edx, [rip + xp_w]
+    cmp ecx, edx
+    jle 2f
+    M eax, MI_28
+    add [rip + xp_y], eax
+    mov ebx, [rip + xp_x]
+    add ebx, [rip + g_mt + 4*MI_28]
+2:  mov edi, ebx
+    mov esi, [rip + xp_y]
+    add esi, [rip + g_mt + 4*MI_2]
+    mov edx, r12d
+    M ecx, MI_24
+    M r8d, MI_RADIUS
+    COLOR r9d, T_ACTIVE
+    call gfx_round_rect
+    lea rdi, [rip + g_face_small]
+    mov esi, ebx
+    add esi, [rip + g_mt + 4*MI_6]
+    mov edx, [rip + xp_y]
+    add edx, [rip + g_mt + 4*MI_2]
+    M ecx, MI_24
+    lea r8, [rip + xp_buf]
+    COLOR r9d, T_FG
+    call ui_text_c
+    add ebx, r12d
+    add ebx, [rip + g_mt + 4*MI_6]
+    mov [rip + xp_chip_x], ebx
+    EPILOGUE
+
+# pfind(): rbx/r12 (the item) holds rdx/ecx (the words)? flags as for cmp eax, 0 (jl: no)
+pfind:
+    push rdi
+    push rsi
+    mov rdi, rbx
+    mov rsi, r12
+    call str_find
+    pop rsi
+    pop rdi
+    cmp rax, 0
+    ret
 
 # draw_run_allowed(ext): the projects it may run programs in as you (runallow.s), with Forget
 draw_run_allowed:
@@ -2392,14 +4150,10 @@ draw_browse:
 
 # entry_button(entry) -> eax XBB_*, rdx its label: Install, Installed, Update to X, Not for this
 # system, Needs flint X
-.equ XBB_INSTALL, 0
-.equ XBB_INSTALLED, 1
-.equ XBB_UPDATE, 2
-.equ XBB_UNAVAILABLE, 3
-.equ XBB_NEWER, 4
 entry_button:
     PROLOGUE
     mov rbx, rdi
+    mov qword ptr [rip + xp_eb_why], 0
     mov eax, XBB_UNAVAILABLE
     lea rdx, [rip + .Lb_unavailable]
     cmp qword ptr [rbx + XI_digest], 0
@@ -2421,7 +4175,25 @@ entry_button:
     mov eax, XBB_NEWER
     lea rdx, [rip + xp_eb]
     jmp 9f
-1:  mov rdi, [rbx + XI_name]
+1:
+    mov rdi, [rbx + XI_name]
+    call ext_install_progress   # XPS_* (extinstall.s)
+    test eax, eax
+    jz 10f
+    cmp eax, 6
+    jne 15f
+    mov [rip + xp_eb_why], rcx
+    mov eax, XBB_RETRY
+    lea rdx, [rip + .Lb_retry]
+    jmp 9f
+15: mov edi, eax
+    mov rsi, rdx
+    call busy_label             # rax the label
+    mov rdx, rax
+    mov eax, XBB_BUSY
+    jmp 9f
+10:
+    mov rdi, [rbx + XI_name]
     call strlen
     mov rdi, [rbx + XI_name]
     mov rsi, rax
@@ -2623,20 +4395,45 @@ draw_entry:
     add edi, ID_XM + 0x2000
     mov rcx, r14
     xor r8d, r8d
-    cmp dword ptr [rsp + 20], XBB_UPDATE
+    cmp dword ptr [rsp + 20], XBB_BUSY
+    jne 11f
+    mov r8d, 3                  # working on it: the soft accent, no click
+    jmp 2f
+11: cmp dword ptr [rsp + 20], XBB_RETRY
+    jne 12f
+    mov r8d, 2                  # failed: Retry in the error color
+    jmp 2f
+12: cmp dword ptr [rsp + 20], XBB_UPDATE
     ja 2f
     cmp dword ptr [rsp + 20], XBB_INSTALLED
     je 2f
     mov r8d, 1                  # Install and Update in the accent
-2:  call button
+2:  mov [rsp + 24], esi
+    mov [rsp + 28], edx
+    call button
+    cmp dword ptr [rsp + 20], XBB_BUSY
+    jne 1099f
+    mov [rsp + 32], eax
+    mov edi, [rsp + 24]
+    add edi, edx
+    mov esi, [rsp + 28]
+    call busy_cancel
+    mov eax, [rsp + 32]
+1099:
     test eax, UB_CLICK
     jz 3f
     mov esi, [rsp + 20]
     cmp esi, XBB_INSTALL
     je 21f
+    cmp esi, XBB_RETRY
+    je 22f
     cmp esi, XBB_UPDATE
     jne 3f
 21: mov rdi, rbx
+    call entry_click
+    jmp 3f
+22: mov rdi, rbx
+    mov esi, XBB_INSTALL
     call entry_click
 3:  # the description, then what it can do
     mov eax, [rsp + 8]
@@ -2660,10 +4457,222 @@ draw_entry:
     mov ecx, MI_20
     mov r8d, [rsp + 12]
     call para
-    mov eax, [rsp + 8]
+    # working on it: a thin bar along the card's bottom (its share grows with the stage); failed: why
+    cmp dword ptr [rsp + 20], XBB_BUSY
+    jne 5f
+    mov rdi, [rbx + XI_name]
+    call ext_install_progress
+    mov [rip + xp_bar_bytes], rdx
+    mov edi, eax
+    mov esi, [rip + xp_x]
+    mov edx, [rsp + 8]
+    add edx, r13d
+    sub edx, [rip + g_mt + 4*MI_4]
+    mov ecx, [rip + xp_w]
+    call progress_bar
+    jmp 6f
+5:  cmp dword ptr [rsp + 20], XBB_RETRY
+    jne 6f
+    mov rsi, [rip + xp_eb_why]
+    test rsi, rsi
+    jz 6f
+    mov eax, [rip + g_mt + 4*MI_4]
+    add [rip + xp_y], eax
+    lea rdi, [rip + g_face_small]
+    COLOR edx, T_ERROR
+    mov ecx, MI_20
+    mov r8d, [rsp + 12]
+    call para
+    mov eax, [rip + xp_y]
+    sub eax, [rsp + 8]
+    add eax, r12d
+    cmp eax, r13d
+    jle 6f
+    mov r13d, eax
+6:  mov eax, [rsp + 8]
     add eax, r13d
     add eax, [rip + g_mt + 4*MI_12]
     mov [rip + xp_y], eax
+    EPILOGUE
+
+# busy_label(XPS_*, bytes) -> rax the button's label: Waiting…, Downloading 4.1 / 9.8 MB (the total when
+#   the server gave it), Verifying…, Unpacking…, Asking…
+busy_label:
+    PROLOGUE
+    mov ebx, edi
+    mov r12, rsi
+    lea rsi, [rip + .Lb_waiting]
+    cmp ebx, 1
+    je 8f
+    lea rsi, [rip + .Lb_verifying]
+    cmp ebx, 3
+    je 8f
+    lea rsi, [rip + .Lb_unpacking]
+    cmp ebx, 4
+    je 8f
+    lea rsi, [rip + .Lb_asking]
+    cmp ebx, 5
+    je 8f
+    call ext_install_total
+    mov r13, rax
+    lea rsi, [rip + .Lb_downloading]
+    cmp r12, 100000
+    jae 1f
+    test r13, r13
+    jz 8f
+1:  lea rdi, [rip + xp_eb]
+    lea rsi, [rip + .Lb_downloading_n]
+    call cstr_copy
+    mov rdi, rax
+    mov rsi, r12
+    call fmt_mb
+    test r13, r13
+    jz 2f
+    mov rdi, rax
+    lea rsi, [rip + .Lb_of]
+    call cstr_copy
+    mov rdi, rax
+    mov rsi, r13
+    call fmt_mb
+2:  cmp byte ptr [rip + xp_fmt_kb], 0
+    jne 7f
+    mov rdi, rax
+    lea rsi, [rip + .Lb_mb]
+    call cstr_copy
+    jmp 7f
+8:  lea rdi, [rip + xp_eb]
+    call cstr_copy
+7:  cmp ebx, 5                  # while it can be stopped: room for the ✕ (busy_cancel)
+    je 6f
+    mov rdi, rax
+    lea rsi, [rip + .Lb_xroom]
+    call cstr_copy
+6:  lea rax, [rip + xp_eb]
+    EPILOGUE
+
+# busy_cancel(right, y): the ✕ at a busy button's right end (right is the button's right edge): it stops
+#   the download (ext_install_cancel); not while the dialog asks
+busy_cancel:
+    PROLOGUE
+    mov r12d, edi
+    mov r13d, esi
+    call ext_install_downloading
+    test eax, eax
+    jz 9f
+    mov edi, ID_XM + 0x8000
+    mov esi, r12d
+    sub esi, [rip + g_mt + 4*MI_24]
+    sub esi, [rip + g_mt + 4*MI_4]
+    mov edx, r13d
+    add edx, [rip + g_mt + 4*MI_4]
+    M ecx, MI_24
+    M r8d, MI_24
+    mov r9d, IC_CLOSE
+    call ui_icon_btn
+    test eax, UB_CLICK
+    jz 9f
+    call ext_install_cancel
+    mov dword ptr [rip + g_dirty], 1
+9:  EPILOGUE
+
+# fmt_mb(dst, bytes) -> rax after "4.1" (megabytes to a tenth) written at dst
+fmt_mb:
+    PROLOGUE
+    mov rbx, rdi
+    mov rax, rsi
+    cmp rax, 1048576
+    jae 1f
+    # under a megabyte: "512 KB"
+    add rax, 1023
+    shr rax, 10
+    mov rdi, rbx
+    mov rsi, rax
+    call fmt_u64
+    add rax, rbx
+    mov byte ptr [rax], ' '
+    mov byte ptr [rax + 1], 'K'
+    mov byte ptr [rax + 2], 'B'
+    mov byte ptr [rax + 3], 0
+    add rax, 3
+    mov byte ptr [rip + xp_fmt_kb], 1
+    EPILOGUE
+1:  mov byte ptr [rip + xp_fmt_kb], 0
+    mov ecx, 104858             # a tenth of a megabyte
+    xor edx, edx
+    div rcx
+    xor edx, edx
+    mov ecx, 10
+    div rcx                     # rax whole megabytes, rdx tenths
+    mov r12, rdx
+    mov rdi, rbx
+    mov rsi, rax
+    call fmt_u64
+    add rax, rbx
+    mov byte ptr [rax], '.'
+    lea ecx, [r12 + '0']
+    mov [rax + 1], cl
+    mov byte ptr [rax + 2], 0
+    add rax, 2
+    EPILOGUE
+
+# progress_bar(XPS_*, x, y, w): a 3 px bar in the accent over the border color; its filled share:
+#   waiting 5%, downloading 45%, verifying 75%, unpacking 90%, asking 100%
+progress_bar:
+    PROLOGUE 16
+    mov ebx, edi
+    mov r12d, esi
+    mov r13d, edx
+    mov r14d, ecx
+    mov edi, 3
+    call sc
+    cmp eax, 1
+    jge 0f
+    mov eax, 1
+0:  mov [rsp], eax
+    mov edi, r12d
+    mov esi, r13d
+    mov edx, r14d
+    mov ecx, eax
+    COLOR r8d, T_BORDER
+    call gfx_fill
+    mov eax, 5
+    cmp ebx, 2
+    jne 1f
+    mov eax, 45
+    mov r15, [rip + xp_bar_bytes]
+    call ext_install_total
+    test rax, rax
+    jz 11f
+    mov rcx, rax
+    mov rax, r15
+    imul rax, rax, 55
+    xor edx, edx
+    div rcx
+    cmp eax, 55
+    jbe 12f
+    mov eax, 55
+12: add eax, 5
+    jmp 1f
+11: mov eax, 45
+1:  cmp ebx, 3
+    jne 2f
+    mov eax, 75
+2:  cmp ebx, 4
+    jne 3f
+    mov eax, 90
+3:  cmp ebx, 5
+    jne 4f
+    mov eax, 100
+4:  imul eax, r14d
+    mov ecx, 100
+    xor edx, edx
+    div ecx
+    mov edx, eax
+    mov edi, r12d
+    mov esi, r13d
+    mov ecx, [rsp]
+    COLOR r8d, T_ACCENT
+    call gfx_fill
     EPILOGUE
 
 # entry_badge(x, y, size, entry): a rounded square in the entry's color (or one its name picks)
@@ -2839,6 +4848,10 @@ FN extpage_browse_dump
     call extindex_at
     mov rbx, rax
     inc r13d
+    mov rdi, rbx                # the chosen category's entries only
+    call entry_shown
+    test eax, eax
+    jz 2b
     mov rdi, r12
     mov rsi, [rbx + XI_name]
     call sb_push_cstr
@@ -2853,10 +4866,21 @@ FN extpage_browse_dump
     call sb_push_cstr
     mov rdi, rbx
     call entry_button
+    mov r14, rdx                # its label
+    mov r15d, eax
     lea rcx, [rip + xbb_words]
     mov rsi, [rcx + rax*8]
     mov rdi, r12
     call sb_push_cstr
+    cmp r15d, XBB_BUSY
+    jne 3f
+    mov rdi, r12
+    lea rsi, [rip + .Ld_label]
+    call sb_push_cstr
+    mov rdi, r12
+    mov rsi, r14
+    call sb_push_cstr
+3:
     mov rdi, r12
     mov esi, 10
     call sb_push_byte
@@ -2883,7 +4907,10 @@ FN extpage_browse_click
     jz 1b
     mov rdi, rbx
     call entry_button
-    cmp eax, XBB_INSTALL
+    cmp eax, XBB_RETRY
+    jne 1f
+    mov eax, XBB_INSTALL        # Retry installs again
+1:  cmp eax, XBB_INSTALL
     je 2f
     cmp eax, XBB_UPDATE
     jne 8f
@@ -2897,7 +4924,21 @@ FN extpage_browse_click
 
 .section .rodata
 .p2align 3
-xbb_words: .quad .Lw_install, .Lw_installed, .Lw_update, .Lw_unavailable, .Lw_newer
+seg_labels: .quad xp_seg0, .Lb_browse, xp_seg2
+tab_words: .quad .Lw_tab_installed, .Lw_tab_browse, .Lw_tab_updates
+.Lw_tab_installed: .asciz "installed"
+.Lw_tab_browse: .asciz "browse"
+.Lw_tab_updates: .asciz "updates"
+.Ld_tab: .asciz "tab="
+.Ld_tab_installed: .asciz " installed="
+.Ld_tab_updates: .asciz " updates="
+.Ld_category: .asciz " category="
+.Ld_categories: .asciz " categories="
+.Ld_update: .asciz "update "
+.Ld_label: .asciz " label="
+xbb_words: .quad .Lw_install, .Lw_installed, .Lw_update, .Lw_unavailable, .Lw_newer, .Lw_busy, .Lw_retry
+.Lw_busy: .asciz "busy"
+.Lw_retry: .asciz "retry"
 .Lw_install: .asciz "install"
 .Lw_installed: .asciz "installed"
 .Lw_update: .asciz "update"
@@ -2913,6 +4954,25 @@ xbb_words: .quad .Lw_install, .Lw_installed, .Lw_update, .Lw_unavailable, .Lw_ne
 .Lb_refresh: .asciz "Refresh"
 .Lb_installed: .asciz "Installed"
 .Lb_install_one: .asciz "Install"
+.Lb_retry: .asciz "Retry"
+.Lb_update: .asciz "Update"
+.Lt_row_off: .asciz "Off"
+.Lt_row_running: .asciz "Running"
+.Lt_row_ready: .asciz "Ready"
+.Lt_in_index: .asciz "In the flint index"
+.Lt_cat_all: .asciz "All"
+.Lb_updates_n: .asciz "Updates ("
+.Lt_up_to_date: .asciz "Every extension is up to date."
+.Lph_search_k: .asciz "Search extensions   \342\214\230F"
+.Lb_waiting: .asciz "Waiting\342\200\246"
+.Lb_downloading: .asciz "Downloading\342\200\246"
+.Lb_downloading_n: .asciz "Downloading "
+.Lb_mb: .asciz " MB"
+.Lb_of: .asciz " / "
+.Lb_xroom: .asciz "     "
+.Lb_verifying: .asciz "Verifying\342\200\246"
+.Lb_unpacking: .asciz "Unpacking\342\200\246"
+.Lb_asking: .asciz "Asking\342\200\246"
 .Lb_unavailable: .asciz "Not for this system"
 .Lb_needs_flint: .asciz "Needs flint "
 .Lph_search: .asciz "Search extensions"
@@ -2939,6 +4999,8 @@ g_xp_browse: .long 0            # the list shows Browse (the index), not what is
 .p2align 3
 xp_search: .zero TF_SIZE        # Browse's search
 xp_eb: .zero 128                # an entry's button label
+.p2align 3
+xp_eb_why: .quad 0              # why its install failed (XBB_RETRY), or 0
 xp_pv: .zero EXT_SIZE           # an entry's needs, for ext_needs_words
 xp_perm: .zero SB_SIZE          # what an entry can do, in words
 xp_dump_more: .long 0           # extpage_dump adds protocol 1.1's lines (print-ext-page-more)
@@ -3385,6 +5447,21 @@ badge_colors: .long 0xff4f7fd9, 0xff3f9f6f, 0xffd9803f, 0xff9a6ad6, 0xffcf5050, 
 .Lb_restart: .asciz "Restart"
 .Lb_change: .asciz "Change"
 .Lbullet: .asciz "\342\200\242  "
+.Lpw_only: .asciz "only use"
+.Lpw_terminal: .asciz "terminal"
+.Lpw_internet: .asciz "internet"
+.Lpw_run: .asciz "run"
+.Lpw_type: .asciz "type"
+.Lpw_git: .asciz "Git"
+.Lpw_keychain: .asciz "keychain"
+.Lpw_home: .asciz "home"
+.Lpw_project: .asciz "project"
+.Lpw_open: .asciz "open"
+.Lpw_change: .asciz "change"
+.Lpw_run_cap: .asciz "Run "
+.Lpw_programs: .asciz " programs"
+.Lpw_program: .asciz " program"
+.Lpw_more: .asciz " more"
 .Lyes: .asciz "yes"
 .Lno: .asciz "no"
 .Lempty: .asciz ""

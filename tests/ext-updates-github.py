@@ -59,7 +59,7 @@ class GitHubUpdates(unittest.TestCase):
                                'wait-ext showcase running', 'print-ext-versions showcase'])
         self.assertEqual(out[0], 'install=asking')
         self.assertEqual(out[1], 'dialog=Add “Showcase”?')
-        self.assertTrue(out[2].startswith('text=Version 0.1.0 from github.com/flint-editor/showcase. It can '), out)
+        self.assertEqual(out[2:4], ['text=Version 0.1.0 from github.com/flint-editor/showcase', 'It can:'], out)
         self.assertIn('version=0.1.0 source=github tag=v0.1.0 previous=- link=no fresh=0', out)
 
         out = self.run_editor(['wait-ext showcase running', 'ext-check-updates', 'wait-ext-updates',

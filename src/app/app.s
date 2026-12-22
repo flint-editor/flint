@@ -3104,6 +3104,7 @@ timeout_fns:
     .quad mermaid_timeout       # while a preview's diagram is drawn (mermaid.s)
     .quad tools_timeout         # AI: tool calls waiting for the user (tools.s)
     .quad watch_timeout
+    .quad extinstall_timeout    # the Extensions page's download progress (extinstall.s)
     .quad tip_timeout
     .quad palette_timeout
     .quad editor_timeout
