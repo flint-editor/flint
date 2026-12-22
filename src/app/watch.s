@@ -33,6 +33,7 @@ evbuf: .zero 16384
 wait_path: .zero 4096
 next_tick: .quad 0              # earliest pending reload or fade frame; 0 means no timer
 tree_gen: .quad 0               # (phase 4 task 7) moves with each create, delete or move in a project folder
+flint_dir: .quad 0              # PROJECT/.flint (owned), whose launch.ini the debug view lists, or 0
 .data
 ino_fd: .long -1
 in_remote_len: .long 0          # remote hosts: events in evbuf from vfs_tick (-1: handled)
@@ -313,6 +314,71 @@ FN watch_git
 FN watch_worktree
     mov esi, WK_WORKTREE
     jmp add_watch
+
+# FN watch_project_flint(): the project's .flint folder is watched (as part of the work tree, so a remote
+#   window's host watches it too): launch.ini written there by anything but flint, a git checkout, an
+#   agent or another editor, is listed again (lini_event). A project without .flint is watched for it
+#   by its root's watch (the explorer's), which reports .flint when it is made.
+FN watch_project_flint
+    PROLOGUE
+    mov rdi, [rip + flint_dir]
+    call mem_free
+    mov qword ptr [rip + flint_dir], 0
+    mov rdi, [rip + g_project]
+    test rdi, rdi
+    jz 9f
+    lea rsi, [rip + .Ldot_flint]
+    call path_join
+    mov [rip + flint_dir], rax
+    mov rdi, rax
+    call watch_worktree         # -1 while there is no .flint: lini_event watches it once it is made
+9:  EPILOGUE
+
+# lini_event(wd, name, mask): launch.ini in the project's .flint changed, or .flint itself was made in the
+#   project's root: the debug view's configurations (the run widget, the status bar) are read again at the
+#   next frame (dview_project_changed; dcfg_read sees the new stamp and reloads the file)
+lini_event:
+    PROLOGUE
+    mov rbx, rdi
+    mov r12, rsi
+    mov r13d, edx
+    cmp qword ptr [rip + g_project], 0
+    je 9f
+    lea rax, [rip + wd_paths]
+    mov r14, [rax + rbx*8]
+    test r14, r14
+    jz 9f
+    mov rsi, [rip + flint_dir]
+    test rsi, rsi
+    jz 2f
+    mov rdi, r14
+    call strcmp_eq
+    test eax, eax
+    jz 2f
+    test r13d, IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE | IN_DELETE | IN_MOVED_FROM
+    jz 9f
+    mov rdi, r12
+    lea rsi, [rip + .Llaunch_ini]
+    call strcmp_eq
+    test eax, eax
+    jz 9f
+    jmp 8f
+2:  test r13d, IN_CREATE | IN_MOVED_TO
+    jz 9f
+    mov rdi, r14
+    mov rsi, [rip + g_project]
+    call strcmp_eq
+    test eax, eax
+    jz 9f
+    mov rdi, r12
+    lea rsi, [rip + .Ldot_flint]
+    call strcmp_eq
+    test eax, eax
+    jz 9f
+    call watch_project_flint
+8:  call dview_project_changed
+    mov dword ptr [rip + g_dirty], 1
+9:  EPILOGUE
 
 # watch_doc(doc): watch the folder of its file (DOC_wd) and, when the file is a symlink, the folder of
 #   the file it leads to (DOC_real, DOC_rname, DOC_wd2) and of each symlink between (DOC_hops). A
@@ -691,6 +757,10 @@ on_inotify:
     mov edi, ebx
     mov esi, r15d
     call extwatch_native_event
+    mov edi, ebx                # the project's launch.ini (lini_event), whatever kind watches its folder
+    lea rsi, [r14 + 16]
+    mov edx, r15d
+    call lini_event
     lea rcx, [rip + wd_kinds]
     movzx ecx, byte ptr [rcx + rbx]
     # a folder an open file needs was removed or moved away (its watch goes with it), or one above
@@ -1302,4 +1372,6 @@ FN cmd_reload_file
 
 .section .rodata
 .Lconfig: .asciz "config"
+.Llaunch_ini: .asciz "launch.ini"
+.Ldot_flint: .asciz ".flint"
 .Ltheme_name: .asciz "theme.name"
