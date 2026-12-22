@@ -507,7 +507,7 @@ class View(debughost.DebugHost):
         x, y, w = self.widget(out)[IC['MORE']]
         out = self.run_editor(['wait 100', 'click %d %d' % (x + w // 2, y + w // 2), 'print-menu'])
         for item in ("Run 'Run'", "Debug 'Run'", 'Edit Configurations\u2026', 'Add Configuration\u2026',
-                     'View Breakpoints\u2026'):
+                     'View Breakpoints\u2026', 'View Language Servers\u2026', 'View Debuggers\u2026'):
             self.assertIn(item, out)
         out = self.run_editor([*self.start(), 'wait 300', 'print-debug', 'print-tips', 'print-status'],
                               mode='no-init-response')
