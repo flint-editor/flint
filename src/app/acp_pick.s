@@ -14,7 +14,7 @@
 .include "flint.inc"
 
 .equ PICK_MAX, 16               # agents listed at most (their handlers)
-.equ NPRESET, 6
+.equ NPRESET, 16
 .equ ID_ACPK, 0x7b0000
 
 .bss
@@ -706,10 +706,7 @@ FN acp_empty_draw
     inc ebx
 11: inc r12
     jmp 1b
-2:  mov eax, [rip + g_pmt + 4*MI_40]
-    add eax, [rip + g_pmt + 4*MI_6]
-    imul eax, ebx
-    add eax, [rip + g_pmt + 4*MI_48]
+2:  mov eax, [rip + g_pmt + 4*MI_48]  # the fixed part: tile, title, two lines, the link
     add eax, [rip + g_pmt + 4*MI_16]
     add eax, [rip + g_pmt + 4*MI_20]
     add eax, [rip + g_pmt + 4*MI_6]
@@ -718,6 +715,31 @@ FN acp_empty_draw
     add eax, [rip + g_pmt + 4*MI_16]
     add eax, [rip + g_pmt + 4*MI_6]
     add eax, [rip + g_pmt + 4*MI_24]
+    mov [rsp + 52], eax         # fixed height
+    mov [rsp + 48], ebx         # the cards drawn: all of them when they fit
+    mov dword ptr [rsp + 56], 0 # 1: the link is "More agents…" (the rest are in the agent menu)
+    mov ecx, [rsp + 12]         # how many fit in the area, MI_24 kept above and below
+    sub ecx, eax
+    sub ecx, [rip + g_pmt + 4*MI_48]
+    mov eax, [rip + g_pmt + 4*MI_40]
+    add eax, [rip + g_pmt + 4*MI_6]
+    mov r13d, eax               # a card and its gap
+    xor eax, eax
+    test ecx, ecx
+    jle 21f
+    mov eax, ecx
+    xor edx, edx
+    div r13d
+21: cmp ebx, eax
+    jbe 22f
+    cmp eax, 1                  # at least one card
+    jge 23f
+    mov eax, 1
+23: mov [rsp + 48], eax
+    mov dword ptr [rsp + 56], 1
+22: mov eax, [rsp + 48]
+    imul eax, r13d
+    add eax, [rsp + 52]
     call ed_top
     # the tile and its spark
     PM ecx, MI_48
@@ -781,6 +803,7 @@ FN acp_empty_draw
     add ecx, [rsp]
     mov [rsp + 20], ecx         # card x
     xor r12d, r12d
+    mov dword ptr [rsp + 60], 0 # the cards drawn so far
 3:  cmp r12, NPRESET
     jae 5f
     imul r15, r12, 24
@@ -790,6 +813,10 @@ FN acp_empty_draw
     call acp_agent_named
     test rax, rax
     jnz 4f
+    mov eax, [rsp + 60]
+    cmp eax, [rsp + 48]
+    jae 5f
+    inc dword ptr [rsp + 60]
     mov rdi, r12
     call ed_card
     test eax, eax
@@ -811,13 +838,20 @@ FN acp_empty_draw
     call ui_hbtn
     mov [rsp + 28], eax
     lea r9, [rip + .La_more]
-    mov rdi, [rip + ag_fsmall]
+    cmp dword ptr [rsp + 56], 0
+    je 51f
+    lea r9, [rip + .La_others]  # some agents did not fit: the menu lists them all, and Custom command…
+51: mov rdi, [rip + ag_fsmall]
     COLOR eax, T_ACCENT
     PM r8d, MI_24
     call ed_line
     test dword ptr [rsp + 28], UB_CLICK
     jz 9f
-    call acp_agent_ask
+    cmp dword ptr [rsp + 56], 0
+    je 52f
+    call acp_pick_menu
+    jmp 9f
+52: call acp_agent_ask
     jmp 9f
 .Led_b:
     # ---- B: "No threads yet", what a thread is for, the keys; a message box at the bottom that starts one.
@@ -1201,8 +1235,9 @@ ed_card:
     EPILOGUE
 
 # FN acp_icon_of(name cstr, cmd cstr or 0) -> eax an agent's mark for ctx_menu_icons: icon + 1 | colour slot
-#   << 16: Claude's starburst (the warning hue, near its orange), the OpenAI knot (Codex), OpenCode's and
-#   Grok's marks in the text's colour; any other agent the spark in the accent
+#   << 16: each well-known agent's own mark (mark_tbl, by a word of its name or command): Claude's starburst and
+#   Mistral's in the warning hue (near their orange), Gemini's star in the accent, the others in the text's
+#   colour; any other agent the spark in the accent
 FN acp_icon_of
     PROLOGUE
     mov r12, rdi
@@ -1492,7 +1527,34 @@ FN acp_pick_dump
     call sb_push_cstr
     inc r12
     jmp 2b
-9:  EPILOGUE
+9:  xor r12d, r12d              # each well-known agent's mark: "mark NAME ICON" (acp_icon_of's icon number)
+4:  cmp r12, NPRESET
+    jae 8f
+    imul r15, r12, 24
+    lea rax, [rip + presets]
+    add r15, rax
+    mov rdi, rbx
+    lea rsi, [rip + .Ld_mark]
+    call sb_push_cstr
+    mov rdi, rbx
+    mov rsi, [r15]
+    call sb_push_cstr
+    mov rdi, rbx
+    mov esi, ' '
+    call sb_push_byte
+    mov rdi, [r15]
+    mov rsi, [r15 + 16]
+    call acp_icon_of
+    movzx esi, ax
+    dec esi
+    mov rdi, rbx
+    call sb_push_u64
+    mov rdi, rbx
+    mov esi, 10
+    call sb_push_byte
+    inc r12
+    jmp 4b
+8:  EPILOGUE
 
 p_0:
     mov edi, 0
@@ -1582,13 +1644,53 @@ a_5:
     mov edi, 5
     jmp add_preset
 
+a_6:
+    mov edi, 6
+    jmp add_preset
+
+a_7:
+    mov edi, 7
+    jmp add_preset
+
+a_8:
+    mov edi, 8
+    jmp add_preset
+
+a_9:
+    mov edi, 9
+    jmp add_preset
+
+a_10:
+    mov edi, 10
+    jmp add_preset
+
+a_11:
+    mov edi, 11
+    jmp add_preset
+
+a_12:
+    mov edi, 12
+    jmp add_preset
+
+a_13:
+    mov edi, 13
+    jmp add_preset
+
+a_14:
+    mov edi, 14
+    jmp add_preset
+
+a_15:
+    mov edi, 15
+    jmp add_preset
+
 .section .rodata
 .p2align 3
 pick_handlers:
     .quad p_0, p_1, p_2, p_3, p_4, p_5, p_6, p_7, p_8, p_9, p_10, p_11, p_12, p_13, p_14, p_15
 add_ops: .quad add_act, add_free
 add_handlers:
-    .quad a_0, a_1, a_2, a_3, a_4, a_5
+    .quad a_0, a_1, a_2, a_3, a_4, a_5, a_6, a_7, a_8, a_9, a_10, a_11, a_12, a_13, a_14, a_15
 # a word in an agent's name or command, its mark (opencode before codex: "opencode" holds no "codex", but
 #   order the specific first)
 mark_tbl:
@@ -1602,13 +1704,53 @@ mark_tbl:
     .long (IC_OPENAI + 1) | (T_FG << 16), 0
     .quad .Lw_grok
     .long (IC_GROK + 1) | (T_FG << 16), 0
+    .quad .Lw_gemini
+    .long (IC_GEMINI + 1) | (T_ACCENT << 16), 0
+    .quad .Lw_cursor
+    .long (IC_CURSOR + 1) | (T_FG << 16), 0
+    .quad .Lw_devin
+    .long (IC_DEVIN + 1) | (T_FG << 16), 0
+    .quad .Lw_copilot
+    .long (IC_GITHUBCOPILOT + 1) | (T_FG << 16), 0
+    .quad .Lw_cline
+    .long (IC_CLINE + 1) | (T_FG << 16), 0
+    .quad .Lw_qwen
+    .long (IC_QWEN + 1) | (T_FG << 16), 0
+    .quad .Lw_kimi
+    .long (IC_KIMI + 1) | (T_FG << 16), 0
+    .quad .Lw_goose
+    .long (IC_GOOSE + 1) | (T_FG << 16), 0
+    .quad .Lw_kiro
+    .long (IC_KIRO + 1) | (T_FG << 16), 0
+    .quad .Lw_junie
+    .long (IC_JUNIE + 1) | (T_FG << 16), 0
+    .quad .Lw_mistral
+    .long (IC_MISTRAL + 1) | (T_WARNING << 16), 0
+    .quad .Lw_vibe
+    .long (IC_MISTRAL + 1) | (T_WARNING << 16), 0
+    .quad .Lw_antigravity
+    .long (IC_ANTIGRAVITY + 1) | (T_FG << 16), 0
     .quad 0
 .Lw_opencode: .asciz "opencode"
 .Lw_claude: .asciz "claude"
 .Lw_codex: .asciz "codex"
 .Lw_openai: .asciz "openai"
 .Lw_grok: .asciz "grok"
-# the well-known agents: config name, menu label, command line (adapters run through npx fetch on first use)
+.Lw_gemini: .asciz "gemini"
+.Lw_cursor: .asciz "cursor"
+.Lw_devin: .asciz "devin"
+.Lw_copilot: .asciz "copilot"
+.Lw_cline: .asciz "cline"
+.Lw_qwen: .asciz "qwen"
+.Lw_kimi: .asciz "kimi"
+.Lw_goose: .asciz "goose"
+.Lw_kiro: .asciz "kiro"
+.Lw_junie: .asciz "junie"
+.Lw_mistral: .asciz "mistral"
+.Lw_vibe: .asciz "vibe"
+.Lw_antigravity: .asciz "antigravity"
+# the well-known agents (the ACP registry, agentclientprotocol/registry), most used first: config name, menu label,
+#   command line (adapters run through npx fetch on first use)
 presets:
     .quad .Ln0, .Ll0, .Lc0
     .quad .Ln1, .Ll1, .Lc1
@@ -1616,24 +1758,64 @@ presets:
     .quad .Ln3, .Ll3, .Lc3
     .quad .Ln4, .Ll4, .Lc4
     .quad .Ln5, .Ll5, .Lc5
+    .quad .Ln6, .Ll6, .Lc6
+    .quad .Ln7, .Ll7, .Lc7
+    .quad .Ln8, .Ll8, .Lc8
+    .quad .Ln9, .Ll9, .Lc9
+    .quad .Ln10, .Ll10, .Lc10
+    .quad .Ln11, .Ll11, .Lc11
+    .quad .Ln12, .Ll12, .Lc12
+    .quad .Ln13, .Ll13, .Lc13
+    .quad .Ln14, .Ll14, .Lc14
+    .quad .Ln15, .Ll15, .Lc15
 .Ln0: .asciz "claude"
 .Ll0: .asciz "Claude Agent"
 .Lc0: .asciz "npx -y @agentclientprotocol/claude-agent-acp"
 .Ln1: .asciz "codex"
 .Ll1: .asciz "Codex"
-.Lc1: .asciz "npx -y @zed-industries/codex-acp"
+.Lc1: .asciz "npx -y @agentclientprotocol/codex-acp"
 .Ln2: .asciz "gemini"
 .Ll2: .asciz "Gemini CLI"
-.Lc2: .asciz "npx -y @google/gemini-cli --experimental-acp"
-.Ln3: .asciz "opencode"
-.Ll3: .asciz "OpenCode"
-.Lc3: .asciz "opencode acp"
+.Lc2: .asciz "npx -y @google/gemini-cli --acp"
+.Ln3: .asciz "copilot"
+.Ll3: .asciz "GitHub Copilot"
+.Lc3: .asciz "npx -y @github/copilot --acp"
 .Ln4: .asciz "cursor"
 .Ll4: .asciz "Cursor"
 .Lc4: .asciz "cursor-agent acp"         # Cursor's CLI (also installed as agent): its own ACP server
-.Ln5: .asciz "devin"
-.Ll5: .asciz "Devin"
-.Lc5: .asciz "devin acp"                # Devin's CLI: its own ACP server
+.Ln5: .asciz "opencode"
+.Ll5: .asciz "OpenCode"
+.Lc5: .asciz "opencode acp"
+.Ln6: .asciz "cline"
+.Ll6: .asciz "Cline"
+.Lc6: .asciz "npx -y cline --acp"
+.Ln7: .asciz "devin"
+.Ll7: .asciz "Devin"
+.Lc7: .asciz "devin acp"         # Devin's CLI: its own ACP server
+.Ln8: .asciz "qwen"
+.Ll8: .asciz "Qwen Code"
+.Lc8: .asciz "npx -y @qwen-code/qwen-code --acp"
+.Ln9: .asciz "grok"
+.Ll9: .asciz "Grok"
+.Lc9: .asciz "npx -y @xai-official/grok agent stdio"
+.Ln10: .asciz "kimi"
+.Ll10: .asciz "Kimi Code"
+.Lc10: .asciz "npx -y @moonshot-ai/kimi-code acp"
+.Ln11: .asciz "goose"
+.Ll11: .asciz "Goose"
+.Lc11: .asciz "goose acp"         # Block's goose CLI
+.Ln12: .asciz "kiro"
+.Ll12: .asciz "Kiro"
+.Lc12: .asciz "kiro-cli acp"         # Kiro's CLI
+.Ln13: .asciz "junie"
+.Ll13: .asciz "Junie"
+.Lc13: .asciz "junie --acp=true"         # JetBrains' Junie CLI
+.Ln14: .asciz "mistral"
+.Ll14: .asciz "Mistral Vibe"
+.Lc14: .asciz "vibe-acp"         # Mistral Vibe's ACP program
+.Ln15: .asciz "antigravity"
+.Ll15: .asciz "Antigravity"
+.Lc15: .asciz "antigravity acp --process-per-session"         # Google Antigravity's CLI
 .Lon: .asciz "\342\234\223 "
 .Loff: .asciz "    "
 .Lline: .asciz "-"
@@ -1683,6 +1865,7 @@ presets:
 .La_desc1: .asciz "flint talks to coding agents over ACP."
 .La_desc2: .asciz "Pick one to add it to your config."
 .La_more: .asciz "Add another command\342\200\246"
+.La_others: .asciz "More agents\342\200\246"
 .Lb_title: .asciz "No threads yet"
 .Lb_ask: .asciz "Ask "
 .Lb_about: .asciz " about this project."
@@ -1695,6 +1878,7 @@ presets:
 .Ld_agents: .asciz "agents="
 .Ld_pick: .asciz " pick="
 .Ldash: .asciz "-"
+.Ld_mark: .asciz "mark "
 .Ld_preset: .asciz "preset "
 .Ld_on: .asciz " on\n"
 .Ld_off: .asciz " off\n"

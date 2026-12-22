@@ -1719,7 +1719,19 @@ ENDSTRUCT TF_SIZE
 .equ IC_LAYERS, 237
 .equ IC_DATABASE, 238
 .equ IC_PULL_REQUEST, 239
-.equ IC_COUNT, 240
+.equ IC_GEMINI, 240
+.equ IC_CURSOR, 241
+.equ IC_DEVIN, 242
+.equ IC_GITHUBCOPILOT, 243
+.equ IC_CLINE, 244
+.equ IC_QWEN, 245
+.equ IC_KIMI, 246
+.equ IC_GOOSE, 247
+.equ IC_KIRO, 248
+.equ IC_JUNIE, 249
+.equ IC_MISTRAL, 250
+.equ IC_ANTIGRAVITY, 251
+.equ IC_COUNT, 252
 # end of the icons from SVG files
 
 # explorer header buttons; the title bar's tooltips name them too
