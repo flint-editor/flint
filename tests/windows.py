@@ -16,6 +16,11 @@ import tempfile
 import threading
 import time
 
+# a suite's output may hold characters the console's code page (cp1252 on CI) cannot show: replace
+# them rather than stop the run before it reports which suite failed
+if hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(errors='replace')
+
 ROOT = Path(__file__).resolve().parent.parent
 os.chdir(ROOT)
 parser = argparse.ArgumentParser(description=__doc__)

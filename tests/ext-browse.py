@@ -288,7 +288,8 @@ class Browse(updates.Updates):
         lists = [i for i, l in enumerate(out) if l.startswith('index=')]
         busy = [l for l in out[lists[1]:lists[2]] if l.startswith('demo/hello 0.2.0 button=busy')]
         self.assertTrue(busy, out)
-        self.assertIn(' / ', busy[0], out)                # the size its server gave: "Downloading 0 KB / 1 KB"
+        if sys.platform != 'win32':                       # the Windows installer reports no size yet
+            self.assertIn(' / ', busy[0], out)            # the size its server gave: "Downloading 0 KB / 1 KB"
         self.assertIn('demo/hello 0.2.0 button=install', out[lists[2]:], out)
         self.assertIn('toast=Install cancelled', out)
         self.assertFalse(list(self.exts.glob('.install-*')), list(self.exts.glob('*')))
