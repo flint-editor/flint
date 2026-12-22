@@ -5,7 +5,7 @@
 .globl win_clip_format_id
 win_clip_format_id: .quad 0
 .section .rdata,"dr"
-win_clip_format_name: .short 'c','o','m','.','r','1','3','.','r','h','u','n','.','c','l','i','p','b','o','a','r','d','.','v','1',0
+win_clip_format_name: .short 'c','o','m','.','r','1','3','.','f','l','i','n','t','.','c','l','i','p','b','o','a','r','d','.','v','1',0
 win_png_name: .short 'P','N','G',0      # the image formats browsers and the system's tools register (phase 4 task 4)
 win_mime_png_name: .short 'i','m','a','g','e','/','p','n','g',0
 .text

@@ -1353,8 +1353,8 @@ win_platform:
     .quad win_nop,win_timeout,win_nop,win_draw,win_set_cursor,win_clip_set,win_clip_get
     .quad win_nop,win_nop,win_minimize,win_maximize,win_title,win_nop
     .quad win_clip_write
-.Lclass: .short 'r','h','u','n','W','i','n','d','o','w',0
-.Ltitle: .short 'r','h','u','n',0
+.Lclass: .short 'f','l','i','n','t','W','i','n','d','o','w',0
+.Ltitle: .short 'f','l','i','n','t',0
 .Lopen: .short 'o','p','e','n',0
 .Ldpi96: .float 96.0
 .Lcursors: .long 32512,32513,32649,32644,32645,32642,32643

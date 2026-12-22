@@ -15,8 +15,9 @@ wm_raw_result: .ascii "aL\nbc"
 wm_spread: .ascii "a\nb|c"
 wm_bar: .ascii "|"
 wm_pairs: .quad 0,0,1,1
-wm_mime_native: .long 32
+wm_mime_native: .long 33
     .asciz "application/x-flint-clipboard-v1"
+    .byte 0, 0, 0                       # padded to 4 bytes, as Wayland strings are
 wm_mime_plain: .long 11
     .asciz "text/plain"
     .byte 0
