@@ -2366,7 +2366,7 @@ FN ctx_ctl_set
 .set CTXKEY_NAMES, 1
 ctx_table:
     CTXKEY_LIST
-# by TAB_*: TAB_DOC 1, TAB_SETTINGS 2, TAB_IMAGE 3, TAB_GIT 4, TAB_EXT 5, TAB_VIEW 6, TAB_MDDOC 7, TAB_LSP 9, TAB_DAP 10, TAB_COLORS 11
+# by TAB_*: TAB_DOC 1, TAB_SETTINGS 2, TAB_IMAGE 3, TAB_GIT 4, TAB_EXT 5, TAB_VIEW 6, TAB_MDDOC 7, TAB_LSP 9, TAB_DAP 10, TAB_COLORS 11, TAB_ACPREG 12
 # published keys with a value until they are set, and again when cleared: id, value
 .p2align 3
 ctx_defaults:

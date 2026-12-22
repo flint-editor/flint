@@ -165,6 +165,8 @@ show_tab:
     je 9f
     cmp ebx, FOCUS_LSP_SEARCH
     je 9f
+    cmp ebx, FOCUS_ACPREG_SEARCH
+    je 9f
     cmp ebx, FOCUS_CS_HEX
     je 9f
     mov [rip + g_focus], ebx

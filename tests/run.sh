@@ -167,6 +167,7 @@ suite python3 tests/save-actions.py
 suite python3 tests/reopen-tab.py
 python3 tests/focused-zoom.py || fail=1
 suite python3 tests/acp.py   # ACP agents against the fake: thread, permission, changes, comments
+suite python3 tests/acp-registry.py   # the ACP registry's Add an agent page: rows, filters, Add, downloads
 suite python3 tests/claude-bridge.py   # claude in flint's terminal: the bridge and its tools
 suite python3 tests/ext-agents.py
 suite python3 tests/ext-review.py

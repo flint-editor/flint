@@ -116,7 +116,7 @@ lab_done:
 # item(label, handler): the menu's next item (handler 0: a line)
 item:
     mov rax, [rip + items_n]
-    cmp rax, PICK_MAX + NPRESET + 6
+    cmp rax, PICK_MAX + NPRESET + 7
     jae 9f
     shl rax, 4
     lea rcx, [rip + items]
@@ -215,7 +215,11 @@ FN acp_pick_frame
     call item
 5:  inc r12
     jmp 4b
-6:  mov dword ptr [rip + next_icon], (IC_PLUS + 1) | (T_MUTED << 16)
+6:  mov dword ptr [rip + next_icon], (IC_SEARCH + 1) | (T_ACCENT << 16)
+    lea rdi, [rip + .La_others]      # the ACP registry's other agents (acpreg.s)
+    lea rsi, [rip + cmd_acp_registry]
+    call item
+    mov dword ptr [rip + next_icon], (IC_PLUS + 1) | (T_MUTED << 16)
     lea rdi, [rip + .Lcustom]
     lea rsi, [rip + acp_agent_ask]
     call item
@@ -837,21 +841,14 @@ FN acp_empty_draw
     PM r8d, MI_24
     call ui_hbtn
     mov [rsp + 28], eax
-    lea r9, [rip + .La_more]
-    cmp dword ptr [rsp + 56], 0
-    je 51f
-    lea r9, [rip + .La_others]  # some agents did not fit: the menu lists them all, and Custom command…
+    lea r9, [rip + .La_others]  # the ACP registry's agents, a page of them (acpreg.s); Custom command is there too
 51: mov rdi, [rip + ag_fsmall]
     COLOR eax, T_ACCENT
     PM r8d, MI_24
     call ed_line
     test dword ptr [rsp + 28], UB_CLICK
     jz 9f
-    cmp dword ptr [rsp + 56], 0
-    je 52f
-    call acp_pick_menu
-    jmp 9f
-52: call acp_agent_ask
+    call cmd_acp_registry
     jmp 9f
 .Led_b:
     # ---- B: "No threads yet", what a thread is for, the keys; a message box at the bottom that starts one.

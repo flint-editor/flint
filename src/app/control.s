@@ -2540,6 +2540,7 @@ ctl_tables:
     .quad ai_ctl                # AI: agent sessions, the Review tab, tools (aictl.s)
     .quad lsp_ctl               # language servers an extension lists (lspsrv.s)
     .quad lsppage_ctl           # the Language Servers page (lsppage.s)
+    .quad acpreg_ctl            # the ACP registry's Add an agent page (acpreg.s)
     .quad cspage_ctl            # the Color Scheme page (cspage.s)
     .quad md_ctl                # Markdown rendering (views group: mdctl.s)
     .quad preview_ctl           # file previews (preview.s)

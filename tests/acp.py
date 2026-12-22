@@ -945,7 +945,7 @@ class PickerTest(AcpCase):
         menu = self.menu()
         self.assertEqual(menu, ['ADD AN AGENT', 'Claude Agent', 'Codex', 'Gemini CLI', 'GitHub Copilot', 'Cursor',
                                 'OpenCode', 'Cline', 'Devin', 'Qwen Code', 'Grok', 'Kimi Code', 'Goose', 'Kiro',
-                                'Junie', 'Mistral Vibe', 'Antigravity', 'Custom command\u2026', '-',
+                                'Junie', 'Mistral Vibe', 'Antigravity', 'More agents\u2026', 'Custom command\u2026', '-',
                                 'Agent settings'])
         self.command('key Escape')
         self.command('acp-pick preset opencode')        # into the config, picked, a thread of it opens
