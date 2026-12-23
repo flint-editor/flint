@@ -386,6 +386,63 @@ class DiffNotes(Base):
                             f'click {px + ph // 2} {y + ph // 2}', 'wait 300'], exts=self.exts())
         self.assertIn('< 0 diff-comment HEAD~1 HEAD new 2 2 a.txt', self.fake_log())
 
+    COMPOSE = 'hello 1 git-data diff-notes diff-compose'
+
+    def plus_at(self):
+        """the centre of the + of the line under t2's ("second line", 2 on both sides)"""
+        out = self.run_cmd('go', ['wait 200', 'print-diff-notes'], exts=self.exts(hello=self.COMPOSE))
+        m = [l for l in out if ' t2 ' in l][0].split()
+        px, py, ph = map(int, (m[-4], m[-3], m[-1]))
+        row = [l for l in out if ' t1 ' in l][0].split()
+        lh = int(row[-6])            # t1's text box height: a row
+        return px + ph // 2, py + ph // 2 + lh
+
+    def box(self, out):
+        """print-diff-notes' line of the comment box: (line, rows, x, y, w, h, text bytes) or None"""
+        for line in out:
+            m = re.match(r'box (\d+) (\d+) at (\d+) (\d+) (\d+) (\d+) text (\d+)$', line)
+            if m:
+                return tuple(map(int, m.groups()))
+        return None
+
+    def test_the_plus_opens_a_box_under_the_line_and_its_text_is_sent(self):
+        x, y = self.plus_at()
+        out = self.run_cmd('go', ['wait 200', f'move {x} {y}', 'wait 50', f'click {x} {y}', 'wait 200',
+                                  'type why 5?', 'wait 100', 'print-diff-notes', 'key ctrl+Return', 'wait 300',
+                                  'print-diff-notes', 'echo end'], exts=self.exts(hello=self.COMPOSE))
+        cut = out.index('end') if 'end' in out else len(out)
+        boxes = [l for l in out[:cut] if l.startswith('box ')]
+        self.assertEqual(len(boxes), 1, out)                # open while written, gone once sent
+        line, rows, bx, by, bw, bh, n = self.box(out)
+        self.assertEqual(n, len('why 5?'))
+        self.assertGreater(by, y)                           # under the line asked
+        self.assertGreaterEqual(rows, 4)
+        log = self.fake_log()
+        self.assertIn('< 0 diff-comment-text HEAD~1 HEAD new 2 2 review d2h5IDU/ a.txt', log)
+        self.assertFalse([l for l in log if l.startswith('< 0 diff-comment ')])
+
+    def test_the_boxs_buttons_send_or_cancel(self):
+        x, y = self.plus_at()
+        out = self.run_cmd('go', ['wait 200', f'move {x} {y}', 'wait 50', f'click {x} {y}', 'wait 200',
+                                  'type x', 'wait 100', 'print-diff-notes'], exts=self.exts(hello=self.COMPOSE))
+        line, rows, bx, by, bw, bh, n = self.box(out)
+        # the buttons sit at the box's bottom right: Add to review rightmost, Add single comment left of it
+        ry = by + bh - 20
+        self.run_cmd('go', ['wait 200', f'move {x} {y}', 'wait 50', f'click {x} {y}', 'wait 200', 'type x', 'wait 100',
+                            f'move {bx + bw - 160} {ry}', 'wait 50', f'click {bx + bw - 160} {ry}', 'wait 300'],
+                     exts=self.exts(hello=self.COMPOSE))
+        self.assertIn('< 0 diff-comment-text HEAD~1 HEAD new 2 2 single eA== a.txt', self.fake_log())
+        out = self.run_cmd('go', ['wait 200', f'move {x} {y}', 'wait 50', f'click {x} {y}', 'wait 200', 'type x',
+                                  'key Escape', 'wait 200', 'print-diff-notes'], exts=self.exts(hello=self.COMPOSE))
+        self.assertIsNone(self.box(out))
+        self.assertEqual(len([l for l in self.fake_log() if 'diff-comment' in l]), 1)    # the single one above
+
+    def test_alt_c_opens_the_box_and_a_blank_one_sends_nothing(self):
+        out = self.run_cmd('go', ['wait 200', 'key Down', 'key Down', 'cmd agents_comment', 'wait 200',
+                                  'key ctrl+Return', 'wait 200', 'print-diff-notes'], exts=self.exts(hello=self.COMPOSE))
+        self.assertIsNotNone(self.box(out))                 # still open: nothing to send
+        self.assertFalse([l for l in self.fake_log() if 'diff-comment' in l])
+
     def test_side_by_side_maps_each_side(self):
         config = self.work / 'config/flint/config'
         config.write_text(config.read_text().replace('[git]\nenabled = true\n', '[git]\nenabled = true\ndiff_layout = split\n'))

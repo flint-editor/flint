@@ -743,7 +743,11 @@ compile_line:
     call word_index
     test eax, eax
     js 9f
-    mov [rsp + 12], eax
+    cmp eax, 4                  # NAME-bold (feature picture-bold): the size, and bit 4
+    jb 41f
+    sub eax, 4
+    or eax, 16
+41: mov [rsp + 12], eax
     call tok
     lea rdi, [rip + aligns]
     call word_index
@@ -1816,11 +1820,24 @@ d_ring:
 
 d_text:
     PROLOGUE 16
-    mov eax, [rip + rc_aux]     # size, align << 2
+    mov eax, [rip + rc_aux]     # size, align << 2, bold << 4
     mov ecx, eax
     and ecx, 3
     lea rdx, [rip + faces]
     mov rbx, [rdx + rcx*8]      # the face
+    mov ecx, [rbx + FACE_lineh]
+    mov [rsp + 8], ecx          # its row, the bold instance's too
+    mov dword ptr [rsp + 12], 0
+    test eax, 16
+    jz 0f
+    mov rdi, rbx                # bold: the font's bold instance when it is variable (fontvar.s), else
+    call face_bold              #   the text drawn twice, as Markdown's (markdown.s)
+    test rax, rax
+    jz 5f
+    mov rbx, rax
+    jmp 0f
+5:  mov dword ptr [rsp + 12], 1
+0:  mov eax, [rip + rc_aux]
     shr eax, 2
     and eax, 3
     mov [rsp], eax              # align
@@ -1843,7 +1860,7 @@ d_text:
 2:  mov rdi, rbx
     mov esi, r12d
     mov edx, r13d
-    mov ecx, [rbx + FACE_lineh]
+    mov ecx, [rsp + 8]
     mov r8, r15
     mov r9d, [rsp + 4]
     mov eax, [rip + rc_color]
@@ -1851,7 +1868,20 @@ d_text:
     push rax
     call ui_text_v
     add rsp, 16
-    EPILOGUE
+    cmp dword ptr [rsp + 12], 0
+    je 3f
+    mov rdi, rbx                # no bold instance: again a pixel to the right
+    lea esi, [r12 + 1]
+    mov edx, r13d
+    mov ecx, [rsp + 8]
+    mov r8, r15
+    mov r9d, [rsp + 4]
+    mov eax, [rip + rc_color]
+    push rax
+    push rax
+    call ui_text_v
+    add rsp, 16
+3:  EPILOGUE
 
 d_clip:
     cmp dword ptr [rip + clip_on], 0
@@ -2562,7 +2592,8 @@ ops:
     .quad 0, 0
 draw_ops: .quad d_none, d_rect, d_rrect, d_line, d_poly, d_fill, d_circle, d_ring, d_pie, d_text
     .quad d_clip, d_unclip, d_image
-sizes: .quad .Ls_small, .Ls_normal, .Ls_large, .Ls_mono, 0
+sizes: .quad .Ls_small, .Ls_normal, .Ls_large, .Ls_mono     # the four send_metrics names, then their bolds
+    .quad .Ls_small_b, .Ls_normal_b, .Ls_large_b, .Ls_mono_b, 0
 faces: .quad g_face_small, g_face_ui, g_face_big, g_face_code
 aligns: .quad .La_left, .La_center, .La_right, 0
 theme_names: .quad .Lc_fg, .Lc_muted, .Lc_bg, .Lc_panel, .Lc_border, .Lc_accent, .Lc_error
@@ -2611,6 +2642,10 @@ f_c10: .float -0.0000002755731922398589
 .Ls_normal: .asciz "normal"
 .Ls_large: .asciz "large"
 .Ls_mono: .asciz "mono"
+.Ls_small_b: .asciz "small-bold"
+.Ls_normal_b: .asciz "normal-bold"
+.Ls_large_b: .asciz "large-bold"
+.Ls_mono_b: .asciz "mono-bold"
 .La_left: .asciz "left"
 .La_center: .asciz "center"
 .La_right: .asciz "right"

@@ -40,6 +40,9 @@ held_move: .long 0
 # sb_flash slot: +0 scrollbar id, +8 last offset px (+pad), +16 show-until ms; 24B each
 sb_flash: .zero SB_MAX * 24
 .p2align 3
+.globl g_frame_seq
+g_frame_seq: .long 0            # counts frames: what was drawn in this one or the one before (diffnotes.s)
+.p2align 3
 g_face_ui: .zero FACE_SIZE
 g_face_small: .zero FACE_SIZE
 g_face_big: .zero FACE_SIZE
@@ -264,6 +267,7 @@ FN ui_input_scroll
 # ---- frame ----
 
 FN ui_begin
+    inc dword ptr [rip + g_frame_seq]
     mov dword ptr [rip + g_hot], 0
     mov dword ptr [rip + g_cursor], CUR_DEFAULT
     mov dword ptr [rip + g_block], 0

@@ -990,6 +990,9 @@ FN find_blocks_editor
     call hovercard_blocks_editor
     test eax, eax
     jnz 1f
+    call dnotes_blocks_editor   # a diff's comment box in its rows (diffnotes.s)
+    test eax, eax
+    jnz 1f
     call dg_hover_card_blocks   # and the debugger's card of a value (debuggutter.s)
     test eax, eax
     jnz 1f

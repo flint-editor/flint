@@ -261,6 +261,8 @@ FN rows_mode
     mov eax, 1
     cmp dword ptr [rip + cfg_word_wrap], 0
     jne 9f
+    cmp dword ptr [rip + g_dn_box], 0               # a diff's comment box has rows of its own (diffnotes.s)
+    jne 9f
     xor eax, eax
     push rcx
     mov rcx, [rip + g_doc]

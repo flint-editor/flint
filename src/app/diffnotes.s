@@ -21,6 +21,8 @@
 #   dnotes_ext_gone(ext)                            its notes go (gitdata.s scm_ext_gone)
 #   dnotes_line(doc, line, y, h)                    a diff line's dot, text and + (diffview_line)
 #   dnotes_comment(doc) -> eax 1 when it was a registered diff (the comment went to its extension)
+#   dnotes_rows_before(doc, line), dnotes_rows_draw(doc, line, y), dnotes_key, dnotes_field, dnotes_paste,
+#   dnotes_blocks_editor()                          the comment box (feature diff-compose), further down
 #   dnotes_dump(sb)                                 print-diff-notes (scmctl.s)
 .include "flint.inc"
 
@@ -30,6 +32,10 @@
 .equ DN_TEXT_MAX, 200           # drawn
 .equ DN_HITS, 64                # the dots and texts drawn last, for print-diff-notes
 .equ ID_DN, 0x5f8000            # + (line & 0xfff) | side << 12 | what << 13 (0 the dot or +, 1 the text)
+.equ ID_DC, 0x5fc000            # the comment box's text; + 1 .. 3 its buttons
+.equ DC_TEXT_MAX, 16000         # bytes of a comment sent (an event's line holds 64 KiB)
+.equ DC_ROWS_MIN, 3             # rows of text the box shows
+.equ DC_ROWS_MAX, 10
 
 STRUCT
 F DNT_ext, 8
@@ -73,6 +79,20 @@ dn_hits: .zero DN_HITS * DNH_SIZE
 dn_hnext: .quad 0
 dn_rec: .zero DNN_SIZE          # the record being read
 dn_sb: .zero SB_SIZE            # an event being written
+dc_doc: .quad 0                 # the comment box: the document it is in (compared, read only while shown)
+dc_dv: .quad 0                  #   its diff (side by side: the one both sides show)
+dc_la: .quad 0                  #   the document's lines the comment is on
+dc_lb: .quad 0
+dc_at: .quad 0                  #   the line its rows sit before
+dc_tf: .zero TF_SIZE            #   its text
+.globl g_dn_box
+g_dn_box: .long 0               #   1 while it is open (fold.s rows_mode: the view goes by rows)
+dc_side: .long 0                #   the side asked: -1 unified, 0 old, 1 new
+dc_nrows: .long 0               #   the rows it takes
+dc_tah: .long 0                 #   its text area's height
+dc_mode: .long 0                #   being sent: 1 single, 2 review (send_comment writes diff-comment-text)
+dc_seen: .long 0                #   the frame it was drawn in
+dc_rect: .zero 16               #   where
 
 .text
 
@@ -552,16 +572,22 @@ FN dnotes_line
     mov [rsp + 16], ecx
     mov ecx, [rax + DL_new]
     mov [rsp + 20], ecx
-    # the dot's (and the +'s) box: a square at the gutter's left
+    # the dot's (and the +'s) box: a square at the gutter's left, 16 a side (less in a lower row),
+    # in the row's middle
     mov eax, [rsp + 4]
     sub eax, [rip + g_mt + 4*MI_4]
+    mov ecx, [rip + g_mt + 4*MI_16]
+    cmp eax, ecx
+    cmovg eax, ecx
     mov [rsp + 32], eax         # its size
-    mov eax, [rip + g_ed_x]
-    add eax, [rip + g_mt + 4*MI_2]
-    mov [rsp + 24], eax         # x
-    mov eax, [rsp]
-    add eax, [rip + g_mt + 4*MI_2]
-    mov [rsp + 28], eax         # y
+    mov ecx, [rip + g_ed_x]
+    add ecx, [rip + g_mt + 4*MI_2]
+    mov [rsp + 24], ecx         # x
+    mov ecx, [rsp + 4]
+    sub ecx, eax
+    sar ecx, 1
+    add ecx, [rsp]
+    mov [rsp + 28], ecx         # y
     # the line's ids: side bit 12
     mov eax, r12d
     and eax, 0xfff
@@ -595,19 +621,12 @@ FN dnotes_line
     mov r8d, ecx
     call ui_hbtn
     mov [rsp + 56], eax
-    mov edi, [rsp + 24]
-    mov esi, [rsp + 28]
-    mov edx, [rsp + 32]
-    mov ecx, edx
-    M r8d, MI_3
-    COLOR r9d, T_ACCENT
-    call gfx_round_rect
-    mov edi, IC_PLUS
+    mov edi, IC_PLUS            # a bare + in the accent: no ground under it
     mov esi, [rsp + 24]
     mov edx, [rsp + 28]
     mov ecx, [rsp + 32]
     mov r8d, ecx
-    COLOR r9d, T_ACCENT_FG
+    COLOR r9d, T_ACCENT
     call ui_icon_center
     test dword ptr [rsp + 56], UB_CLICK
     jz 4f
@@ -615,7 +634,7 @@ FN dnotes_line
     mov rsi, r12
     mov rdx, r12
     mov ecx, [rsp + 8]
-    call send_comment
+    call comment_asked
     jmp 4f
 3:  # the dot
     cmp qword ptr [rsp + 40], 0
@@ -842,7 +861,10 @@ send_comment:
     call sb_clear
     mov rdi, r14
     lea rsi, [rip + .Lev_comment]
-    call sb_push_cstr
+    cmp dword ptr [rip + dc_mode], 0
+    je 31f
+    lea rsi, [rip + .Lev_ctext] # the box's text goes with it
+31: call sb_push_cstr
     mov rdi, r14
     mov rsi, [r15 + DNT_rev1]
     call sb_push_cstr
@@ -873,7 +895,32 @@ send_comment:
     mov rdi, r14
     mov esi, ' '
     call sb_push_byte
-    mov rsi, [r15 + DNT_path]   # the path, to the line's end: none with a control character goes
+    cmp dword ptr [rip + dc_mode], 0
+    je 59f
+    lea rsi, [rip + .Lm_single] # the box's: how it is added, then its text as Base64
+    cmp dword ptr [rip + dc_mode], 1
+    je 58f
+    lea rsi, [rip + .Lm_review]
+58: mov rdi, r14
+    call sb_push_cstr
+    lea rdi, [rip + dc_tf]
+    call tf_text
+    cmp rdx, DC_TEXT_MAX
+    jbe 57f
+    mov rdx, DC_TEXT_MAX
+56: mov cl, [rax + rdx]         # not cut inside a character
+    and cl, 0xc0
+    cmp cl, 0x80
+    jne 57f
+    dec rdx
+    jnz 56b
+57: mov rdi, r14
+    mov rsi, rax
+    call b64_encode
+    mov rdi, r14
+    mov esi, ' '
+    call sb_push_byte
+59: mov rsi, [r15 + DNT_path]   # the path, to the line's end: none with a control character goes
     xor ecx, ecx
 6:  movzx eax, byte ptr [rsi + rcx]
     test eax, eax
@@ -972,10 +1019,518 @@ FN dnotes_comment
     mov rsi, r12
     mov rdx, r15
     mov ecx, r13d
+    call comment_asked
+    EPILOGUE
+8:  xor eax, eax
+    EPILOGUE
+
+# ---------------- the comment box ----------------
+# (feature diff-compose) A comment asked on lines of a registered diff, by the + or Alt+C, is written where
+# it is asked: a box in rows of its own under the last of those lines (lens.s's rows before the next line:
+# dnotes_rows_before counts them, dnotes_rows_draw draws them; side by side both sides get the rows and the
+# side asked gets the box): a band across the diff with a text area, then Cancel, Add single comment and
+# Add to review at its right. Escape cancels,
+# Ctrl+Return (Cmd on macOS) adds to the review. What is sent:
+#   "0 diff-comment-text REV1 REV2 SIDE L1 L2 single|review BASE64 PATH" (the text as Base64, at most
+#   DC_TEXT_MAX bytes of it; PATH to the line's end as diff-comment's)
+# An extension without diff-compose gets "0 diff-comment" as before and asks for the text itself.
+
+# dc_owner(doc) -> rax the diff the document shows: its DV, or side by side the DV whose side it is; 0 none
+dc_owner:
+    xor eax, eax
+    test rdi, rdi
+    jz 9f
+    mov rax, [rdi + DOC_diff]
+    test rax, rax
+    jz 9f
+    test dword ptr [rax + DV_flags], DVF_SIDE
+    jz 9f
+    sub rsp, 8
+    call diffsplit_owner
+    add rsp, 8
+9:  ret
+
+# dc_fit(text rows) -> eax the editor rows the box takes with that many rows of text (DC_ROWS_MIN ..
+#   DC_ROWS_MAX of them show); dc_tah the text area's height
+dc_fit:
+    push rbx
+    mov ebx, edi
+    cmp ebx, DC_ROWS_MIN
+    jge 1f
+    mov ebx, DC_ROWS_MIN
+1:  cmp ebx, DC_ROWS_MAX
+    jle 2f
+    mov ebx, DC_ROWS_MAX
+2:  lea rdi, [rip + dc_tf]
+    call ta_line_h_of
+    imul eax, ebx
+    add eax, [rip + g_mt + 4*MI_12]
+    mov esi, [rip + g_mt + 4*MI_6]      # around the text: 6 above it, 6 under it, the buttons' 24, 6 under
+    lea esi, [rsi + rsi*2]              #   them
+    add esi, [rip + g_mt + 4*MI_24]
+    add eax, esi
+    mov ecx, [rip + g_lh]
+    test ecx, ecx
+    jnz 3f
+    mov ecx, 1
+3:  add eax, ecx
+    dec eax
+    cdq
+    idiv ecx
+    mov edx, eax                # the text takes what the rows leave: no room is left over
+    imul edx, ecx
+    sub edx, esi
+    mov [rip + dc_tah], edx
+    pop rbx
+    ret
+
+# dc_touch(): the rows changed: the diff's documents are laid out again
+dc_touch:
+    sub rsp, 8
+    call diffsplit_touch
+    mov rdi, [rip + g_doc]
+    test rdi, rdi
+    jz 1f
+    call pres_touch
+1:  mov dword ptr [rip + g_dirty], 1
+    add rsp, 8
+    ret
+
+# dc_open_box(doc, line a, line b, side): the box under line b, with the keyboard; asked again on the same
+#   lines it keeps what was written
+dc_open_box:
+    PROLOGUE
+    mov rbx, rdi
+    mov r12, rsi
+    mov r13, rdx
+    mov r14d, ecx
+    call dc_owner
+    mov r15, rax
+    cmp dword ptr [rip + g_dn_box], 0
+    je 1f
+    cmp rbx, [rip + dc_doc]
+    jne 1f
+    cmp r12, [rip + dc_la]
+    jne 1f
+    cmp r13, [rip + dc_lb]
+    je 2f
+1:  lea rdi, [rip + dc_tf]
+    call tf_clear
+2:  mov [rip + dc_doc], rbx
+    mov [rip + dc_la], r12
+    mov [rip + dc_lb], r13
+    mov [rip + dc_side], r14d
+    mov [rip + dc_dv], r15
+    lea rax, [r13 + 1]          # its rows sit before the next line (the last line: before itself)
+    cmp rax, [rbx + DOC_nlines]
+    jb 3f
+    mov rax, r13
+3:  mov [rip + dc_at], rax
+    mov dword ptr [rip + g_dn_box], 1
+    mov dword ptr [rip + dc_tf + TF_id], ID_DC
+    mov edi, DC_ROWS_MIN
+    call dc_fit
+    mov [rip + dc_nrows], eax
+    mov dword ptr [rip + g_focus], FOCUS_DIFFNOTE
+    call dc_touch
+    EPILOGUE
+
+# dc_close(): the box goes; the keyboard is the editor's again
+dc_close:
+    cmp dword ptr [rip + g_dn_box], 0
+    je 9f
+    mov dword ptr [rip + g_dn_box], 0
+    cmp dword ptr [rip + g_focus], FOCUS_DIFFNOTE
+    jne 1f
+    mov dword ptr [rip + g_focus], FOCUS_EDITOR
+1:  jmp dc_touch
+9:  ret
+
+# dc_submit(mode 1 single | 2 review): the text goes to the diff's extension and the box closes; nothing
+#   while it is blank
+dc_submit:
+    PROLOGUE
+    mov ebx, edi
+    lea rdi, [rip + dc_tf]
+    call tf_text
+    xor ecx, ecx
+1:  cmp rcx, rdx
+    jae 9f
+    cmp byte ptr [rax + rcx], ' '
+    ja 2f
+    inc rcx
+    jmp 1b
+2:  mov [rip + dc_mode], ebx
+    mov rdi, [rip + dc_doc]
+    mov rsi, [rip + dc_la]
+    mov rdx, [rip + dc_lb]
+    mov ecx, [rip + dc_side]
+    call send_comment
+    mov dword ptr [rip + dc_mode], 0
+    call dc_close
+9:  EPILOGUE
+
+# comment_asked(doc, line a, line b, side -1|0|1) -> eax 1 when the document is a registered diff: the box
+#   opens under the lines when its extension agreed diff-compose, else "0 diff-comment" goes (send_comment)
+comment_asked:
+    PROLOGUE 32
+    mov rbx, rdi
+    mov [rsp], rsi
+    mov [rsp + 8], rdx
+    mov [rsp + 16], ecx
+    call source
+    test rax, rax
+    jz 8f
+    mov rax, [rax + DNT_ext]
+    FEAT_TEST rax, FEAT_DIFF_COMPOSE
+    jz 5f
+    mov r13, [rbx + DOC_diff]   # on a line of the file (a header's lines have no number to comment on)
+    mov rax, [rsp + 8]
+    cmp rax, [r13 + DV_n]
+    jae 5f
+    imul rax, rax, DL_SIZE
+    add rax, [r13 + DV_lines]
+    cmp dword ptr [rax + DL_kind], DK_DEL
+    ja 5f
+    mov rdi, rbx
+    mov rsi, [rsp]
+    mov rdx, [rsp + 8]
+    mov ecx, [rsp + 16]
+    call dc_open_box
+    mov eax, 1
+    EPILOGUE
+5:  mov rdi, rbx
+    mov rsi, [rsp]
+    mov rdx, [rsp + 8]
+    mov ecx, [rsp + 16]
     call send_comment
     EPILOGUE
 8:  xor eax, eax
     EPILOGUE
+
+# FN dnotes_rows_before(doc, line) -> eax the box's rows that sit before this line of the document (0 none)
+FN dnotes_rows_before
+    xor eax, eax
+    cmp dword ptr [rip + g_dn_box], 0
+    je 9f
+    cmp rsi, [rip + dc_at]
+    jne 9f
+    push rdi
+    call dc_owner
+    pop rdi
+    cmp rax, [rip + dc_dv]
+    mov eax, 0
+    jne 9f
+    mov eax, [rip + dc_nrows]
+9:  ret
+
+# dc_btn_w(label cstr) -> eax a button's width
+dc_btn_w:
+    push rbx
+    mov rbx, rdi
+    call strlen
+    mov rdx, rax
+    mov rsi, rbx
+    lea rdi, [rip + g_face_ui]
+    call text_width
+    add eax, [rip + g_mt + 4*MI_24]
+    pop rbx
+    ret
+
+# dc_btn(id, x, y, w, label cstr, kind 0 quiet | 1 the main one | 2 text alone) -> eax UB_* bits
+dc_btn:
+    PROLOGUE 32
+    mov [rsp], edi
+    mov [rsp + 4], esi
+    mov [rsp + 8], edx
+    mov [rsp + 12], ecx
+    mov r12, r8
+    mov r13d, r9d
+    mov r8d, [rip + g_mt + 4*MI_24]
+    call ui_hbtn
+    mov r14d, eax
+    COLOR r9d, T_ACCENT
+    COLOR r15d, T_ACCENT_FG
+    cmp r13d, 1
+    je 2f
+    COLOR r9d, T_HOVER
+    COLOR r15d, T_FG
+    cmp r13d, 2
+    jne 2f
+    COLOR r15d, T_MUTED
+    test r14d, UB_HOVER
+    jz 3f
+2:  mov edi, [rsp + 4]
+    mov esi, [rsp + 8]
+    mov edx, [rsp + 12]
+    mov ecx, [rip + g_mt + 4*MI_24]
+    mov r8d, [rip + g_mt + 4*MI_6]
+    call gfx_round_rect
+3:  lea rdi, [rip + g_face_ui]
+    mov esi, [rsp + 4]
+    mov edx, [rsp + 8]
+    mov ecx, [rsp + 12]
+    mov r8d, [rip + g_mt + 4*MI_24]
+    mov r9, r12
+    push r15
+    push r15
+    call ui_text_center
+    add rsp, 16
+    mov eax, r14d
+    EPILOGUE
+
+# FN dnotes_rows_draw(doc, line, y) -> eax the box's rows before this line, drawn from y: the box in the
+#   document asked, bare rows in the other side's
+FN dnotes_rows_draw
+    PROLOGUE 64
+    mov rbx, rdi
+    mov r12d, edx
+    call dnotes_rows_before
+    test eax, eax
+    jz 9f
+    mov [rsp + 56], eax
+    cmp rbx, [rip + dc_doc]
+    jne 8f
+    # a band across the diff, a hairline above and under it; the text from the code's left
+    mov eax, [rip + g_ed_tx]
+    mov [rsp], eax              # x
+    mov eax, [rip + g_ed_x]
+    add eax, [rip + g_ed_w]
+    sub eax, [rip + g_mt + 4*MI_16]
+    sub eax, [rsp]
+    mov ecx, [rip + g_mt + 4*MI_64]
+    lea ecx, [rcx + rcx*2]      # at least 192 wide
+    cmp eax, ecx
+    cmovl eax, ecx
+    mov [rsp + 8], eax          # w
+    mov [rsp + 4], r12d         # y
+    mov eax, [rsp + 56]
+    imul eax, [rip + g_lh]
+    mov [rsp + 12], eax         # h
+    mov eax, [rip + g_ed_x]
+    mov [rip + dc_rect], eax
+    mov [rip + dc_rect + 4], r12d
+    mov eax, [rip + g_ed_w]
+    mov [rip + dc_rect + 8], eax
+    mov eax, [rsp + 12]
+    mov [rip + dc_rect + 12], eax
+    mov eax, [rip + g_frame_seq]
+    mov [rip + dc_seen], eax
+    mov dword ptr [rsp + 24], 0 # what was clicked
+    xor eax, eax
+    cmp dword ptr [rip + g_focus], FOCUS_DIFFNOTE
+    sete al
+    mov [rsp + 28], eax         # it has the keyboard
+    mov edi, [rip + g_ed_x]
+    mov esi, r12d
+    mov edx, [rip + g_ed_w]
+    mov ecx, [rsp + 12]
+    COLOR r8d, T_PANEL
+    call gfx_fill
+    mov edi, [rip + g_ed_x]
+    mov esi, r12d
+    mov edx, [rip + g_ed_w]
+    mov ecx, 1
+    COLOR r8d, T_BORDER
+    call gfx_fill
+    mov edi, [rip + g_ed_x]
+    mov esi, r12d
+    add esi, [rsp + 12]
+    dec esi
+    mov edx, [rip + g_ed_w]
+    mov ecx, 1
+    COLOR r8d, T_BORDER
+    call gfx_fill
+    # the text
+    lea rax, [rip + .Ldc_hint]
+    push rax
+    push rax
+    lea rdi, [rip + dc_tf]
+    mov dword ptr [rdi + TF_id], ID_DC
+    mov esi, [rsp + 16]
+    mov edx, [rsp + 16 + 4]
+    add edx, [rip + g_mt + 4*MI_6]
+    mov ecx, [rsp + 16 + 8]
+    mov r8d, [rip + dc_tah]
+    mov r9d, [rsp + 16 + 28]
+    call ui_textarea
+    add rsp, 16
+    test eax, UB_PRESS
+    jz 2f
+    mov dword ptr [rip + g_focus], FOCUS_DIFFNOTE
+2:  # the buttons, from the right: Add to review, Add single comment, Cancel
+    mov eax, [rsp + 4]
+    add eax, [rip + g_mt + 4*MI_12]
+    add eax, [rip + dc_tah]
+    mov [rsp + 16], eax         # their y
+    mov eax, [rsp]
+    add eax, [rsp + 8]
+    mov [rsp + 20], eax         # the next one's right edge
+    xor r13d, r13d
+3:  cmp r13d, 3
+    jae 5f
+    lea rax, [rip + dc_labels]
+    mov r14, [rax + r13*8]
+    mov rdi, r14
+    call dc_btn_w
+    mov r15d, eax
+    sub [rsp + 20], eax
+    lea edi, [r13 + ID_DC + 1]
+    mov esi, [rsp + 20]
+    mov edx, [rsp + 16]
+    mov ecx, r15d
+    mov r8, r14
+    lea rax, [rip + dc_kinds]
+    movzx r9d, byte ptr [rax + r13]
+    call dc_btn
+    test eax, UB_CLICK
+    jz 4f
+    lea eax, [r13 + 1]
+    mov [rsp + 24], eax
+4:  mov eax, [rip + g_mt + 4*MI_8]
+    sub [rsp + 20], eax
+    inc r13d
+    jmp 3b
+5:  # as tall as its text, up to DC_ROWS_MAX rows
+    lea rdi, [rip + dc_tf]
+    mov esi, [rsp + 8]
+    call ta_layout
+    mov edi, eax
+    call dc_fit
+    cmp eax, [rip + dc_nrows]
+    je 6f
+    mov [rip + dc_nrows], eax
+    call dc_touch
+6:  mov eax, [rsp + 24]
+    cmp eax, 1                  # Add to review
+    jne 61f
+    mov edi, 2
+    call dc_submit
+    jmp 8f
+61: cmp eax, 2                  # Add single comment
+    jne 62f
+    mov edi, 1
+    call dc_submit
+    jmp 8f
+62: cmp eax, 3
+    jne 8f
+    call dc_close
+8:  mov eax, [rsp + 56]
+9:  EPILOGUE
+
+# FN dnotes_key(keysym, cp, mods) -> eax 1 taken: the box's keys while it has the keyboard (FOCUS_DIFFNOTE)
+FN dnotes_key
+    PROLOGUE
+    mov r12d, edi
+    mov r13d, esi
+    mov r14d, edx
+    cmp dword ptr [rip + g_dn_box], 0
+    je 8f
+    mov rdi, [rip + g_doc]      # only while its diff shows
+    cmp rdi, [rip + dc_doc]
+    je 1f
+    call dc_owner
+    test rax, rax
+    jz 8f
+    cmp rax, [rip + dc_dv]
+    jne 8f
+1:  cmp r12d, KEY_ESCAPE
+    jne 2f
+    call dc_close
+    jmp 7f
+2:  cmp r12d, KEY_RETURN
+    je 3f
+    cmp r12d, KEY_KP_ENTER
+    jne 4f
+3:  test r14d, MOD_CTRL
+    jz 4f
+    mov edi, 2
+    call dc_submit
+    jmp 7f
+4:  lea rdi, [rip + dc_tf]
+    mov esi, r12d
+    mov edx, r13d
+    mov ecx, r14d
+    call ta_key
+    test eax, eax
+    jz 9f
+7:  mov dword ptr [rip + g_dirty], 1
+    mov eax, 1
+    EPILOGUE
+8:  mov dword ptr [rip + g_focus], FOCUS_EDITOR
+9:  xor eax, eax
+    EPILOGUE
+
+# FN dnotes_field() -> rax the box's text field (typed text goes to it, app.s)
+FN dnotes_field
+    lea rax, [rip + dc_tf]
+    ret
+
+# FN dnotes_paste(ptr, len): into the box
+FN dnotes_paste
+    mov rdx, rsi
+    mov rsi, rdi
+    lea rdi, [rip + dc_tf]
+    jmp ta_insert
+
+# FN dnotes_blocks_editor() -> eax 1 while the pointer is on the box (the editor leaves its presses alone)
+FN dnotes_blocks_editor
+    xor eax, eax
+    cmp dword ptr [rip + g_dn_box], 0
+    je 9f
+    mov ecx, [rip + g_frame_seq]
+    sub ecx, [rip + dc_seen]
+    cmp ecx, 1                  # drawn in this frame or the one before
+    ja 9f
+    mov edi, [rip + dc_rect]
+    mov esi, [rip + dc_rect + 4]
+    mov edx, [rip + dc_rect + 8]
+    mov ecx, [rip + dc_rect + 12]
+    jmp ui_in
+9:  ret
+
+# FN dnotes_box_dump(sb): print-diff-notes' line of the box: "box LINE ROWS at X Y W H" and its text's bytes
+FN dnotes_box_dump
+    cmp dword ptr [rip + g_dn_box], 0
+    je 9f
+    PROLOGUE
+    mov rbx, rdi
+    lea rsi, [rip + .Lp_box]
+    call sb_push_cstr
+    mov rdi, rbx
+    mov rsi, [rip + dc_at]
+    call sb_push_u64
+    mov rdi, rbx
+    mov esi, ' '
+    call sb_push_byte
+    mov rdi, rbx
+    mov esi, [rip + dc_nrows]
+    call sb_push_u64
+    mov rdi, rbx
+    lea rsi, [rip + .Lp_at]
+    call sb_push_cstr
+    xor r12d, r12d
+1:  mov rdi, rbx
+    mov esi, ' '
+    call sb_push_byte
+    lea rax, [rip + dc_rect]
+    mov esi, [rax + r12*4]
+    mov rdi, rbx
+    call sb_push_u64
+    inc r12d
+    cmp r12d, 4
+    jb 1b
+    mov rdi, rbx
+    lea rsi, [rip + .Lp_text]
+    call sb_push_cstr
+    mov rdi, rbx
+    mov rsi, [rip + dc_tf + TF_sb + SB_len]
+    call sb_push_u64
+    mov rdi, rbx
+    mov esi, 10
+    call sb_push_byte
+    EPILOGUE
+9:  ret
 
 # ---------------- print-diff-notes ----------------
 
@@ -984,6 +1539,7 @@ FN dnotes_comment
 FN dnotes_dump
     PROLOGUE 32
     mov r15, rdi
+    call dnotes_box_dump        # the comment box, when one is open
     lea rbx, [rip + dn_tab]
     xor r12d, r12d
 1:  cmp r12d, DN_SLOTS
@@ -1187,6 +1743,18 @@ dump_doc:
     .byte 0
 .Lev_note: .asciz "0 diff-note "
 .Lev_comment: .asciz "0 diff-comment "
+.Lev_ctext: .asciz "0 diff-comment-text "
+.Lm_single: .asciz "single "
+.Lm_review: .asciz "review "
+.Ldc_hint: .asciz "Leave a comment"
+.Ldc_review: .asciz "Add to review"
+.Ldc_single: .asciz "Add single comment"
+.Ldc_cancel: .asciz "Cancel"
+.Lp_box: .asciz "box "
+.Lp_text: .asciz " text "
+.p2align 3
+dc_labels: .quad .Ldc_review, .Ldc_single, .Ldc_cancel
+dc_kinds: .byte 1, 0, 2
 .Ldash: .asciz "-"
 .Lsp_old: .asciz " old "
 .Lsp_new: .asciz " new "

@@ -414,6 +414,10 @@ FN lens_row_add
     push rax
     mov rdi, r12
     mov rsi, r13
+    call dnotes_rows_before     # a diff's comment box (diffnotes.s)
+    add [rsp], rax
+    mov rdi, r12
+    mov rsi, r13
     call lens_has
     pop rcx
     add eax, ecx                # the rows put first
@@ -486,7 +490,14 @@ FN lens_row_take
     add r13d, [rip + g_lh]
     inc r15d
     jmp 3b
-4:  cmp r14d, [rsp + 8]
+4:  mov rdi, rbx                # a diff's comment box in its rows (diffnotes.s)
+    mov rsi, r12
+    mov edx, r13d
+    call dnotes_rows_draw
+    add r14d, eax
+    imul eax, [rip + g_lh]
+    add r13d, eax
+    cmp r14d, [rsp + 8]
     jae 8f                      # no lens row
     # visible?
     mov eax, r13d
