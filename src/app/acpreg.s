@@ -2,7 +2,7 @@
 # cdn.agentclientprotocol.com/registry/v1/latest/registry.json lists, with the registry's nightly check of
 # each (.protocol-matrix/latest.json: does it start, how it signs in, what it supports), a search and
 # filters, and Add: an npx or uvx agent goes into the config as acp.NAME at once; a binary one is
-# downloaded for this system, checked against its sha256 and unpacked into flint's data folder first
+# downloaded for this system, checked against its sha256 and unpacked into ~/.flint/agents/ID/VERSION first
 # (macOS and Linux: a shell job with curl, as the extensions index is fetched).
 #
 # Both files are kept in $XDG_STATE_HOME/flint (acp-registry.json, acp-matrix.json) and fetched again when
@@ -14,6 +14,14 @@
 #   acpreg_field() / acpreg_key()   its search while it has the keyboard
 #   acpreg_ctl                      acp-registry, acp-registry-search, -filter, -open, -add, -refresh,
 #                                   print-acp-registry
+#
+# A thread whose agent's program is not on this machine (acp_start) asks for it here: the registry's download
+# of that agent (its config name, or the program's name, is the registry's id) is fetched as Add fetches it
+# and the agent's command becomes the download's; the thread's start waits meanwhile (ALF_DLWAIT, agent_drv.s).
+#   acpreg_auto(name, program) -> eax 1 the download (or the registry's fetch before it) is under way, 0 the
+#                                   registry has no download of it for this system
+#   acpreg_auto_poll(name) -> eax   0 under way, 1 over: start again, 2 it failed (acpreg_auto_err says why)
+#   acpreg_auto_label() -> rax, edx "Downloading Devin 4.1 / 9.8 MB" and a count that moves when it changes
 .include "flint.inc"
 
 .equ ID_AR, 0x930000            # + 0 back, + 1 refresh, + 2 custom, + 3 search, + 5 repository,
@@ -55,6 +63,11 @@
 .equ ARS_DOWN, 1
 .equ ARS_VERIFY, 2
 .equ ARS_FAILED, 3
+.equ AU_IDLE, 0                 # the download a thread's start asked for (acpreg_auto)
+.equ AU_FETCH, 1                # the registry is fetched first
+.equ AU_INSTALL, 2
+.equ AU_FAILED, 3
+.equ AU_AGAIN, 60               # seconds before a start fetches the registry again for an agent it lacked
 
 .macro RSTR row, idx
     mov eax, [\row + 8 * (\idx)]
@@ -113,6 +126,13 @@ ar_rh: .long 0
 ar_vlen: .quad 0
 ar_letters: .zero 8
 ar_dump: .zero SB_SIZE          # what the last frame drew (print-acp-registry)
+au_lsb: .zero SB_SIZE           # acpreg_auto_label's words
+au_at: .quad 0                  # time_now of the registry's last fetch a start asked for
+au_state: .long 0               # AU_*
+au_seq: .long 0                 # moves when the label's words do
+au_name: .zero 64               # the config's agent the download is for
+au_prog: .zero 128              # its program, as the config names it
+au_err: .zero 320               # why it failed
 ar_sb: .zero SB_SIZE
 ar_dout: .quad 0
 
@@ -172,22 +192,13 @@ state_path:
 8:  xor eax, eax
     EPILOGUE
 
-# data_path(sb) -> rax "$XDG_DATA_HOME/flint/agents" (else $HOME/.local/share/...) in sb, NUL after it; 0
+# data_path(sb) -> rax "$HOME/.flint/agents" in sb (flint's own folder in the home directory), NUL after it; 0
+#   without a home
 data_path:
     PROLOGUE
     mov rbx, rdi
     call sb_clear
-    lea rdi, [rip + .Lenv_data]
-    call getenv
-    test rax, rax
-    jz 1f
-    cmp byte ptr [rax], 0
-    je 1f
-    mov rdi, rbx
-    mov rsi, rax
-    call sb_push_cstr
-    jmp 2f
-1:  lea rdi, [rip + .Lenv_home]
+    lea rdi, [rip + .Lenv_home]
     call getenv
     test rax, rax
     jz 8f
@@ -197,9 +208,6 @@ data_path:
     mov rsi, rax
     call sb_push_cstr
     mov rdi, rbx
-    lea rsi, [rip + .Llocal_share]
-    call sb_push_cstr
-2:  mov rdi, rbx
     lea rsi, [rip + .Lslash_agents]
     call sb_push_cstr
     mov rdi, rbx
@@ -1133,6 +1141,9 @@ on_fetch:
 .endif
     mov byte ptr [rip + ar_error], 0
     call ar_load
+.ifndef WINDOWS
+    call au_fetched             # a thread's start that waited for the registry
+.endif
     jmp 9f
 3:  mov rdi, r12
     cmp byte ptr [r12], 0
@@ -1168,6 +1179,9 @@ fetch_failed:
     call copy_why
     mov dword ptr [rip + ar_busy], 0
     call ar_ensure
+.ifndef WINDOWS
+    call au_fetched             # a thread's start that waited for the registry
+.endif
     mov dword ptr [rip + g_dirty], 1
     EPILOGUE
 
@@ -1347,7 +1361,7 @@ FN acpreg_add
     EPILOGUE
 
 .ifndef WINDOWS
-# spawn_install(i) -> eax 1 when the download of row i runs: into DATA/flint/agents/ID/VERSION
+# spawn_install(i) -> eax 1 when the download of row i runs: into ~/.flint/agents/ID/VERSION
 spawn_install:
     PROLOGUE 16
     mov rbx, rdi
@@ -1529,16 +1543,25 @@ on_install:
     lea rsi, [rip + .Le_install]
 7:  mov rdi, r12
     call install_failed
-9:  mov dword ptr [rip + g_dirty], 1
+9:  inc dword ptr [rip + au_seq]     # a waiting thread's words move with it
+    mov dword ptr [rip + g_dirty], 1
     EPILOGUE
 
-# install_failed(row, why): Retry and the reason on its row
+# install_failed(row, why): Retry and the reason on its row (and for the thread whose start asked for it)
 install_failed:
     PROLOGUE
+    mov rbx, rdi
     mov dword ptr [rdi + AR_state], ARS_FAILED
     lea rdi, [rip + ar_ierr]
     call copy_why
-    mov qword ptr [rip + ar_iupd], -1
+    cmp dword ptr [rip + au_state], AU_INSTALL
+    jne 1f
+    lea rdi, [rip + au_err]
+    lea rsi, [rip + ar_ierr]
+    call copy_why
+    mov dword ptr [rip + au_state], AU_FAILED
+    inc dword ptr [rip + au_seq]
+1:  mov qword ptr [rip + ar_iupd], -1
     mov dword ptr [rip + g_dirty], 1
     EPILOGUE
 
@@ -1641,9 +1664,298 @@ installed:
     mov rdi, r13
     call mem_free
 9:  mov qword ptr [rip + ar_iupd], -1
-    mov dword ptr [rip + g_dirty], 1
+    cmp dword ptr [rip + au_state], AU_INSTALL      # the thread that waited for it starts again
+    jne 91f
+    mov dword ptr [rip + au_state], AU_IDLE
+    inc dword ptr [rip + au_seq]
+91: mov dword ptr [rip + g_dirty], 1
+    EPILOGUE
+
+# ---------------- a thread's start asks for its agent ----------------
+
+# au_match(name cstr, program cstr) -> rax the row of the registry's download that agent is (its config name
+#   is NAME, or its id the program's name), -1 none
+au_match:
+    PROLOGUE
+    mov r12, rdi
+    mov r13, rsi
+    mov rcx, rsi                # the program's name: after its last "/"
+1:  movzx edx, byte ptr [rcx]
+    test edx, edx
+    jz 2f
+    inc rcx
+    cmp edx, '/'
+    jne 1b
+    mov r13, rcx
+    jmp 1b
+2:  xor ebx, ebx
+3:  mov rdi, rbx
+    call row_at
+    test rax, rax
+    jz 8f
+    mov r14, rax
+    cmp dword ptr [r14 + AR_kind], ARK_BIN
+    jne 6f
+    cmp dword ptr [r14 + ARF_PKG * 8 + 4], 0
+    je 6f
+    RSTR r14, ARF_ID
+    mov rdi, rax
+    mov rsi, rdx
+    call cfg_name
+    mov rdi, r12
+    mov rsi, [rip + ar_tmp + SB_ptr]
+    mov rdx, [rip + ar_tmp + SB_len]
+    call cstr_eq_n
+    test eax, eax
+    jnz 7f
+    RSTR r14, ARF_ID
+    mov rsi, rax
+    mov rdi, r13
+    call cstr_eq_n
+    test eax, eax
+    jnz 7f
+6:  inc rbx
+    jmp 3b
+7:  mov rax, rbx
+    EPILOGUE
+8:  mov rax, -1
+    EPILOGUE
+
+# au_copy(dst, src cstr, max): at most max - 1 bytes and a NUL
+au_copy:
+    xor ecx, ecx
+    dec edx
+1:  cmp ecx, edx
+    jae 2f
+    mov al, [rsi + rcx]
+    test al, al
+    jz 2f
+    mov [rdi + rcx], al
+    inc ecx
+    jmp 1b
+2:  mov byte ptr [rdi + rcx], 0
+    ret
+
+# au_install(i) -> eax 1: row i's download runs for the config's agent au_name, whose command it becomes (a
+#   download that cannot start has failed: AU_FAILED, as one that ends badly)
+au_install:
+    PROLOGUE
+    mov rbx, rdi
+    xor r12d, r12d              # the agent's place in the config
+1:  mov rdi, r12
+    call acp_agent_at
+    test rax, rax
+    jz 8f
+    mov rdi, [rax + ACA_name]
+    lea rsi, [rip + au_name]
+    call strcmp_eq
+    test eax, eax
+    jnz 2f
+    inc r12
+    jmp 1b
+2:  mov [rip + ar_iupd], r12
+    mov dword ptr [rip + au_state], AU_INSTALL
+    inc dword ptr [rip + au_seq]
+    mov rdi, rbx
+    call spawn_install
+    mov eax, 1
+    EPILOGUE
+8:  mov dword ptr [rip + au_state], AU_IDLE
+    inc dword ptr [rip + au_seq]
+    xor eax, eax
+    EPILOGUE
+
+# au_fetched(): the registry's fetch a start waited for is over: the download, or why not
+au_fetched:
+    cmp dword ptr [rip + au_state], AU_FETCH
+    je 1f
+    ret
+1:  PROLOGUE
+    cmp byte ptr [rip + ar_error], 0
+    je 2f
+    lea rdi, [rip + ar_sb]      # no registry: nothing says where the agent is had
+    call sb_clear
+    lea rdi, [rip + ar_sb]
+    lea rsi, [rip + .Le_auto_reg]
+    call sb_push_cstr
+    lea rdi, [rip + ar_sb]
+    lea rsi, [rip + ar_error]
+    call sb_push_cstr
+    lea rdi, [rip + ar_sb]
+    mov esi, ')'
+    call sb_push_byte
+    lea rdi, [rip + ar_sb]
+    xor esi, esi
+    call sb_push_byte
+    lea rdi, [rip + au_err]
+    mov rsi, [rip + ar_sb + SB_ptr]
+    mov edx, 320
+    call au_copy
+    mov dword ptr [rip + au_state], AU_FAILED
+    inc dword ptr [rip + au_seq]
+    EPILOGUE
+2:  lea rdi, [rip + au_name]
+    lea rsi, [rip + au_prog]
+    call au_match
+    cmp rax, -1
+    jne 3f
+    mov dword ptr [rip + au_state], AU_IDLE     # not the registry's: the start says the program is missing
+    inc dword ptr [rip + au_seq]
+    EPILOGUE
+3:  mov rdi, rax
+    call au_install
     EPILOGUE
 .endif
+
+# FN acpreg_auto(name cstr, program cstr) -> eax 1 when the registry's download of the config's agent NAME is
+#   under way (or the registry's fetch before it, or another download this one waits for): acpreg_auto_poll
+#   says when it is over; 0 when the registry has none for this system (the cached copy; one missing or over
+#   an hour old is fetched first, at most once in AU_AGAIN seconds)
+FN acpreg_auto
+.ifdef WINDOWS
+    xor eax, eax
+    ret
+.else
+    PROLOGUE
+    mov r12, rdi
+    mov r13, rsi
+    cmp dword ptr [rip + au_state], AU_FETCH
+    je 7f
+    cmp qword ptr [rip + ar_irow], -1
+    jne 7f
+    mov dword ptr [rip + au_state], AU_IDLE     # an earlier failure is this start's to try again
+    call ar_ensure
+    lea rdi, [rip + au_name]
+    mov rsi, r12
+    mov edx, 64
+    call au_copy
+    lea rdi, [rip + au_prog]
+    mov rsi, r13
+    mov edx, 128
+    call au_copy
+    mov byte ptr [rip + au_err], 0
+    mov rdi, r12
+    mov rsi, r13
+    call au_match
+    cmp rax, -1
+    je 1f
+    mov rdi, rax
+    call au_install
+    EPILOGUE
+1:  call time_now
+    mov rbx, rax
+    sub rax, [rip + au_at]
+    cmp rax, AU_AGAIN
+    jb 8f
+    mov rax, [rip + ar_fetched]
+    test rax, rax
+    jz 2f
+    mov rcx, rbx
+    sub rcx, rax
+    cmp rcx, AR_AGE
+    jb 8f
+2:  cmp dword ptr [rip + ar_busy], 0
+    jne 3f
+    call spawn_fetch
+    test eax, eax
+    jz 8f
+3:  mov [rip + au_at], rbx
+    mov dword ptr [rip + au_state], AU_FETCH
+    inc dword ptr [rip + au_seq]
+7:  mov eax, 1
+    EPILOGUE
+8:  xor eax, eax
+    EPILOGUE
+.endif
+
+# FN acpreg_auto_poll(name cstr) -> eax 0 while it is under way; 1 when it is over: the start goes again (the
+#   agent's command is the download's now, or the registry has no such agent and the start says so); 2 when
+#   NAME's download failed (once: acpreg_auto_err says why)
+FN acpreg_auto_poll
+    PROLOGUE
+    mov rbx, rdi
+    xor eax, eax
+    cmp dword ptr [rip + au_state], AU_FETCH
+    je 9f
+    cmp dword ptr [rip + au_state], AU_INSTALL
+    je 9f
+    cmp qword ptr [rip + ar_irow], -1
+    jne 9f
+    cmp dword ptr [rip + au_state], AU_FAILED
+    jne 8f
+    mov rdi, rbx
+    lea rsi, [rip + au_name]
+    call strcmp_eq
+    test eax, eax
+    jz 8f
+    mov dword ptr [rip + au_state], AU_IDLE
+    mov eax, 2
+    EPILOGUE
+8:  mov eax, 1
+9:  EPILOGUE
+
+# FN acpreg_auto_err() -> rax cstr: why the last download a start asked for failed
+FN acpreg_auto_err
+    lea rax, [rip + au_err]
+    ret
+
+# FN acpreg_auto_label() -> rax cstr what the wait is for now ("Reading the agent registry", "Downloading Devin
+#   4.1 / 9.8 MB", "Verifying Devin"), edx a count that moves when the words do
+FN acpreg_auto_label
+    PROLOGUE
+    lea rdi, [rip + au_lsb]
+    call sb_clear
+    lea rsi, [rip + .Lt_auto_reg]
+    cmp dword ptr [rip + au_state], AU_FETCH
+    je 7f
+    mov rdi, [rip + ar_irow]
+    call row_at
+    mov rbx, rax
+    lea rsi, [rip + .Lt_auto_down]
+    test rbx, rbx
+    jz 7f
+    cmp dword ptr [rbx + AR_state], ARS_VERIFY
+    jne 1f
+    lea rsi, [rip + .Lt_auto_verify]
+1:  lea rdi, [rip + au_lsb]
+    call sb_push_cstr
+    lea rdi, [rip + au_lsb]
+    mov esi, ' '
+    call sb_push_byte
+    RSTR rbx, ARF_NAME
+    lea rdi, [rip + au_lsb]
+    mov rsi, rax
+    call sb_push
+    cmp dword ptr [rbx + AR_state], ARS_VERIFY
+    je 8f
+    cmp qword ptr [rip + ar_igot], 0
+    je 8f
+    lea rdi, [rip + au_lsb]
+    mov esi, ' '
+    call sb_push_byte
+    lea rdi, [rip + au_lsb]
+    mov rsi, [rip + ar_igot]
+    call push_mb
+    cmp qword ptr [rip + ar_itotal], 0
+    je 2f
+    lea rdi, [rip + au_lsb]
+    lea rsi, [rip + .Lt_auto_of]
+    call sb_push_cstr
+    lea rdi, [rip + au_lsb]
+    mov rsi, [rip + ar_itotal]
+    call push_mb
+2:  lea rdi, [rip + au_lsb]
+    lea rsi, [rip + .Lt_auto_mb]
+    call sb_push_cstr
+    jmp 8f
+7:  lea rdi, [rip + au_lsb]
+    call sb_push_cstr
+8:  lea rdi, [rip + au_lsb]
+    xor esi, esi
+    call sb_push_byte
+    mov rax, [rip + au_lsb + SB_ptr]
+    mov edx, [rip + au_seq]
+    EPILOGUE
 
 # ---------------- the page: small pieces ----------------
 
@@ -3288,7 +3600,7 @@ detail_facts:
     mov r15, rdx
     cmp dword ptr [rbx + AR_kind], ARK_BIN
     jne 71f
-    lea rdi, [rip + ar_sb]      # "…/flint/agents/ID/VERSION/" before the program
+    lea rdi, [rip + ar_sb]      # "~/.flint/agents/ID/VERSION/" before the program
     lea rsi, [rip + .Lt_folder]
     call sb_push_cstr
     RSTR rbx, ARF_ID
@@ -4159,12 +4471,16 @@ c_print:
 
 .section .rodata
 .Lenv_state: .asciz "XDG_STATE_HOME"
-.Lenv_data: .asciz "XDG_DATA_HOME"
+.Le_auto_reg: .asciz "the ACP registry could not be read ("
+.Lt_auto_reg: .asciz "Reading the agent registry"
+.Lt_auto_down: .asciz "Downloading"
+.Lt_auto_verify: .asciz "Verifying"
+.Lt_auto_of: .asciz " / "
+.Lt_auto_mb: .asciz " MB"
 .Lenv_home: .asciz "HOME"
 .Llocal_state: .asciz "/.local/state"
-.Llocal_share: .asciz "/.local/share"
 .Lslash_flint: .asciz "/flint/"
-.Lslash_agents: .asciz "/flint/agents"
+.Lslash_agents: .asciz "/.flint/agents"
 .Lcache_reg: .asciz "acp-registry.json"
 .Lcache_mx: .asciz "acp-matrix.json"
 .Lenv_reg: .asciz "FLINT_ACP_REGISTRY"
@@ -4272,7 +4588,7 @@ c_print:
 .Lt_of: .asciz " / "
 .Lt_mb: .asciz " MB"
 .Lt_published: .asciz "Published by "
-.Lt_folder: .asciz "\342\200\246/flint/agents/"
+.Lt_folder: .asciz "~/.flint/agents/"
 .Lt_sha_tail: .asciz "\342\200\246, checked before it runs"
 .Lt_unchecked: .asciz "Not in the registry's nightly check"
 .Lt_starts: .asciz "\342\234\223 starts  "

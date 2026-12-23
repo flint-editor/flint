@@ -35,7 +35,7 @@
 .equ LABEL_MAX, 64              # characters of the label
 .equ VERBS_MAX, 256             # verbs counted at most
 .equ OV_MAX, 8                  # sessions with words of their driver's at once
-.equ OV_TEXT, 48
+.equ OV_TEXT, 64
 .equ CURSOR_CP, 0x258c          # "▌"
 
 .data
@@ -106,6 +106,8 @@ works:
     jne 1f
     cmp dword ptr [rcx + AL_state], ALS_STARTING
     jne 9f
+    test dword ptr [rcx + AL_flags], ALF_DLWAIT    # its agent is being downloaded: the line says how far
+    jnz 1f
     cmp qword ptr [rcx + AL_queue + VEC_len], 0
     je 9f
 1:  mov eax, 1

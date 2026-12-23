@@ -103,9 +103,16 @@ lists, with a search and filters (added or not, npx, uvx or a download, sign-in 
 terminal). An agent's details say how flint runs it, how it signs in and what the registry's nightly
 check found (whether it starts; resume, session list, fork, model choice). **Add** writes `acp.NAME` for
 you: an npx or uvx agent at once; a download for your system is fetched, checked against the
-registry's sha256 and unpacked into `~/.local/share/flint/agents/ID/VERSION` first (macOS and Linux),
-and a newer version in the registry shows **Update**. The registry is fetched when the page opens and
+registry's sha256 and unpacked into `~/.flint/agents/ID/VERSION` first (macOS and Linux),
+and a newer version in the registry shows **Update**, which moves the agent to it in the same folder. The registry is fetched when the page opens and
 its copy is over an hour old, or on **Refresh**; without a network the last copy serves.
+
+An agent whose program is not on this machine is downloaded the same way when a thread of it starts:
+with `acp.devin = devin acp` and no `devin` on the `PATH`, flint looks the agent up in the registry (by
+its config name, or the program's name), downloads it into `~/.flint/agents`, makes that its command
+and starts the thread. The thread says how far the download is ("Downloading Devin 41.0 / 98.2 MB");
+if the registry cannot be read or the download fails, the thread's error says why, with **Retry**. An
+agent the registry has no download of is reported missing, as before.
 
 **+ NAME** opens a new conversation: write the first prompt in the box and press Enter. The reply
 streams in as Markdown (headings, lists, tables, code with highlighting), with the agent's thinking,
@@ -449,7 +456,8 @@ Every command is in the Command Palette and can be bound in `[keys]`.
 | **Agents: Show Logs** | |
 
 **Agents: Show Logs** opens a tab with what the agents' programs did: when each started, became
-ready, worked, waited, ended, and why one failed.
+ready, worked, waited, ended, and why one failed. In the Agents view the log (like any Markdown page)
+opens as a tab in the view's centre, the thread's tab beside it; closing it shows the thread again.
 
 ### Claude Code in the terminal
 
