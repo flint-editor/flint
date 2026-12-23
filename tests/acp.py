@@ -938,15 +938,27 @@ class PickerTest(AcpCase):
         self.command(f'shot {shot}')
         return self.command('print-menu').splitlines()
 
-    def test_no_agent_offers_the_well_known_ones(self):
-        self.start(agents='')
+    def test_no_agent_offers_the_well_known_ones_found_here(self):
+        """only the well-known agents whose program is on the PATH are listed: goose by its command's first
+        word, Gemini CLI (an npx adapter) by the CLI it drives; the rest are under More agents"""
+        bin = self.work / 'agentbin'
+        bin.mkdir()
+        for name in ('goose', 'gemini'):
+            (bin / name).write_text('#!/bin/sh\n')
+            (bin / name).chmod(0o755)
+        self.start(agents='', env={'PATH': f'{bin}{os.pathsep}/usr/bin:/bin'})
         self.assertEqual(self.command('print-acp-pick').splitlines()[0], 'agents=0 pick=-')
         self.command('acp-pick menu')
         menu = self.menu()
-        self.assertEqual(menu, ['ADD AN AGENT', 'Claude Agent', 'Codex', 'Gemini CLI', 'GitHub Copilot', 'Cursor',
-                                'OpenCode', 'Cline', 'Devin', 'Qwen Code', 'Grok', 'Kimi Code', 'Goose', 'Kiro',
-                                'Junie', 'Mistral Vibe', 'Antigravity', 'More agents\u2026', 'Custom command\u2026', '-',
+        self.assertEqual(menu, ['ADD AN AGENT', 'Gemini CLI', 'Goose', 'More agents\u2026', 'Custom command\u2026', '-',
                                 'Agent settings'])
+        self.command('key Escape')
+
+    def test_no_agent_here_offers_more_agents_alone(self):
+        self.start(agents='', env={'PATH': '/usr/bin:/bin'})
+        self.command('acp-pick menu')
+        self.assertEqual(self.menu(), ['More agents\u2026', 'Custom command\u2026', '-', 'Agent settings'])
+        self.command('key Escape')
         self.command('key Escape')
         self.command('acp-pick preset opencode')        # into the config, picked, a thread of it opens
         self.assertIn('acp.opencode = opencode acp', self.config.read_text(encoding='utf-8'))
