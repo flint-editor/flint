@@ -772,6 +772,10 @@ FN font_bold
     mov rdi, rbx                # no weight axis: its family's Bold file
     call bold_file
     test rax, rax
+    jnz 7f
+    mov rdi, rbx                # nor that: a system font's bold
+    call sys_bold
+    test rax, rax
     jz 8f
 7:  mov [rbx + FONT_bold], rax
     mov dword ptr [rbx + FONT_boldst], 2
@@ -845,9 +849,121 @@ bold_file:
 9:  xor eax, eax
     EPILOGUE
 
+# sys_bold(font) -> FONT* or 0: the bold of a system font, for a font with no bold of its own or beside
+#   it: a fixed-width one for a fixed-width font ("i" as wide as "M"), else a proportional one; the first
+#   of sysb_mono or sysb_prop that loads, read once. A fixed-width one is marked (FONT_boldst 3) so that
+#   face_bold makes its glyphs as wide as the font's cell.
+sys_bold:
+    PROLOGUE 16
+    mov rbx, rdi
+    mov esi, 'i'
+    call font_glyph_index
+    mov rdi, rbx
+    mov esi, eax
+    call font_advance
+    mov r12d, eax
+    mov rdi, rbx
+    mov esi, 'M'
+    call font_glyph_index
+    mov rdi, rbx
+    mov esi, eax
+    call font_advance
+    xor r13d, r13d              # 0 fixed-width, 1 proportional
+    cmp eax, r12d
+    je 1f
+    mov r13d, 1
+1:  lea rax, [rip + sysb_state]
+    cmp byte ptr [rax + r13], 0
+    jne 8f
+    mov byte ptr [rax + r13], 1
+    lea r14, [rip + sysb_mono]
+    test r13d, r13d
+    jz 2f
+    lea r14, [rip + sysb_prop]
+2:  mov rdi, [r14]
+    test rdi, rdi
+    jz 8f
+    mov r15d, [r14 + 8]         # its face in a collection
+    add r14, 16
+.ifdef WINDOWS
+    call win_read_font
+.else
+    call file_read_all
+.endif
+    test rax, rax
+    jz 2b
+    mov [rsp], rax
+    mov rdi, rax
+    mov rsi, rdx
+    mov edx, r15d
+    call font_load_face
+    test rax, rax
+    jnz 3f
+    mov rdi, [rsp]
+    call mem_free
+    jmp 2b
+3:  mov [rsp + 8], rax
+    mov rdi, rax
+    mov esi, 700
+    call font_variant
+    test rax, rax
+    jnz 4f
+    mov rax, [rsp + 8]          # no weight axis: a Bold file as it is
+4:  mov ecx, 1
+    test r13d, r13d
+    jnz 5f
+    mov ecx, 3
+5:  mov [rax + FONT_boldst], ecx
+    lea rcx, [rip + sysb_font]
+    mov [rcx + r13*8], rax
+8:  lea rcx, [rip + sysb_font]
+    mov rax, [rcx + r13*8]
+    EPILOGUE
+
 .section .rodata
 .Lbf_bold: .asciz "-Bold"
+.p2align 3
+# a path and its face: fonts with a weight axis, or the Bold file of a family
+sysb_mono:
+.ifdef WINDOWS
+    .quad .Lsb_w1, 0, .Lsb_w2, 0, 0
+.else
+.ifdef MACOS
+    .quad .Lsb_m1, 0, .Lsb_m2, 1, 0
+.else
+    .quad .Lsb_l1, 0, .Lsb_l2, 0, .Lsb_l3, 0, .Lsb_l4, 0, 0
+.endif
+.endif
+sysb_prop:
+.ifdef WINDOWS
+    .quad .Lsb_w3, 0, .Lsb_w4, 0, 0
+.else
+.ifdef MACOS
+    .quad .Lsb_m3, 0, .Lsb_m4, 0, 0
+.else
+    .quad .Lsb_l5, 0, .Lsb_l6, 0, .Lsb_l7, 0, .Lsb_l8, 0, 0
+.endif
+.endif
+.Lsb_w1: .asciz "Fonts/consolab.ttf"
+.Lsb_w2: .asciz "Fonts/courbd.ttf"
+.Lsb_w3: .asciz "Fonts/segoeuib.ttf"
+.Lsb_w4: .asciz "Fonts/arialbd.ttf"
+.Lsb_m1: .asciz "/System/Library/Fonts/SFNSMono.ttf"
+.Lsb_m2: .asciz "/System/Library/Fonts/Menlo.ttc"
+.Lsb_m3: .asciz "/System/Library/Fonts/SFNS.ttf"
+.Lsb_m4: .asciz "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
+.Lsb_l1: .asciz "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"
+.Lsb_l2: .asciz "/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf"
+.Lsb_l3: .asciz "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf"
+.Lsb_l4: .asciz "/usr/share/fonts/liberation-mono/LiberationMono-Bold.ttf"
+.Lsb_l5: .asciz "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+.Lsb_l6: .asciz "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"
+.Lsb_l7: .asciz "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
+.Lsb_l8: .asciz "/usr/share/fonts/liberation-sans/LiberationSans-Bold.ttf"
 .bss
+.p2align 3
+sysb_font: .zero 16             # sys_bold's: fixed-width, proportional
+sysb_state: .zero 2             #   1 once looked for
 bf_path: .zero 4100
 .text
 
@@ -882,7 +998,23 @@ FN face_bold
     mov rsi, r12
     mov edx, [rbx + FACE_px]
     call face_init
-    mov [rip + g_face_gen], r14d
+    mov dword ptr [r13 + FACE_xsq], 0
+    cmp dword ptr [r12 + FONT_boldst], 3    # a system font's bold (sys_bold): narrowed or widened to
+    jne 21f                                 #   this face's cell, so columns still line up
+    mov eax, [r13 + FACE_cellw]
+    mov ecx, [rbx + FACE_cellw]
+    test eax, eax
+    jz 21f
+    test ecx, ecx
+    jz 21f
+    cmp eax, ecx
+    je 21f
+    cvtsi2ss xmm0, ecx          # its glyphs as high as the font's, and as wide as its cell
+    cvtsi2ss xmm1, eax
+    divss xmm0, xmm1
+    movss [r13 + FACE_xsq], xmm0
+    mov [r13 + FACE_cellw], ecx
+21: mov [rip + g_face_gen], r14d
     mov eax, [rbx + FACE_oblique]
     mov [r13 + FACE_oblique], eax
     mov eax, [rbx + FACE_embolden]

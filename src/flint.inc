@@ -428,6 +428,8 @@ F FACE_ascii, 1024  # fast path GL* for cp < 128
 F FACE_embolden, 4
 F FACE_oblique, 4       # views group: glyphs sheared right (Markdown emphasis), 0 upright
 F FACE_boldf, 8         # face_bold: its font's bold instance at its size, made when first asked (0)
+F FACE_xsq, 4           # float: its glyphs this much as wide (a system font's bold in another font's cell), 0 as drawn
+F FACE_xpad, 4
 ENDSTRUCT FACE_SIZE
 
 # ---- event loop fd watchers ----
