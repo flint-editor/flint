@@ -1704,6 +1704,8 @@ ck_text_input_focus:
     je 1f
     cmp ecx, FOCUS_SCM
     je 1f
+    cmp ecx, FOCUS_DIFFNOTE
+    je 1f
     cmp ecx, FOCUS_AGENT_INPUT
     je 1f
     xor eax, eax

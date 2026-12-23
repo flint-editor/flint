@@ -1853,6 +1853,8 @@ ENDSTRUCT TF_SIZE
     FEATURE FEAT_DAP_ADAPTERS, "dap-adapters", 0  # dap-adapters; flint sends 0 dap-action (lspsrv.s)
     FEATURE FEAT_LSP_PROCESSES, "lsp-processes", 0    # rows of either list may name pid, log, types
     FEATURE FEAT_DIFF_NOTES, "diff-notes", 0      # flint-personal: diff-notes on git-diff-open's views; diff-note, diff-comment events (diffnotes.s)
+    FEATURE FEAT_DIFF_COMPOSE, "diff-compose", 0  # flint-personal: a comment on a diff's lines is written in a box under them; diff-comment-text (diffnotes.s)
+    FEATURE FEAT_PICTURE_BOLD, "picture-bold", 0  # flint-personal: a picture's text sizes small-bold, normal-bold, large-bold, mono-bold (extview.s)
 .endm
 # extproto.s sets FEATURE_NAMES and expands the list again as its name table
 .macro FEATURE sym, name, asks
@@ -2324,6 +2326,7 @@ ENDSTRUCT VW_SIZE
 .equ FOCUS_LSP_SEARCH, 70       # the Language Servers page's Browse search (lsppage.s)
 .equ FOCUS_CS_HEX, 71           # the Color Scheme page's picker fields (cspage.s)
 .equ FOCUS_ACPREG_SEARCH, 72    # the Add an agent page's search (acpreg.s)
+.equ FOCUS_DIFFNOTE, 73         # the comment box under a diff's lines (diffnotes.s)
 # an entry of the flint extensions index (extindexfile.s): pointers to cstrs, 0 when absent
 STRUCT
 F XI_name, 8                    # "owner/name"
