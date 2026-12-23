@@ -408,7 +408,8 @@ F FONT_gvar, 8
 F FONT_coord, 8         # an instance's normalized coordinates (floats, one an axis), 0 the default
 F FONT_naxes, 4
 F FONT_boldst, 4        # font_bold: 0 not asked, 1 none, 2 FONT_bold
-F FONT_bold, 8          # its bold instance (wght 700)
+F FONT_bold, 8          # its bold instance (wght 700), or its family's Bold file (bold_file)
+F FONT_path, 8          # the file it was read from (font_cached), 0 a built-in one
 ENDSTRUCT FONT_SIZE
 
 # font at a pixel size
@@ -427,6 +428,8 @@ F FACE_ascii, 1024  # fast path GL* for cp < 128
 F FACE_embolden, 4
 F FACE_oblique, 4       # views group: glyphs sheared right (Markdown emphasis), 0 upright
 F FACE_boldf, 8         # face_bold: its font's bold instance at its size, made when first asked (0)
+F FACE_xsq, 4           # float: its glyphs this much as wide (a system font's bold in another font's cell), 0 as drawn
+F FACE_xpad, 4
 ENDSTRUCT FACE_SIZE
 
 # ---- event loop fd watchers ----

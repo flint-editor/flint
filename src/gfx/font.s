@@ -825,6 +825,11 @@ render_glyph:
     mov r13, rax
     lea eax, [r12 + 1]
     mov [r13 + GL_key], eax
+    lea eax, [r12 - 0xfe0e]     # the variation selectors that say text or picture, and the joiner
+    cmp eax, 1                  #   between pictures: nothing to draw and no room of their own
+    jbe .Lrg_done
+    cmp r12d, 0x200d
+    je .Lrg_done
     mov r14, [rbx + FACE_font]
     mov rdi, r14
     mov esi, r12d
@@ -882,7 +887,10 @@ render_glyph:
     xor edx, edx
 1:  movss xmm0, [r8 + rdx*4]
     mulss xmm0, xmm8
-    movss xmm1, [r9 + rdx*4]
+    cmp dword ptr [rbx + FACE_xsq], 0       # a face set in another's cell: that much as wide
+    je 12f
+    mulss xmm0, [rbx + FACE_xsq]
+12: movss xmm1, [r9 + rdx*4]
     mulss xmm1, xmm8
     cmp dword ptr [rbx + FACE_oblique], 0   # an oblique face: x moves right by 0.2 of y
     je 11f
@@ -945,7 +953,13 @@ render_glyph:
     mov rdi, rax
     call raster_end
 .Lrg_done:
-    mov rax, r13
+    cmp dword ptr [rbx + FACE_xsq], 0       # and its advance
+    je 13f
+    cvtsi2ss xmm0, dword ptr [r13 + GL_adv]
+    mulss xmm0, [rbx + FACE_xsq]
+    cvtss2si eax, xmm0
+    mov [r13 + GL_adv], eax
+13: mov rax, r13
     EPILOGUE
 
 # fallback_glyph(cp) -> rax FONT* and edx glyph id from the first system font that has cp, or 0

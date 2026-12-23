@@ -292,6 +292,8 @@ lay_x: .long 0
 lay_x0: .long 0
 lay_right: .long 0
 lay_face: .long 0               # the block's face
+cell_it0: .zero 4 * MD_COLS     # a document's table row: each cell's first item
+cell_bot: .zero 4 * MD_COLS     #   and the y under its text
 lay_color: .long 0
 lay_lineh: .long 0
 lay_base: .long 0
@@ -7088,7 +7090,24 @@ row_items:
     add eax, [r8 + rcx*4 - 4]
     sub eax, [rip + lay_x0]
     mov [rsp + 24], eax         # the table's width
-    mov eax, [rip + lay_x0]
+    # every other row of the body is tinted: a fill under its cells, as high as the row once that is known
+    mov dword ptr [rsp + 84], -1
+    mov dword ptr [rsp + 88], 0 # the cells laid out
+    cmp dword ptr [rbx + MDB_hdr], 0
+    jne 11f
+    mov eax, [rsp + 56]
+    sub eax, [rbx + MDB_tbl]
+    test eax, 1
+    jnz 11f
+    mov rax, [r15 + MD_items + VEC_len]
+    mov [rsp + 84], eax
+    mov edi, [rip + lay_x0]
+    mov esi, [rip + lay_y]
+    mov edx, [rsp + 24]
+    xor ecx, ecx
+    mov r8d, T_LINE_HL
+    call fill_item
+11: mov eax, [rip + lay_x0]
     mov [rsp + 76], eax
     mov eax, [rip + lay_right]
     mov [rsp + 80], eax
@@ -7123,15 +7142,23 @@ row_items:
 21: mov [rip + lay_x0], eax
     mov [rip + lay_right], edx
     mov eax, [rsp + 64]
-    add eax, [rip + g_mt + 4*MI_6]
+    add eax, [rip + g_mt + 4*MI_8]
     mov [rip + lay_y], eax
     mov rax, [r15 + MD_items + VEC_len]
     mov [rsp + 72], eax
+    mov ecx, [rsp + 4]          # where its items start, for the middle of the row below
+    lea rdx, [rip + cell_it0]
+    mov [rdx + rcx*4], eax
     mov edi, [rsp + 8]
     mov esi, r12d
     sub esi, edi
     call flow
     mov eax, [rip + lay_y]
+    mov ecx, [rsp + 4]
+    lea rdx, [rip + cell_bot]
+    mov [rdx + rcx*4], eax      # and where its text ends
+    inc ecx
+    mov [rsp + 88], ecx
     cmp eax, [rsp + 68]
     jle 22f
     mov [rsp + 68], eax
@@ -7140,10 +7167,13 @@ row_items:
     mov edx, [rsp + 20]
     shr edx, cl
     and edx, 3
-    jz 4f
-    mov eax, [rip + lay_y]
+    jnz 25f
+    cmp dword ptr [rbx + MDB_hdr], 0    # the head's cells are centered where the table says nothing
+    je 4f
+    mov edx, 1
+25: mov eax, [rip + lay_y]
     sub eax, [rsp + 64]
-    sub eax, [rip + g_mt + 4*MI_6]
+    sub eax, [rip + g_mt + 4*MI_8]
     cmp eax, [rip + lay_lineh]
     jg 4f
     mov eax, [rip + lay_right]
@@ -7169,14 +7199,47 @@ row_items:
     mov [rip + lay_x0], eax
     mov eax, [rsp + 80]
     mov [rip + lay_right], eax
-    mov eax, [rsp + 68]         # the row's height: a line of text at least
+    # a cell shorter than its row: its text in the middle of the row
+    xor r12d, r12d
+65: cmp r12d, [rsp + 88]
+    jae 68f
+    lea rdx, [rip + cell_bot]
+    mov eax, [rsp + 68]
+    sub eax, [rdx + r12*4]
+    sar eax, 1
+    test eax, eax
+    jle 67f
+    lea rdx, [rip + cell_it0]
+    mov ecx, [rdx + r12*4]      # its items: up to the next cell's, the last one's to the end
+    mov r8, [r15 + MD_items + VEC_len]
+    lea r9d, [r12 + 1]
+    cmp r9d, [rsp + 88]
+    jae 66f
+    mov r8d, [rdx + r9*4]
+66: cmp ecx, r8d
+    jae 67f
+    imul r9, rcx, MDI_SIZE
+    add r9, [r15 + MD_items + VEC_ptr]
+    add [r9 + MDI_y], eax
+    inc ecx
+    jmp 66b
+67: inc r12d
+    jmp 65b
+68: mov eax, [rsp + 68]         # the row's height: a line of text at least
     sub eax, [rsp + 64]
     cmp eax, [rip + lay_lineh]
     jge 61f
     mov eax, [rip + lay_lineh]
 61: add eax, [rip + g_mt + 4*MI_6]
-    add eax, [rip + g_mt + 4*MI_6]
+    add eax, [rip + g_mt + 4*MI_4]
     mov [rsp + 16], eax
+    mov ecx, [rsp + 84]         # the tint is as high as the row
+    test ecx, ecx
+    js 69f
+    imul rcx, rcx, MDI_SIZE
+    add rcx, [r15 + MD_items + VEC_ptr]
+    mov [rcx + MDI_h], eax
+69:
     mov eax, [rsp + 64]
     mov [rip + lay_y], eax
     cmp dword ptr [rbx + MDB_hdr], 0    # the lines: over the first row, under each
