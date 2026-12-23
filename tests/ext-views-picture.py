@@ -117,6 +117,30 @@ class Pictures(ViewsBase):
         self.assertTrue(any(l.startswith('error ') and l.endswith('noview no such image') for l in log), log)
         self.assertTrue(oks)
 
+    def test_bold_text_is_heavier_than_plain(self):
+        """picture-bold: SIZE-bold draws the same text in the font's bold (or twice): more ink in its row"""
+        x, y = self.shown()
+        shot = self.work / 'shot.ppm'
+        self.run_editor(['view-show pic', 'wait 300', 'cmd viewfake.bold', 'wait 400', f'shot {shot.as_posix()}',
+                         'cmd viewfake.badsize', 'wait 300'])
+        parts = shot.read_bytes().split(b'\n', 3)
+        w = int(parts[1].split()[0])
+        px = parts[3]
+
+        def ink(top):
+            n = 0
+            for yy in range(y + top, y + top + 40):
+                for xx in range(x + 5, x + 290):
+                    off = (yy * w + xx) * 3
+                    n += 255 - px[off]
+            return n
+        plain, bold = ink(8), ink(58)
+        self.assertGreater(plain, 0)
+        self.assertGreater(bold, plain * 1.15, (plain, bold))
+        log = self.fake_log()
+        self.assertIn('0 features', ' '.join(l for l in log if 'picture-bold' in l))
+        self.assertTrue(any(l.startswith('error ') for l in log), log)     # a size that is no size: refused
+
     def test_bad_images_and_the_limit(self):
         self.run_editor(['cmd viewfake.badimg', 'cmd viewfake.imgs65', 'wait 800'])
         log = self.fake_log()

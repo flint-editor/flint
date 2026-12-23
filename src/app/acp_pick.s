@@ -31,6 +31,7 @@ next_icon: .long 0               # the next item's
 .p2align 3
 hints: .zero 8 * (PICK_MAX + NPRESET + 8)  # each item's text at its right (ctx_menu_hints)
 next_hint: .quad 0
+pick_env: .quad 0               # the user's environment, for finding the well-known agents' programs
 tf_name: .zero TF_SIZE           # the Add an agent dialog's fields
 tf_cmd: .zero TF_SIZE
 tf_env: .zero TF_SIZE           # Add MCP server: its environment variables, NAME=value a line each
@@ -135,6 +136,37 @@ item:
     inc qword ptr [rip + items_n]
 9:  ret
 
+# preset_here(preset) -> eax 1 when its program is found on the user's PATH: the command's first word, or
+#   for an adapter fetched by npx the CLI it drives, which is the preset's config name (codex, gemini)
+preset_here:
+    PROLOGUE 64
+    mov rbx, rdi
+    mov rsi, [rbx + 16]
+    mov rdi, [rbx]
+    cmp dword ptr [rsi], 0x2078706e     # "npx "
+    je 2f
+    xor ecx, ecx
+1:  movzx eax, byte ptr [rsi + rcx]
+    test eax, eax
+    jz 11f
+    cmp eax, ' '
+    je 11f
+    cmp ecx, 62
+    jae 11f
+    mov [rsp + rcx], al
+    inc ecx
+    jmp 1b
+11: mov byte ptr [rsp + rcx], 0
+    mov rdi, rsp
+2:  mov rsi, [rip + pick_env]
+    call uproc_which
+    test rax, rax
+    jz 9f
+    mov rdi, rax
+    call mem_free
+    mov eax, 1
+9:  EPILOGUE
+
 # FN acp_pick_frame()
 FN acp_pick_frame
     PROLOGUE
@@ -187,9 +219,12 @@ FN acp_pick_frame
     lea rdi, [rip + .Lline]
     xor esi, esi
     call item
-31: lea rdi, [rip + .Lh_add]
-    mov esi, 1
-    call item
+31: xor edi, edi                # the well-known ones whose program is on this machine: the rest are a
+    xor esi, esi                #   click away, under More agents
+    xor edx, edx
+    call uproc_env_make
+    mov [rip + pick_env], rax
+    xor r13d, r13d              # 1 once the heading is in
     xor r12d, r12d
 4:  cmp r12, NPRESET
     jae 6f
@@ -200,6 +235,17 @@ FN acp_pick_frame
     call acp_agent_named
     test rax, rax
     jnz 5f
+    mov rdi, r15
+    call preset_here
+    test eax, eax
+    jz 5f
+    test r13d, r13d
+    jnz 40f
+    mov r13d, 1
+    lea rdi, [rip + .Lh_add]
+    mov esi, 1
+    call item
+40:
     mov rdi, [r15]
     mov rsi, [r15 + 16]
     call acp_icon_of

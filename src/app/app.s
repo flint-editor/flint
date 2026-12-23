@@ -2443,10 +2443,16 @@ FN app_on_paste
     jnz 9f
     # the commit message keeps line breaks
     cmp dword ptr [rip + g_focus], FOCUS_SCM
-    jne 0f
+    jne 20f
     mov rdi, rbx
     mov rsi, r12
     call scm_paste
+    jmp 9f
+20: cmp dword ptr [rip + g_focus], FOCUS_DIFFNOTE   # a diff's comment box (diffnotes.s)
+    jne 0f
+    mov rdi, rbx
+    mov rsi, r12
+    call dnotes_paste
     jmp 9f
 0:  cmp dword ptr [rip + g_focus], FOCUS_AGENT_INPUT
     jne 5f
@@ -2513,6 +2519,8 @@ FN focused_field
     je quick_field              # an extension's quick input (quick.s)
     cmp eax, FOCUS_SCM
     je scm_field
+    cmp eax, FOCUS_DIFFNOTE
+    je dnotes_field             # a diff's comment box (diffnotes.s)
     cmp eax, FOCUS_PALETTE
     je palette_field
     cmp eax, FOCUS_PROMPT
@@ -2735,11 +2743,20 @@ FN app_on_key
     jnz 9f
     jmp .Lk_bind
 73: cmp eax, FOCUS_SCM
-    jne 74f
+    jne 735f
     mov edi, r12d
     mov esi, r13d
     mov edx, r14d
     call scm_key
+    test eax, eax
+    jnz 9f
+    jmp .Lk_bind
+735: cmp eax, FOCUS_DIFFNOTE     # a diff's comment box (diffnotes.s)
+    jne 74f
+    mov edi, r12d
+    mov esi, r13d
+    mov edx, r14d
+    call dnotes_key
     test eax, eax
     jnz 9f
     jmp .Lk_bind

@@ -107,6 +107,20 @@ FN diffsplit_owner
     xor eax, eax
 9:  ret
 
+# FN diffsplit_touch(): both sides are laid out again (diffnotes.s: the comment box's rows came or went)
+FN diffsplit_touch
+    sub rsp, 8
+    mov rdi, [rip + ds_left]
+    test rdi, rdi
+    jz 1f
+    call pres_touch
+1:  mov rdi, [rip + ds_right]
+    test rdi, rdi
+    jz 2f
+    call pres_touch
+2:  add rsp, 8
+    ret
+
 # FN diffsplit_focus() -> rax the side document the caret moved on last (the new side until one did), edx
 #   its side (diffnotes.s: Alt+C side by side)
 FN diffsplit_focus

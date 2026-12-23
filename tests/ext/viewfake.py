@@ -468,6 +468,11 @@ def on_command(name):
         request(f'progress-end {progs[-1]}')
     elif name == 'img' and views.get('pic'):
         vimage(png(2, 2, (255, 0, 0, 255)), lambda img: draw(views['pic'], f'image 0 0 40 40 {img}\n'))
+    elif name == 'bold' and views.get('pic'):      # a line of text, the same in bold under it
+        draw(views['pic'], 'rect 0 0 300 120 #ffffff\ntext 10 10 large left #000000 MMMMMMMM\n'
+                           'text 10 60 large-bold left #000000 MMMMMMMM\n')
+    elif name == 'badsize' and views.get('pic'):
+        draw(views['pic'], 'text 10 10 large-heavy left #000000 M\n')
     elif name == 'badimg':
         request('vimage', b'not an image at all')
     elif name == 'imgs65':
@@ -550,7 +555,7 @@ def main():
     if os.environ.get('VIEWFAKE_NOTIFY'):
         features += ' notify progress'
     if PIC:
-        features += ' views view-images' + ('' if PIC == 'nokeys' else ' view-keys')
+        features += ' views view-images picture-bold' + ('' if PIC == 'nokeys' else ' view-keys')
     if os.environ.get('VIEWFAKE_KEY_STATE'):
         features += ' view-key-state'
     if os.environ.get('VIEWFAKE_FORM'):
