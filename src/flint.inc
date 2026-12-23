@@ -3556,6 +3556,7 @@ ENDSTRUCT AL_SIZE
 .equ ALF_ASKAGAIN, 4096         # a start the user asked for: a cached "not signed in" is asked again
 .equ ALF_RESTART, 8192          # a prompt came while its program was ending: a new start when it is gone
 .equ ALF_ERRGONE, 16384         # the error block was dismissed (its "×"): until the next failure
+.equ ALF_DLWAIT, 262144         # a start waits for its agent's download from the ACP registry (acpreg_auto)
 .equ AL_QUEUE_MAX, 8            # prompts waiting for "ready" or for a turn's end (agentqueue.s)
 # AQ: a request the agent waits on (the plan's PR: that prefix is the Problems tab's)
 STRUCT

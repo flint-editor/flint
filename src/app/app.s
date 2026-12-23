@@ -3520,8 +3520,11 @@ FN app_render
     mov edx, [rsp + 44]
     mov ecx, [rsp + 48]
     sub ecx, eax
-    cmp dword ptr [rip + g_agview], 0   # the Agents view: the conversation alone, no tab strip
-    je .Lagv7
+    cmp dword ptr [rip + g_agview], 0   # the Agents view: the conversation alone, no tab strip (a page of
+    je .Lagv7                           #   text it keeps, the log, is drawn as a tab with the strip)
+    call agview_page
+    test eax, eax
+    jnz .Lagv7
     call agview_center
     jmp .Lagv8
 .Lagv7: call center_draw

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """The ACP registry's Add an agent page (acpreg.s): the registry and the nightly matrix read from file://
 URLs (FLINT_ACP_REGISTRY, FLINT_ACP_MATRIX), their rows, the filters and the search, Add for an npx, a
-uvx and a download agent (the sha256 checked, unpacked into flint's data folder), a download that does not
+uvx and a download agent (the sha256 checked, unpacked into ~/.flint/agents), a download that does not
 match, an update when the registry moves on, and the cached copy serving when the registry cannot be had.
-No network: the archives are made here."""
+A thread whose agent's program is missing downloads it from the registry by itself, and says so when that
+fails. No network: the archives are made here (the agent in them is tests/scripts/fake-acp.py)."""
 import hashlib
 import io
 import json
@@ -11,17 +12,19 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 EXE = Path(os.environ.get('FLINT_TEST_EXE', ROOT / 'build/flint')).resolve()
-PLATFORMS = ('darwin-aarch64', 'linux-x86_64', 'windows-x86_64')
+PLATFORMS = ('darwin-aarch64', 'darwin-x86_64', 'linux-x86_64', 'linux-aarch64', 'windows-x86_64')
+FAKE = ROOT / 'tests/scripts/fake-acp.py'
 
 
 def archive(path, name='fake-agent'):
-    data = b'#!/bin/sh\necho fake agent\n'
+    data = ('#!/bin/sh\nexec "%s" "%s"\n' % (sys.executable, FAKE)).encode()
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode='w:gz') as tar:
         info = tarfile.TarInfo(name)
@@ -53,7 +56,7 @@ class Registry(unittest.TestCase):
              'capabilities': {'loadSession': True}},
         ]}))
         self.env = dict(os.environ, HOME=str(self.home), XDG_CONFIG_HOME=str(self.home / 'config'),
-                        XDG_STATE_HOME=str(self.home / 'state'), XDG_DATA_HOME=str(self.home / 'data'),
+                        XDG_STATE_HOME=str(self.home / 'state'),
                         FLINT_ACP_REGISTRY=(self.srv / 'registry.json').as_uri(),
                         FLINT_ACP_MATRIX=(self.srv / 'matrix.json').as_uri())
 
@@ -84,10 +87,12 @@ class Registry(unittest.TestCase):
             {'id': 'no-name'},
         ]}))
 
-    def run_editor(self, actions, env=None, size='1200x800'):
-        """a narrow tab at 1200x800 (the sidebar and the agents panel take the rest); a wide one at 1920x1080"""
+    def run_editor(self, actions, env=None, size='1200x800', page=True):
+        """a narrow tab at 1200x800 (the sidebar and the agents panel take the rest); a wide one at 1920x1080;
+        page: the Add an agent page is opened first (which fetches the registry)"""
         script = self.work / 'actions.rsc'
-        script.write_text('\n'.join(['acp-registry', 'wait 3000', *actions, 'quit']) + '\n')
+        first = ['acp-registry', 'wait 3000'] if page else []
+        script.write_text('\n'.join([*first, *actions, 'quit']) + '\n')
         result = subprocess.run([str(EXE), str(self.proj), '--headless', size, '--scale', '1',
                                  '--script', str(script)], env=env or self.env, capture_output=True,
                                 timeout=90)
@@ -156,11 +161,11 @@ class Registry(unittest.TestCase):
         rows = self.agents(out)
         self.assertIn(' added ', rows['amp-acp'])
         self.assertNotIn(' update', rows['amp-acp'])
-        folder = self.home / 'data/flint/agents/amp-acp/0.13.0'
+        folder = self.home / '.flint/agents/amp-acp/0.13.0'
         self.assertTrue((folder / 'fake-agent').exists())
         self.assertFalse(Path(str(folder) + '.part').exists())
         self.assertIn('acp.amp = %s/fake-agent serve' % folder, self.config())
-        self.assertIn('fact Command: …/flint/agents/amp-acp/0.13.0/fake-agent serve', out)
+        self.assertIn('fact Command: ~/.flint/agents/amp-acp/0.13.0/fake-agent serve', out)
         self.assertIn('fact Sign-in: In a terminal', out)
         self.assertTrue(any(l.startswith('fact Works with flint: ✓ starts  ✓ resume  ✓ session list  ✗ fork')
                             for l in out), out)
@@ -173,7 +178,7 @@ class Registry(unittest.TestCase):
         self.assertIn(' add failed ', rows['bad-bin'])
         self.assertIn('button Retry at=', '\n'.join(out))
         self.assertNotIn('acp.bad-bin', self.config())
-        folder = self.home / 'data/flint/agents/bad-bin/1.0.0'
+        folder = self.home / '.flint/agents/bad-bin/1.0.0'
         self.assertFalse(folder.exists())                           # nothing kept, the download neither
         self.assertFalse(Path(str(folder) + '.part').exists())
 
@@ -238,10 +243,77 @@ class Registry(unittest.TestCase):
         self.assertTrue(any(l.startswith('entry chosen amp-acp at=') for l in last), last)
         for card in ('HOW FLINT RUNS IT', 'WORKS WITH FLINT', 'SIGN-IN', 'ONCE ADDED'):
             self.assertIn('card ' + card, last)
-        self.assertIn('fact Command: \u2026/flint/agents/amp-acp/0.13.0/fake-agent serve', last)
+        self.assertIn('fact Command: ~/.flint/agents/amp-acp/0.13.0/fake-agent serve', last)
         self.assertIn('fact Sign-in: In a terminal', last)
         out = self.run_editor(['acp-registry-search fast', 'wait 100', 'print-acp-registry'], size='1920x1080')
         self.assertIn('selected fast-agent', out)                    # the chosen one stays one the search leaves
+
+
+    # ---- a thread whose agent's program is not on this machine ----
+
+    def agents_config(self, lines):
+        (self.home / 'config/flint/config').write_text(
+            '[updates]\ncheck = false\n[files]\nrestore_session = false\nrestore_project = false\n'
+            '[agents]\n' + lines)
+
+    @unittest.skipIf(os.name == 'nt', 'downloads: macOS and Linux')
+    def test_a_thread_downloads_its_missing_agent_and_starts(self):
+        self.agents_config('acp.amp = amp-acp serve\n')              # no such program here
+        out = self.run_editor(['agent-new acp', 'agent-prompt hello', 'wait-agent ready 20000',
+                               'print-agent-rows content', 'print-agent-spinner'], page=False)
+        folder = self.home / '.flint/agents/amp-acp/0.13.0'
+        self.assertTrue((folder / 'fake-agent').exists())           # the registry was fetched, then the agent
+        self.assertTrue((self.home / 'state/flint/acp-registry.json').exists())
+        self.assertIn('acp.amp = %s/fake-agent serve' % folder, self.config())
+        self.assertEqual(self.config().count('acp.amp'), 1)         # the same agent, its command the download's
+        text = '\n'.join(out)
+        self.assertIn('text # Hello', text)                         # the prompt that waited was answered
+        self.assertNotIn('was not found', text)
+        self.assertNotIn('Downloading', text)                       # the spinner's words went with the wait
+
+    @unittest.skipIf(os.name == 'nt', 'downloads: macOS and Linux')
+    def test_the_thread_says_how_far_the_download_is(self):
+        self.agents_config('acp.amp = amp-acp serve\n')
+        slow = self.work / 'bin'
+        slow.mkdir()
+        (slow / 'curl').write_text('#!/bin/sh\nsleep 3\nexec /usr/bin/curl "$@"\n')
+        (slow / 'curl').chmod(0o755)
+        env = dict(self.env, PATH='%s%s%s' % (slow, os.pathsep, self.env['PATH']))
+        out = self.run_editor(['agent-new acp', 'wait 1500', 'print-agent-spinner', 'print-agents'],
+                              env=env, page=False)
+        text = '\n'.join(out)
+        self.assertIn('label=Reading_the_agent_registry', text)
+        self.assertIn('shown=1 ', text)                             # with no prompt waiting too
+        self.assertNotIn('was not found', text)
+
+    @unittest.skipIf(os.name == 'nt', 'downloads: macOS and Linux')
+    def test_a_failed_download_is_an_error_in_the_thread(self):
+        self.agents_config('acp.bad-bin = bad-bin\n')
+        out = self.run_editor(['agent-new acp', 'wait 6000', 'print-agent-error', 'print-agent-input', 'print-agents'],
+                              page=False)
+        text = '\n'.join(out)
+        self.assertIn('bad-bin could not be downloaded from the ACP registry: the download does not match '
+                      'its sha256. Retry, or install bad-bin yourself and change its command in the config '
+                      'file ([agents] acp.bad-bin = command).', text)
+        self.assertIn('acp.bad-bin = bad-bin\n', self.config())     # the config is as it was
+        self.assertFalse((self.home / '.flint/agents/bad-bin').exists() and
+                         any((self.home / '.flint/agents/bad-bin').iterdir()))
+
+    @unittest.skipIf(os.name == 'nt', 'downloads: macOS and Linux')
+    def test_no_registry_is_an_error_in_the_thread(self):
+        self.agents_config('acp.amp = amp-acp serve\n')
+        env = dict(self.env, FLINT_ACP_REGISTRY=(self.srv / 'gone.json').as_uri())
+        out = self.run_editor(['agent-new acp', 'wait 4000', 'print-agent-error', 'print-agent-input'], env=env, page=False)
+        self.assertIn('amp could not be downloaded from the ACP registry: the ACP registry could not be read '
+                      '(the registry could not be downloaded). Retry, or install amp yourself',
+                      '\n'.join(out))
+
+    def test_an_agent_the_registry_lacks_is_missing_as_before(self):
+        self.agents_config('acp.mine = my-own-agent --acp\n')
+        out = self.run_editor(['agent-new acp', 'wait 4000', 'print-agent-error', 'print-agent-input'], page=False)
+        text = '\n'.join(out)
+        self.assertIn('my-own-agent was not found. Install it, or change the command of mine', text)
+        self.assertNotIn('could not be downloaded', text)
 
 
 if __name__ == '__main__':

@@ -36,9 +36,12 @@ class AcpCase(unittest.TestCase):
         self.config.parent.mkdir(parents=True)
         self.fake_log = self.work / 'fake-acp.log'
         base = {k: v for k, v in os.environ.items() if not k.startswith(('CLAUDE', 'ANTHROPIC'))}
+        registry = self.work / 'acp-registry.json'          # no agent to download: a missing program is
+        registry.write_text('{"version": "1.0.0", "agents": []}', encoding='utf-8')     # never fetched
         self.env = dict(base, HOME=str(self.work), XDG_CONFIG_HOME=str(self.work / 'config'),
                         XDG_STATE_HOME=str(self.work / 'state'), GIT_CONFIG_NOSYSTEM='1', TERM='dumb',
-                        FAKE_ACP_LOG=str(self.fake_log))
+                        FAKE_ACP_LOG=str(self.fake_log), FLINT_ACP_REGISTRY=registry.as_uri(),
+                        FLINT_ACP_MATRIX=(self.work / 'acp-matrix.json').as_uri())
         self.process = self.client = self.reader = None
 
     def tearDown(self):
@@ -570,6 +573,22 @@ class AgentsViewTest(AcpCase):
         self.assertIn('agview off', self.command('print-agview'))
         self.assertIn('*a.txt', self.command('print-tabs'))
 
+    def test_show_log_is_a_tab_in_the_view(self):
+        self.BASE = self.BASE.replace('[ui]\n', '[ui]\nagents_view = true\n')
+        self.start()
+        self.command('wait 100')
+        self.command('cmd agents_show_logs')
+        self.command('wait 100')
+        self.assertIn('agview on', self.command('print-agview'))    # the view stays: the log is its tab
+        tabs = self.command('print-tabs').strip()
+        self.assertIn('New thread', tabs)
+        self.assertRegex(tabs, r'\*[^|]*[Ll]og')                    # in front, the thread's tab beside it
+        self.command('cmd close_tab')
+        self.command('wait 100')
+        self.assertIn('agview on', self.command('print-agview'))    # closed: the thread again
+        self.assertEqual(self.state()['agenttab'], '1')
+        self.assertIn('*New thread', self.command('print-tabs'))
+
 class ChangesTest(AcpCase):
     def test_every_changed_file_in_one_diff(self):
         self.start()
@@ -975,7 +994,8 @@ class PickerTest(AcpCase):
         pick = self.command('print-acp-pick')
         self.assertIn('agents=1 pick=opencode', pick)
         self.assertIn('preset opencode on', pick)
-        time.sleep(0.5)                                  # it started at once; no opencode here: the card says why
+        time.sleep(1.5)                                  # it started at once; no opencode here, none in the
+                                                         #   registry (asked first): the card says why
         card = self.command('print-agent-input')
         self.assertIn('card=opencode could not start', card)
         self.assertIn('options=Retry|Open settings file', card)
