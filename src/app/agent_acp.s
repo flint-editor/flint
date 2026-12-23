@@ -779,7 +779,18 @@ acp_start:
 .Ls_missing:
     mov rdi, [rsp + 272]
     call mem_free
-    lea rdi, [rbx + AL_report]
+    cmp dword ptr [rip + g_remote], 0   # (a remote window's agent runs on its host: nothing to download here)
+    jne 1f
+    mov rax, [rsp + 288]        # the ACP registry's download of it, when it has one: the start waits for
+    mov rdi, [rax + ACA_name]   #   it (the tick: agent_drv.s's dl_tick), and goes again with the command
+    mov rsi, [rsp]              #   the download's
+    call acpreg_auto
+    test eax, eax
+    jz 1f
+    or dword ptr [rbx + AL_flags], ALF_DLWAIT
+    mov eax, 1
+    EPILOGUE
+1:  lea rdi, [rbx + AL_report]
     mov rsi, [rsp]
     call sb_push_cstr
     lea rdi, [rbx + AL_report]

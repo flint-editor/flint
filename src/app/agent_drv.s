@@ -105,6 +105,9 @@ lives: .zero VEC_SIZE           # AL*: every live record
 jsb: .zero SB_SIZE              # the prompts that waited, joined; a new conversation's path
 uuid_n: .quad 0                 # agent_uuid's counter (no /dev/urandom)
 q_serial: .quad 0               # the last serial a prompt waiting for a start got (queue_dup)
+dl_al: .quad 0                  # the thread whose spinner has the download's words (dl_tick)
+dl_seq: .long 0                 # acpreg_auto_label's count when they were set
+    .long 0
 trust_answered: .long 0         # the window's answer to the trust card was given (a project asks once)
 .p2align 3
 stx: .zero SB_SIZE              # signin_text's words in a remote window
@@ -1327,6 +1330,8 @@ agent_start:
     mov rax, [rbx + AL_as]      # the rows from here on come from the stream
     mov rax, [rax + AS_msgs + VEC_len]
     mov [rbx + AL_live_from], rax
+    mov rdi, rbx
+    call dl_drop
     and dword ptr [rbx + AL_flags], ~(ALF_ENDING | ALF_STOP_ASKED | ALF_CAPWAIT | ALF_HOLDWAIT | ALF_HOLDOK | ALF_AUTHWAIT)
     or dword ptr [rbx + AL_flags], ALF_ASKAGAIN
     mov rdi, rbx
@@ -1353,7 +1358,7 @@ agent_start:
 drv_start:
     PROLOGUE
     mov rbx, rdi
-    and dword ptr [rbx + AL_flags], ~(ALF_ENVWAIT | ALF_CAPWAIT | ALF_AUTHWAIT)
+    and dword ptr [rbx + AL_flags], ~(ALF_ENVWAIT | ALF_CAPWAIT | ALF_AUTHWAIT | ALF_DLWAIT)
     mov rax, [rbx + AL_drv]     # a project the user did not open by hand (a flint:// link) is asked about
     test dword ptr [rax + DRV_caps], DRVC_TRUST     #   first, once a window (design 5)
     jz 17f
@@ -1441,6 +1446,88 @@ drv_start:
     call hold_next
     mov eax, 1
     EPILOGUE
+
+# dl_drop(AL*): its wait for a download is over (or given up): the spinner's words go with it
+dl_drop:
+    test dword ptr [rdi + AL_flags], ALF_DLWAIT
+    jnz 1f
+    ret
+1:  and dword ptr [rdi + AL_flags], ~ALF_DLWAIT
+    mov qword ptr [rip + dl_al], 0
+    mov rdi, [rdi + AL_as]
+    xor esi, esi
+    xor edx, edx
+    jmp agspin_set
+
+# dl_tick(AL*): ALF_DLWAIT's step: its agent's program was not found and the ACP registry's download of it
+#   runs (acpreg.s): the spinner says how far it is; over, the start goes again (the command is the
+#   download's now); failed, the thread says why (ev_failed: the error block with Retry)
+dl_tick:
+    PROLOGUE
+    mov rbx, rdi
+    mov rdi, [rbx + AL_as]
+    call acp_src_name
+    mov r12, rax
+    test rax, rax
+    jz 5f
+    mov rdi, rax
+    call acpreg_auto_poll
+    mov r13d, eax
+    test eax, eax
+    jnz 4f
+    call acpreg_auto_label
+    cmp rbx, [rip + dl_al]
+    jne 1f
+    cmp edx, [rip + dl_seq]
+    je 9f
+1:  mov [rip + dl_al], rbx
+    mov [rip + dl_seq], edx
+    mov rdi, [rbx + AL_as]
+    mov rsi, rax
+    mov edx, 1
+    call agspin_set
+    jmp 9f
+4:  cmp r13d, 2
+    je 6f
+5:  mov rdi, rbx
+    call dl_drop
+    mov rdi, rbx
+    call drv_start
+    jmp 9f
+6:  mov rdi, rbx
+    call dl_drop
+    lea rdi, [rbx + AL_report]
+    call sb_clear
+    lea rdi, [rbx + AL_report]
+    mov rsi, r12
+    call sb_push_cstr
+    lea rdi, [rbx + AL_report]
+    lea rsi, [rip + .Ldl_failed]
+    call sb_push_cstr
+    call acpreg_auto_err
+    lea rdi, [rbx + AL_report]
+    mov rsi, rax
+    call sb_push_cstr
+    lea rdi, [rbx + AL_report]
+    lea rsi, [rip + .Ldl_failed2]
+    call sb_push_cstr
+    lea rdi, [rbx + AL_report]
+    mov rsi, r12
+    call sb_push_cstr
+    lea rdi, [rbx + AL_report]
+    lea rsi, [rip + .Ldl_failed3]
+    call sb_push_cstr
+    lea rdi, [rbx + AL_report]
+    mov rsi, r12
+    call sb_push_cstr
+    lea rdi, [rbx + AL_report]
+    lea rsi, [rip + .Ldl_failed4]
+    call sb_push_cstr
+    mov rdi, rbx
+    mov rsi, [rbx + AL_report + SB_ptr]
+    mov rdx, [rbx + AL_report + SB_len]
+    call ev_failed
+9:  EPILOGUE
 
 # hold_next(AL*, now): the holder is read again a second from now, or at the wait's end when sooner
 hold_next:
@@ -2044,6 +2131,7 @@ FN agent_stop
 start_cancel:
     PROLOGUE
     mov rbx, rdi
+    call dl_drop                # (a download under way goes on: the next start finds its agent there)
     and dword ptr [rbx + AL_flags], ~(ALF_ENVWAIT | ALF_CAPWAIT | ALF_HOLDWAIT | ALF_AUTHWAIT | ALF_HOLDOK | ALF_RESTART)
     mov rdi, rbx
     call start_abandon
@@ -3748,7 +3836,12 @@ FN agent_drv_tick
     mov rdi, r12
     call hold_tick
     jmp 1b
-31: test dword ptr [r12 + AL_flags], ALF_CAPWAIT
+31: test dword ptr [r12 + AL_flags], ALF_DLWAIT
+    jz 32f
+    mov rdi, r12
+    call dl_tick
+    jmp 1b
+32: test dword ptr [r12 + AL_flags], ALF_CAPWAIT
     jz 4f
     call cap_full
     test eax, eax
@@ -3838,7 +3931,7 @@ FN agent_drv_timeout
     mov r12, [rax + rbx*8]
     inc rbx
     mov eax, ENV_TICK_MS
-    test dword ptr [r12 + AL_flags], ALF_ENVWAIT | ALF_CAPWAIT | ALF_AUTHWAIT
+    test dword ptr [r12 + AL_flags], ALF_ENVWAIT | ALF_CAPWAIT | ALF_AUTHWAIT | ALF_DLWAIT
     jnz 2f
     test dword ptr [r12 + AL_flags], ALF_HOLDWAIT
     jz 11f
@@ -4645,6 +4738,10 @@ opts_acp_failed: .quad .Lo_retry, .Lo_settings, .Lo_copy_err
 .Lk_opencode: .asciz "opencode"
 .Ls_off: .asciz "off"
 .Ls_starting: .asciz "starting"
+.Ldl_failed: .asciz " could not be downloaded from the ACP registry: "
+.Ldl_failed2: .asciz ". Retry, or install "
+.Ldl_failed3: .asciz " yourself and change its command in the config file ([agents] acp."
+.Ldl_failed4: .asciz " = command)."
 .Ls_ready: .asciz "ready"
 .Ls_working: .asciz "working"
 .Ls_waiting: .asciz "waiting"
