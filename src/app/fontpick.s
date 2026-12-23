@@ -143,6 +143,7 @@ FN font_cached
     mov rsi, [rsp]
     call mem_dup
     mov r13, rax
+    mov [r15 + FONT_path], r13  # where its family's Bold file is looked for (font_bold)
     lea rdi, [rip + fp_cache]
     mov esi, FC_SIZE
     call vec_push

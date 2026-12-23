@@ -132,6 +132,21 @@ class Docs(ViewsBase):
         pasted = '\n'.join(out[out.index('pasted') + 1:out.index('<eod>')])
         self.assertEqual(pasted, 'echo second')
 
+    def test_a_table_is_ruled_with_a_centered_head_and_tinted_rows(self):
+        out = self.shown('cmd viewfake.doctable', 'wait 300')
+        fills = [dict(kv.split('=', 1) for kv in l.split(' ')[2:] if '=' in kv) for l in out if l.startswith('item fill ')]
+        cols = sorted({int(f['x']) for f in fills if f['w'] == '1' and int(f['h']) > 10})
+        self.assertEqual(len(cols), 4, out)                             # three columns' lines
+        hx, hy, hw, hh = self.item(out, 'Before')
+        self.assertLessEqual(abs(hx + hw / 2 - (cols[1] + cols[2]) / 2), 1)     # the head in its column's middle
+        rows = sorted({int(f['y']) for f in fills if int(f['w']) > 50 and f['h'] == '1'})
+        self.assertEqual(len(rows), 5)                                  # a line over the head, one under each row
+        tints = [f for f in fills if int(f['w']) > 50 and int(f['h']) > 10]
+        self.assertEqual([(int(f['y']), int(f['h'])) for f in tints], [(rows[2], rows[3] - rows[2])])   # the body's second row
+        sx, sy, sw, sh = self.item(out, 'short')                        # a short cell in the middle of a tall row
+        self.assertLessEqual(abs(sy + sh / 2 - (rows[1] + rows[2]) / 2), 4)
+        self.assertGreater(rows[2] - rows[1], 2 * sh)
+
     def test_ops_flint_refuses(self):
         self.shown('cmd viewfake.docbad', 'cmd viewfake.docbig', 'cmd viewfake.doctree', 'wait 400')
         errs = [l for l in self.fake_log() if l.startswith('error ')]

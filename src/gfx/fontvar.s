@@ -768,11 +768,88 @@ FN font_bold
     mov esi, 700
     call font_variant
     test rax, rax
+    jnz 7f
+    mov rdi, rbx                # no weight axis: its family's Bold file
+    call bold_file
+    test rax, rax
     jz 8f
-    mov [rbx + FONT_bold], rax
+7:  mov [rbx + FONT_bold], rax
     mov dword ptr [rbx + FONT_boldst], 2
 8:  mov rax, [rbx + FONT_bold]
 9:  EPILOGUE
+
+# bold_file(font) -> FONT* or 0: the Bold file of a font file's family, beside it: the file's name with
+#   what follows its last "-" (Regular, Medium) as "Bold", or "-Bold" before the extension of a name
+#   without one. 0 for a built-in font, a file that is the Bold one, and where no such file loads.
+bold_file:
+    PROLOGUE
+    mov r12, [rdi + FONT_path]
+    test r12, r12
+    jz 9f
+    mov rdi, r12
+    call strlen
+    mov r13, rax
+    cmp r13, 4000
+    ja 9f
+    mov r14, r13                # the extension's dot
+1:  dec r14
+    js 9f
+    movzx eax, byte ptr [r12 + r14]
+    cmp eax, '/'
+    je 9f
+    cmp eax, '.'
+    jne 1b
+    mov r15, r14                # the last "-" of the name, else the dot
+2:  dec r15
+    js 3f
+    movzx eax, byte ptr [r12 + r15]
+    cmp eax, '/'
+    je 3f
+    cmp eax, '-'
+    jne 2b
+    jmp 4f
+3:  mov r15, r14
+4:  lea rdi, [rip + bf_path]
+    mov rsi, r12
+    mov rcx, r15
+    rep movsb
+    lea rsi, [rip + .Lbf_bold]
+    mov ecx, 5
+    rep movsb
+    lea rsi, [r12 + r14]
+    mov rcx, r13
+    sub rcx, r14
+    inc rcx                     # with its NUL
+    rep movsb
+    mov rdi, r12                # the Bold file itself has no bolder one
+    mov rsi, r13
+    lea rdx, [rip + bf_path]
+    call str_eq_cstr
+    test eax, eax
+    jnz 9f
+    lea rdi, [rip + bf_path]
+    call file_read_all
+    test rax, rax
+    jz 9f
+    mov rbx, rax
+    mov rdi, rax
+    mov rsi, rdx
+    call font_load
+    test rax, rax
+    jnz 8f
+    mov rdi, rbx
+    call mem_free
+    jmp 9f
+8:  mov dword ptr [rax + FONT_boldst], 1   # and none of its own
+    EPILOGUE
+9:  xor eax, eax
+    EPILOGUE
+
+.section .rodata
+.Lbf_bold: .asciz "-Bold"
+.bss
+bf_path: .zero 4100
+.text
 
 # FN face_bold(face) -> FACE* or 0: its font's bold instance at its size and slant (FACE_boldf, made again
 #   when the face's font or size changed); g_face_gen stays

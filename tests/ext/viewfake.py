@@ -426,6 +426,10 @@ def on_command(name):
     elif name == 'doccopy' and views.get('readme'):
         code = '# install tools\nprintf "café"\n\techo done\n'
         patch(views['readme'], [rec('doc', '', ('# Commands\n\n```sh\n' + code + '```\n\n```\necho second\n```\n').encode())])
+    elif name == 'doctable' and views.get('readme'):
+        patch(views['readme'], [rec('doc', '', ('| | Before | After |\n|---|---|---|\n'
+                                                '| one | a cell of several words that wraps in its column onto more lines than its neighbours do, twice over | short |\n'
+                                                '| two | b | c |\n| three | d | e |\n').encode())])
     elif name == 'docbig' and views.get('readme'):
         patch(views['readme'], [rec('doc', '', b'x' * 1048577)])
     elif name == 'doctree' and views.get('readme'):

@@ -408,7 +408,8 @@ F FONT_gvar, 8
 F FONT_coord, 8         # an instance's normalized coordinates (floats, one an axis), 0 the default
 F FONT_naxes, 4
 F FONT_boldst, 4        # font_bold: 0 not asked, 1 none, 2 FONT_bold
-F FONT_bold, 8          # its bold instance (wght 700)
+F FONT_bold, 8          # its bold instance (wght 700), or its family's Bold file (bold_file)
+F FONT_path, 8          # the file it was read from (font_cached), 0 a built-in one
 ENDSTRUCT FONT_SIZE
 
 # font at a pixel size

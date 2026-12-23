@@ -825,6 +825,11 @@ render_glyph:
     mov r13, rax
     lea eax, [r12 + 1]
     mov [r13 + GL_key], eax
+    lea eax, [r12 - 0xfe0e]     # the variation selectors that say text or picture, and the joiner
+    cmp eax, 1                  #   between pictures: nothing to draw and no room of their own
+    jbe .Lrg_done
+    cmp r12d, 0x200d
+    je .Lrg_done
     mov r14, [rbx + FACE_font]
     mov rdi, r14
     mov esi, r12d
