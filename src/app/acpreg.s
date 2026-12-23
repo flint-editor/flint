@@ -1141,7 +1141,9 @@ on_fetch:
 .endif
     mov byte ptr [rip + ar_error], 0
     call ar_load
-    call au_fetched
+.ifndef WINDOWS
+    call au_fetched             # a thread's start that waited for the registry
+.endif
     jmp 9f
 3:  mov rdi, r12
     cmp byte ptr [r12], 0
@@ -1177,7 +1179,9 @@ fetch_failed:
     call copy_why
     mov dword ptr [rip + ar_busy], 0
     call ar_ensure
-    call au_fetched
+.ifndef WINDOWS
+    call au_fetched             # a thread's start that waited for the registry
+.endif
     mov dword ptr [rip + g_dirty], 1
     EPILOGUE
 
