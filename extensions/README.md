@@ -6,7 +6,7 @@ Copies of three flint extensions, kept as plain code in this branch.
 |---|---|---|---|
 | debug | https://github.com/flint-editor/debug | branch js-debug, 3183eea | d11ac07 |
 | tests | https://github.com/flint-editor/tests | branch python-js, c0ae882 | ea1a9ac |
-| lsp | https://github.com/flint-editor/lsp | main, 587afa7 (v0.3.5) | 587afa7 |
+| lsp | https://github.com/flint-editor/lsp | main, c84f9f0 (v0.3.6) | c84f9f0 |
 
 To take newer upstream changes, diff upstream from the base commit above and apply it here:
 
