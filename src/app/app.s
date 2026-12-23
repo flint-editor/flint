@@ -2443,12 +2443,12 @@ FN app_on_paste
     jnz 9f
     # the commit message keeps line breaks
     cmp dword ptr [rip + g_focus], FOCUS_SCM
-    jne 00f
+    jne 20f
     mov rdi, rbx
     mov rsi, r12
     call scm_paste
     jmp 9f
-00: cmp dword ptr [rip + g_focus], FOCUS_DIFFNOTE   # a diff's comment box (diffnotes.s)
+20: cmp dword ptr [rip + g_focus], FOCUS_DIFFNOTE   # a diff's comment box (diffnotes.s)
     jne 0f
     mov rdi, rbx
     mov rsi, r12

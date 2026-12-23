@@ -70,6 +70,16 @@ class AcpCase(unittest.TestCase):
                 time.sleep(0.01)
         self.reader = self.client.makefile('r', encoding='utf-8')
 
+    def agents_here(self, *names):
+        """an environment whose PATH starts with a folder holding programs of those names: the well-known
+        agents the picker lists are the ones found there"""
+        bin = self.work / 'agentbin'
+        bin.mkdir(exist_ok=True)
+        for name in names:
+            (bin / name).write_text('#!/bin/sh\n')
+            (bin / name).chmod(0o755)
+        return {'PATH': f'{bin}{os.pathsep}{self.env.get("PATH", os.environ.get("PATH", ""))}'}
+
     def reply(self, line):
         """Send one control command; its output and whether it answered ok (rather than error)."""
         self.client.sendall((line + '\n').encode('utf-8'))
@@ -500,7 +510,7 @@ class DiffCommentTest(AcpCase):
 
 class EmptyListTest(AcpCase):
     def test_new_thread_opens_the_picker(self):
-        self.start()                                         # one agent: still the picker (which one, or add one)
+        self.start(env=self.agents_here('codex'))            # one agent: still the picker (which one, or add one)
         self.command('wait 200')
         self.command('click 1089 513')
         menu = self.command('print-menu')
@@ -1007,7 +1017,7 @@ class PickerTest(AcpCase):
         self.assertEqual(len(set(marks.values())), 16, marks)
 
     def test_several_agents_pick_which_one(self):
-        self.start(agents=f'acp.fake = {PYTHON} {FAKE}\nacp.other = {PYTHON} {FAKE}\n')
+        self.start(agents=f'acp.fake = {PYTHON} {FAKE}\nacp.other = {PYTHON} {FAKE}\n', env=self.agents_here('claude'))
         self.command('acp-pick new')                    # "+" with two agents: the picker, nothing started
         menu = self.menu()
         self.assertEqual(menu[:3], ['START A THREAD WITH', 'fake', 'other'])
