@@ -3682,15 +3682,7 @@ draw_line:
     je .Ldl_br_box
     cmp ecx, 2
     je .Ldl_br_line
-    push rdi                    # filled: a rounded ground under the bracket, the editor's tinted with the accent
-    push rdi
-    COLOR edi, T_BG
-    COLOR esi, T_ACCENT
-    mov edx, 72
-    call color_mix
-    pop rdi
-    pop rdi
-    mov r9d, eax
+    COLOR r9d, T_BRACKET        # filled: a rounded ground under the bracket, the theme's bracket_match
     mov esi, [rsp]
     add esi, [rip + g_mt + 4*MI_1]
     mov edx, [rip + g_cw]

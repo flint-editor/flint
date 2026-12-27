@@ -562,7 +562,8 @@ ENDSTRUCT INI_SIZE
 .equ T_CODE_BG, T_INLAY + 9    # Markdown: under code spans, code blocks and a table's heading
 .equ T_PROMPT_BG, T_INLAY + 10  # agents: inside your own message's bubble (user_prompt_bg)
 .equ T_AGENT_INPUT, T_INLAY + 11  # agents: the message box's ground (agent_input_bg)
-.equ T_COUNT, T_INLAY + 12
+.equ T_BRACKET, T_INLAY + 12    # the ground under the matched bracket pair (bracket_match; bracket_style filled)
+.equ T_COUNT, T_INLAY + 13
 
 .macro COLOR reg, slot
     mov \reg, [rip + g_theme + 4*(\slot)]

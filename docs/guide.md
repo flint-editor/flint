@@ -1189,7 +1189,8 @@ Under `[terminal]` a theme can set the 16 terminal colors, `black` to `bright_wh
 Extensions' text inside the editor has its own colors: `inlay` and `inlay_bg` for inlay hints, a
 fold's pill and other virtual text, `ghost` for inline completion, `codelens` for code lens,
 `highlight` and `highlight_write` for the other occurrences of the symbol under the cursor, and
-`info` and `hint` for those diagnostics. A theme that leaves them out gets them from its other
+`info` and `hint` for those diagnostics, and `bracket_match` for the ground under the matched
+bracket pair (`bracket_style = filled`). A theme that leaves them out gets them from its other
 colors.
 
 Markdown adds `code_bg`, the ground under code spans, code blocks and a table's heading (by
