@@ -2543,6 +2543,8 @@ g_commands:
     # tasks and terminals
     COMMAND toggle_problems, "Toggle Problems", cmd_toggle_problems, "ctrl+shift+m"
     COMMAND run_task, "Run Task", cmd_run_task, ""
+    COMMAND focus_run, "Focus Run", cmd_focus_run, ""
+    COMMAND new_task, "New Task", cmd_debug_new_task, ""
     COMMAND run_build_task, "Run Build Task", cmd_run_build_task, "ctrl+shift+b"
     COMMAND run_test_task, "Run Test Task", cmd_run_test_task, ""
     COMMAND rerun_last_task, "Re-run Last Task", cmd_rerun_last_task, ""

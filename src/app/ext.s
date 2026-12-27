@@ -707,7 +707,28 @@ FN ext_settings_save
     mov esi, 10
     call sb_push_byte
     jmp 5b
-8:  lea rdi, [rip + tmp2]
+8:  # the project's own tasks (projtasks.s): the projects they may run in
+    call projtasks_ext
+    mov rbx, rax
+    mov rdi, rbx
+    call run_allow_has
+    test eax, eax
+    jz 81f
+    lea rdi, [rip + tmp2]
+    mov esi, '['
+    call sb_push_byte
+    mov rdi, rbx
+    call ext_full_name
+    lea rdi, [rip + tmp2]
+    mov rsi, rax
+    call sb_push_cstr
+    lea rdi, [rip + tmp2]
+    lea rsi, [rip + .Lw_close_sec]
+    call sb_push_cstr
+    mov rdi, rbx
+    lea rsi, [rip + tmp2]
+    call run_allow_write
+81: lea rdi, [rip + tmp2]
     call ext_provider_dump
     call config_dir
     mov rdi, rax

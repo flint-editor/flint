@@ -4906,6 +4906,19 @@ rw_more_name:
     call sb_push_byte
     EPILOGUE
 
+# debug_start_named(name cstr): that configuration is the selected one, and starts (the Run sidebar)
+FN debug_start_named
+    PROLOGUE
+    mov rbx, rdi
+    call strlen
+    lea rdi, [rip + g_dsel]
+    mov rsi, rbx
+    mov rdx, rax
+    call sb_set
+    xor edi, edi
+    call start_selected
+    EPILOGUE
+
 # rw_debug(): the widget's Debug: the configuration starts, also while another session is paused
 rw_debug:
     xor edi, edi

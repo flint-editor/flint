@@ -35,6 +35,7 @@ af_steps: .zero SB_SIZE         # after = A | B: a session's after tasks, run in
 af_off: .quad 0
 af_task: .zero SB_SIZE
 lt_after: .long 0               # the launch.ini task that runs is an after task
+lt_asking: .long 0              # the approval for g_lt_pgm is open
 lt_ok: .long 0                  # launch.ini's tasks were approved this session
 .globl g_debug_confirm_tasks
 g_debug_confirm_tasks: .long 0  # [debug] confirm_tasks: ask before launch.ini's first task runs
@@ -607,6 +608,7 @@ lt_go:
     je 1f                       # [debug] confirm_tasks off: they run without asking
     cmp dword ptr [rip + lt_ok], 0
     jne 1f
+    mov dword ptr [rip + lt_asking], 1
     lea rdi, [rip + .Lq_lt]
     mov rsi, [rip + g_lt_cmd + SB_ptr]
     lea rdx, [rip + .Lb_ltrun]
@@ -618,6 +620,12 @@ lt_go:
     EPILOGUE
 1:  call lt_start
     EPILOGUE
+
+# dbgx_lt_waiting() -> eax 1 while g_lt_pgm waits for the approval: dcfg_task must not be called for
+#   another task meanwhile (projtasks.s reads launch.ini's tasks with it)
+FN dbgx_lt_waiting
+    mov eax, [rip + lt_asking]
+    ret
 
 # lt_start() -> eax 1 when the program started
 lt_start:
@@ -641,6 +649,7 @@ lt_start:
 # lt_approved(): Run in the approval: launch.ini's tasks run without asking again this session
 lt_approved:
     PROLOGUE
+    mov dword ptr [rip + lt_asking], 0
     mov dword ptr [rip + lt_ok], 1
     call lt_start
     test eax, eax
@@ -653,6 +662,7 @@ lt_approved:
 #   one does (the task did not fail: nothing asks to debug anyway); an after task's chain ends
 lt_denied:
     PROLOGUE
+    mov dword ptr [rip + lt_asking], 0
     cmp dword ptr [rip + lt_after], 0
     jne 1f
     cmp dword ptr [rip + rs_state], 3

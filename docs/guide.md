@@ -1845,7 +1845,6 @@ From [flint-editor](https://github.com/flint-editor):
 | `flint-editor/format` | Format Document (shift+alt+f) with the formatter you already have, such as gofmt, prettier or ruff |
 | `flint-editor/editorconfig` | applies your `.editorconfig` files |
 | `flint-editor/snippets` | your snippets in the completion list as you type, and Expand Snippet for a short name |
-| `flint-editor/tasks` | puts your project's tasks, such as make targets and npm scripts, in the command palette |
 | `flint-editor/charts` | charts in a tab: the project's lines by language, the open file's line lengths (Rust) |
 | `flint-editor/wordfreq` | the open file's most frequent words as a bar chart that follows your typing (C) |
 | `flint-editor/words` | completion from the words in your open files (C++) |
@@ -1901,11 +1900,39 @@ a link runs none until you trust it. Results are kept until flint quits.
 
 ### Tasks and problems
 
-Extensions publish tasks: the first-party `flint-editor/tasks` finds them in your project (Makefile
-targets, `justfile` recipes, `package.json` scripts, Cargo and Go builds and tests, and your own in
-`.flint/tasks.ini`). **Run Task** lists them all, recently run first. **Run Build Task**
-(ctrl+shift+B) runs the build group's default, **Run Test Task** the test group's, and **Re-run
-Last Task**, **Restart Task**, **Stop Task** and **Show Task** do what they say.
+flint finds your project's tasks itself: Makefile targets, `justfile` recipes, `package.json`
+scripts (run with npm, or pnpm, yarn or bun when their lock file is there), Cargo and Go builds and
+tests, the tasks in `.flint/launch.ini`, and your own in `.flint/tasks.ini`. Extensions can publish
+more. **Run Task** lists them all, recently run first. **Run Build Task** (ctrl+shift+B) runs the
+build group's default, **Run Test Task** the test group's, and **Re-run Last Task**, **Restart
+Task**, **Stop Task** and **Show Task** do what they say.
+
+The **Run** entry of the rail (**Focus Run**) lists them in the sidebar: the ones running, the
+project's, the detected ones, extensions' and the debug configurations. A click or Enter on a row
+runs it. **+** (or **New Task**) opens Run/Debug Configurations with a new task, which is written to
+`.flint/tasks.ini`:
+
+```ini
+[build]
+cmd = go build ./...
+# build or test; default = yes makes it the one ctrl+shift+B runs
+group = build
+default = yes
+# go, gcc, rustc, tsc, msbuild, eslint, ruff, shellcheck; several: a, b
+matcher = go
+
+[dev]
+cmd = air
+# tasks that run first, by name; order = parallel runs them together
+depends = build, npm: build
+# a background task: ready when a line matches (busy = PATTERN: busy again)
+ready = listening on {_}
+cwd = server
+env.PORT = 8080
+```
+
+A comment is a line of its own, starting with `#`. Also `detail` (shown in lists in place of the command) and `reveal = show | focus | silent`. A task
+in `tasks.ini` hides a detected one of the same name. The first run in a project asks once.
 
 A task runs in a tab of the terminal panel, labelled with the task, and the tab is reused when it
 runs again. The dot before the label is filled while it runs, then becomes a check (exit 0), a

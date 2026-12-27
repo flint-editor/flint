@@ -166,6 +166,7 @@ FN app_init
     call app_load_fonts
     call syntax_load_all
     call places_init            # the explorer is the sidebar's first section
+    call runside_init           # the Run sidebar: the rail's entry after Git
     call notify_init            # notification cards take the keyboard through a place item
     call ext_init               # manifests: their commands take keys below
     call theme_exts_loaded      # and their themes: the one the settings name may be theirs

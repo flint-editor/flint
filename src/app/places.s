@@ -347,7 +347,11 @@ column_shown:
 2:  cmp ecx, PLACE_SIDE
     jne 3f
     mov eax, [rip + g_show_agents]
-3:  ret
+    ret
+3:  cmp ecx, PLACE_RAIL         # a rail view is the sidebar's body
+    jne 4f
+    mov eax, [rip + g_show_side]
+4:  ret
 
 # place_call_focus(id, on): its focus callback
 place_call_focus:

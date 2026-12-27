@@ -126,6 +126,33 @@ class Patterns(unittest.TestCase):
             "problem path=Program.cs line=12 col=9c end=12:13 severity=error code=CS0103 source=t message=The "
             "name 'nope' does not exist in the current context [/work/app.csproj]"])
 
+    def test_eslint_stylish_rows_under_their_file(self):
+        self.files('src/a.js', 'src/b.js')
+        got = self.problems(self.matched('eslint', 'eslint.txt'))
+        self.assertEqual(got, [
+            "problem path=src/a.js line=3 col=10c end=- severity=error code=- source=t message='x' is defined "
+            "but never used  no-unused-vars",
+            'problem path=src/a.js line=7 col=1c end=- severity=warning code=- source=t message=Unexpected '
+            'console statement   no-console',
+            'problem path=src/b.js line=1 col=1c end=- severity=error code=- source=t message=Parsing error: '
+            'Unexpected token'])
+
+    def test_ruff_concise(self):
+        self.files('a.py', 'pkg/b.py')
+        got = self.problems(self.matched('ruff', 'ruff.txt'))
+        self.assertEqual(got, [
+            'problem path=a.py line=1 col=8c end=- severity=warning code=F401 source=t message=[*] `os` imported '
+            'but unused',
+            'problem path=pkg/b.py line=4 col=5c end=- severity=warning code=E711 source=t message=Comparison to '
+            '`None` should be `cond is None`'])
+
+    def test_shellcheck_default_format(self):
+        self.files('run.sh')
+        got = self.problems(self.matched('shellcheck', 'shellcheck.txt'))
+        self.assertEqual([g.split(' message=')[0] for g in got], [
+            'problem path=run.sh line=3 col=0c end=- severity=info code=SC2086 source=t',
+            'problem path=run.sh line=5 col=0c end=- severity=warning code=SC2164 source=t'])
+
     def test_footer_counts_the_problems(self):
         self.files('main.go', 'sub/s.go', 'sum_test.go')
         out = self.matched('go', 'go.txt', 'print-term')

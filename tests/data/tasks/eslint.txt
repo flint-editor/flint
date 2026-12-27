@@ -1,0 +1,9 @@
+
+src/a.js
+  3:10  error    'x' is defined but never used  no-unused-vars
+  7:1   warning  Unexpected console statement   no-console
+
+src/b.js
+  1:1  error  Parsing error: Unexpected token
+
+✖ 3 problems (2 errors, 1 warning)
