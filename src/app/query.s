@@ -5,6 +5,7 @@
 # them the parts that arrive and tells them when a request expired (as an error answer). Also
 # provider-scope's narrowed [provides] values, and the control commands that show all of it.
 .include "flint.inc"
+.equ QPD_FORMAT, 6              # extproviders.s PP_FORMAT
 
 .equ LATE_RING, 64              # withdrawn and expired requests remembered, to count late answers
 .equ QP_TEXT_MAX, 200           # a progress report's text
@@ -73,6 +74,8 @@ ENDSTRUCT QSC_SIZE
 .bss
 .p2align 3
 qr_vec: .zero VEC_SIZE          # QR records
+qpd_lang: .zero SB_SIZE         # provider-default: the language, the extension's owner/name
+qpd_owner: .zero SB_SIZE
 late_ring: .zero LATE_RING * 24 # ext, id, kind
 late_next: .quad 0
 qp_buf: .zero SB_SIZE           # a value being built
@@ -1072,6 +1075,127 @@ FN query_h_provides
     call qp_error
     EPILOGUE
 
+# FN query_h_provider_default(): ID provider-default format LANG on|off (feature provider-default):
+# the extension becomes the default formatter of LANG (flint's name for the language, _ for a
+# space), as Select Default Formatter would make it, or with off stops being it (nothing changes
+# when another is). Only an extension that lists formatters and linters ([provides] code_tools =
+# yes) may ask: its Formatters & Linters page is where the user chooses a formatter, and without
+# this a language that also has a server would stop each save to ask between the two.
+FN query_h_provider_default
+    PROLOGUE 16
+    mov edi, FEAT_PROVIDER_DEFAULT
+    call qp_agreed
+    test eax, eax
+    jz 9f
+    call extproto_cur
+    mov rbx, rax
+    mov rdi, rbx
+    mov esi, LSK_TOOLS
+    call lspsrv_provides
+    test eax, eax
+    jz .Lqpd_refused
+    call extproto_nfields
+    cmp rax, 5
+    jne .Lqpd_syntax
+    mov edi, 2
+    call extproto_field_at
+    mov rdi, rax
+    mov rsi, rdx
+    lea rdx, [rip + .Lw_format]
+    call str_eq_cstr
+    test eax, eax
+    jz .Lqpd_syntax
+    mov edi, 3
+    call extproto_field_at
+    mov r12, rax
+    mov r13, rdx
+    test r13, r13
+    jz .Lqpd_syntax
+    cmp r13, 128
+    ja .Lqpd_syntax
+    lea rdi, [rip + qpd_lang]
+    call sb_clear
+    xor r14d, r14d
+1:  cmp r14, r13
+    jae 2f
+    movzx esi, byte ptr [r12 + r14]
+    inc r14
+    cmp esi, '_'
+    jne 11f
+    mov esi, ' '
+11: lea rdi, [rip + qpd_lang]
+    call sb_push_byte
+    jmp 1b
+2:  lea rdi, [rip + qpd_lang]
+    xor esi, esi
+    call sb_push_byte
+    mov edi, 4
+    call extproto_field_at
+    mov r12, rax
+    mov r13, rdx
+    mov rdi, r12
+    mov rsi, r13
+    lea rdx, [rip + .Lw_on]
+    call str_eq_cstr
+    mov r14d, eax               # 1: on
+    test eax, eax
+    jnz 3f
+    mov rdi, r12
+    mov rsi, r13
+    lea rdx, [rip + .Lw_off]
+    call str_eq_cstr
+    test eax, eax
+    jz .Lqpd_syntax
+3:  mov rdi, rbx
+    call ext_full_name
+    mov r12, rax
+    lea rdi, [rip + qpd_owner]
+    call sb_clear
+    lea rdi, [rip + qpd_owner]
+    mov rsi, r12
+    call sb_push_cstr
+    lea rdi, [rip + qpd_owner]
+    xor esi, esi
+    call sb_push_byte
+    test r14d, r14d
+    jz 4f
+    mov edi, QPD_FORMAT
+    mov rsi, [rip + qpd_lang + SB_ptr]
+    mov rdx, [rip + qpd_owner + SB_ptr]
+    mov ecx, 1
+    call ext_provider_set
+    test rax, rax
+    js .Lqpd_syntax
+    jmp 5f
+4:  mov edi, QPD_FORMAT             # off: only when the choice is this extension
+    mov rsi, [rip + qpd_lang + SB_ptr]
+    call ext_provider_owner
+    test rax, rax
+    jz 5f
+    mov rdi, rax
+    mov rsi, [rip + qpd_owner + SB_ptr]
+    call strcmp_eq
+    test eax, eax
+    jz 5f
+    mov edi, QPD_FORMAT
+    mov rsi, [rip + qpd_lang + SB_ptr]
+    xor edx, edx
+    mov ecx, 1
+    call ext_provider_set
+5:  mov dword ptr [rip + g_dirty], 1
+    call extproto_req_id
+    mov rdi, rax
+    call extproto_ok
+9:  EPILOGUE
+.Lqpd_syntax:
+    lea rdi, [rip + .Le_syntax]
+    call qp_error
+    EPILOGUE
+.Lqpd_refused:
+    lea rdi, [rip + .Le_not_tools]
+    call qp_error
+    EPILOGUE
+
 # ---------------- what the control commands show ----------------
 
 # FN query_dump_stats(sb, ext or 0): "owner/name KIND asked=N cold=N answered=N empty=N failed=N
@@ -1414,6 +1538,10 @@ FN query_dump_pending
 .Le_no_parts: .asciz "refused this request takes no parts"
 .Le_part_dropped: .asciz "syntax the part was dropped"
 .Le_not_manifest: .asciz "refused a value the manifest does not declare for this key"
+.Le_not_tools: .asciz "refused the manifest does not say [provides] code_tools = yes"
+.Lw_format: .asciz "format"
+.Lw_on: .asciz "on"
+.Lw_off: .asciz "off"
 .Lempty: .asciz ""
 .Ls_avg: .asciz " avg="
 .Ls_max: .asciz " max="

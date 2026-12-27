@@ -166,6 +166,7 @@ FN app_init
     call app_load_fonts
     call syntax_load_all
     call places_init            # the explorer is the sidebar's first section
+    call runside_init           # the Run sidebar: the rail's entry after Git
     call notify_init            # notification cards take the keyboard through a place item
     call ext_init               # manifests: their commands take keys below
     call theme_exts_loaded      # and their themes: the one the settings name may be theirs
@@ -1484,7 +1485,10 @@ FN app_tab_label
 7:  cmp qword ptr [rcx + TAB_kind], TAB_DAP      # the Debug Adapters page (lsppage.s)
     jne 71f
     lea rax, [rip + .Ldap_tab]
-71: cmp qword ptr [rcx + TAB_kind], TAB_COLORS   # the Color Scheme page (cspage.s)
+71: cmp qword ptr [rcx + TAB_kind], TAB_TOOLS    # the Formatters & Linters page (lsppage.s)
+    jne 711f
+    lea rax, [rip + .Ltools_tab]
+711: cmp qword ptr [rcx + TAB_kind], TAB_COLORS  # the Color Scheme page (cspage.s)
     jne 72f
     lea rax, [rip + .Lcs_tab]
 72: cmp qword ptr [rcx + TAB_kind], TAB_ACPREG   # the ACP registry's Add an agent page (acpreg.s)
@@ -4032,7 +4036,15 @@ FN center_draw
     mov ecx, [rip + g_editor_rect + 12]
     call dappage_draw
     EPILOGUE
-113: cmp qword ptr [rax + TAB_kind], TAB_COLORS  # the Color Scheme page (cspage.s)
+113: cmp qword ptr [rax + TAB_kind], TAB_TOOLS   # the Formatters & Linters page (lsppage.s)
+    jne 1131f
+    mov edi, [rip + g_editor_rect]
+    mov esi, [rip + g_editor_rect + 4]
+    mov edx, [rip + g_editor_rect + 8]
+    mov ecx, [rip + g_editor_rect + 12]
+    call toolspage_draw
+    EPILOGUE
+1131: cmp qword ptr [rax + TAB_kind], TAB_COLORS # the Color Scheme page (cspage.s)
     jne 114f
     mov edi, [rip + g_editor_rect]
     mov esi, [rip + g_editor_rect + 4]
@@ -7885,6 +7897,7 @@ FN cmd_move_line_down
 .Lsave_as: .asciz "Save as"
 .Llsp_tab: .asciz "Language Servers"
 .Ldap_tab: .asciz "Debug Adapters"
+.Ltools_tab: .asciz "Formatters & Linters"
 .Lcs_tab: .asciz "Color Scheme"
 .Lacpreg_tab: .asciz "Add an agent"
 .Lsettings: .asciz "Settings"

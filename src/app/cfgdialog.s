@@ -22,7 +22,10 @@
 .equ CD_F_MAX, 20               # fields
 .equ CD_KEY_MAX, 64
 .equ CD_MENU_MAX, 48
-.equ CDR_SIZE, SB_SIZE * 2      # a configuration: its name, then its section's lines after the header
+.equ CDR_SIZE, SB_SIZE * 2 + 8  # a configuration: its name, its section's lines after the header, its file
+.equ CDR_file, SB_SIZE * 2      # 0 launch.ini, 1 tasks.ini: a task of the project's own (projtasks.s), held
+                                #   here as a launch.ini shell task is (task = shell, command, args) and
+                                #   written as tasks.ini has it (cmd)
 .equ ID_CD, 0x5f1000            # + part: buttons (cd_part ids)
 .equ ID_CD_FIELD, 0x5f0140      # + field
 .equ ID_CD_X, 0x5f0160          # + field: its x
@@ -86,6 +89,13 @@ cd_err: .long 0                 # the file could not be written (shown in the fo
 .p2align 3
 cd_recs: .zero CDR_SIZE * CD_MAX
 cd_pre: .zero SB_SIZE           # launch.ini before its first section
+cd_pre2: .zero SB_SIZE          # tasks.ini before its first section
+cd_t1: .zero SB_SIZE            # a tasks.ini section in passing
+cd_t2: .zero SB_SIZE
+cd_ldfile: .long 0              # the file cd_load_one and cd_save_one work on
+cd_newfile: .long 0             # the file the next cdlg_add_template's section belongs to (then 0)
+cd_had2: .long 0                # tasks.ini had sections when it was read or last written
+.p2align 3
 cd_tree: .quad 0
 cd_tmp: .zero SB_SIZE
 cd_tmp2: .zero SB_SIZE
@@ -184,17 +194,139 @@ cd_lini:
     call sb_push_cstr
     lea rdi, [rip + cd_path]
     lea rsi, [rip + .Lf_launch]
-    call sb_push_cstr
+    cmp dword ptr [rip + cd_ldfile], 0
+    je 1f
+    lea rsi, [rip + .Lf_tasks]
+1:  call sb_push_cstr
     lea rdi, [rip + cd_path]
     call cd_z
     mov eax, 1
 9:  EPILOGUE
 
-# cd_load(): the file's sections into cd_recs (the text before the first one into cd_pre)
+# cd_prefile() -> rax the SB of the text before the first section of the file being worked on
+cd_prefile:
+    lea rax, [rip + cd_pre]
+    cmp dword ptr [rip + cd_ldfile], 0
+    je 1f
+    lea rax, [rip + cd_pre2]
+1:  ret
+
+# cd_task_in(lines SB): a tasks.ini section as the form holds a task: cmd is command, task = shell
+cd_task_in:
+    PROLOGUE
+    mov rbx, rdi
+    lea rsi, [rip + .Lk_cmd]
+    call kv_get
+    test rax, rax
+    jz 1f
+    lea rdi, [rip + cd_t1]
+    mov rsi, rax
+    call cd_sbset
+    mov rdi, rbx
+    lea rsi, [rip + .Lk_cmd]
+    call kv_del
+    mov rdi, rbx
+    lea rsi, [rip + .Lk_command]
+    mov rdx, [rip + cd_t1 + SB_ptr]
+    mov rcx, [rip + cd_t1 + SB_len]
+    mov r8d, 1
+    call kv_set
+1:  mov rdi, rbx
+    lea rsi, [rip + .Lk_task]
+    lea rdx, [rip + .Lw_shell]
+    call kv_setc
+    EPILOGUE
+
+# cd_task_out(record): its lines as tasks.ini has them, into cd_t2: "cmd = COMMAND ARGS" first, then
+#   the rest without task, command and args
+cd_task_out:
+    PROLOGUE
+    mov rbx, rdi
+    lea rdi, [rip + cd_t1]
+    mov rsi, [rbx + SB_SIZE + SB_ptr]
+    mov rdx, [rbx + SB_SIZE + SB_len]
+    call cd_sbset
+    lea rdi, [rip + cd_t2]
+    call sb_clear
+    lea rdi, [rip + cd_t2]
+    lea rsi, [rip + .Lw_cmd_eq]
+    call sb_push_cstr
+    lea rdi, [rip + cd_t1]
+    lea rsi, [rip + .Lk_command]
+    call kv_get
+    test rax, rax
+    jz 1f
+    lea rdi, [rip + cd_t2]
+    mov rsi, rax
+    call sb_push
+1:  lea rdi, [rip + cd_t1]
+    lea rsi, [rip + .Lk_args]
+    call kv_get
+    test rax, rax
+    jz 2f
+    test rdx, rdx
+    jz 2f
+    mov r12, rax
+    mov r13, rdx
+    lea rdi, [rip + cd_t2]
+    mov esi, ' '
+    call sb_push_byte
+    lea rdi, [rip + cd_t2]
+    mov rsi, r12
+    mov rdx, r13
+    call sb_push
+2:  lea rdi, [rip + cd_t2]
+    mov esi, 10
+    call sb_push_byte
+    lea rdi, [rip + cd_t1]
+    lea rsi, [rip + .Lk_task]
+    call kv_del
+    lea rdi, [rip + cd_t1]
+    lea rsi, [rip + .Lk_command]
+    call kv_del
+    lea rdi, [rip + cd_t1]
+    lea rsi, [rip + .Lk_args]
+    call kv_del
+    lea rdi, [rip + cd_t1]
+    call cd_trim
+    lea rdi, [rip + cd_t2]
+    mov rsi, [rip + cd_t1 + SB_ptr]
+    mov rdx, [rip + cd_t1 + SB_len]
+    call sb_push
+    EPILOGUE
+
+# cd_load(): launch.ini's sections, then tasks.ini's (the project's own tasks), into cd_recs
 cd_load:
-    PROLOGUE 16
+    PROLOGUE
     mov dword ptr [rip + cd_n], 0
-    lea rdi, [rip + cd_pre]
+    mov dword ptr [rip + cd_ldfile], 0
+    call cd_load_one
+    mov ebx, [rip + cd_n]
+    mov r12d, ebx
+    mov dword ptr [rip + cd_ldfile], 1
+    call cd_load_one
+1:  cmp ebx, [rip + cd_n]
+    jae 2f
+    mov edi, ebx
+    call cd_rec
+    lea rdi, [rax + SB_SIZE]
+    call cd_task_in
+    inc ebx
+    jmp 1b
+2:  xor eax, eax
+    cmp r12d, [rip + cd_n]
+    setne al
+    mov [rip + cd_had2], eax
+    mov dword ptr [rip + cd_ldfile], 0
+    mov dword ptr [rip + cd_dirty], 0
+    EPILOGUE
+
+# cd_load_one(): the sections of the file cd_ldfile names, after those cd_recs has (the text before
+#   its first one into cd_pre or cd_pre2)
+cd_load_one:
+    PROLOGUE 16
+    call cd_prefile
+    mov rdi, rax
     call sb_clear
     call cd_lini
     test eax, eax
@@ -251,13 +383,16 @@ cd_load:
     call sb_clear
     lea rdi, [rbx + SB_SIZE]
     call sb_clear
+    mov eax, [rip + cd_ldfile]
+    mov [rbx + CDR_file], rax
     pop rdx
     pop rdx
     mov rdi, rbx
     mov rsi, [rsp + 8]
     call sb_push
     jmp 7f
-5:  lea rdi, [rip + cd_pre]     # the line, with its newline, where it belongs
+5:  call cd_prefile             # the line, with its newline, where it belongs
+    mov rdi, rax
     test r14, r14
     js 51f
     mov rdi, r14
@@ -312,26 +447,74 @@ cd_trim:
 3:  mov [rdi + SB_len], rax
     ret
 
-# cd_save() -> eax 1 when launch.ini was written: the text before, then each section, a blank line
-#   between them
+# cd_save() -> eax 1 when the files were written: launch.ini, and tasks.ini when it has or had tasks
 cd_save:
+    PROLOGUE
+    xor ebx, ebx                # sections of launch.ini (r14d), of tasks.ini (r13d)?
+    xor r13d, r13d
+    xor r14d, r14d
+1:  cmp ebx, [rip + cd_n]
+    jae 2f
+    mov edi, ebx
+    call cd_rec
+    inc ebx
+    cmp qword ptr [rax + CDR_file], 0
+    je 11f
+    mov r13d, 1
+    jmp 1b
+11: mov r14d, 1
+    jmp 1b
+2:  mov r12d, 1
+    # launch.ini is not made for a project that only has tasks of its own
+    test r14d, r14d
+    jnz 21f
+    cmp qword ptr [rip + cd_pre + SB_len], 0
+    jne 21f
+    test r13d, r13d
+    jnz 22f
+21: mov dword ptr [rip + cd_ldfile], 0
+    call cd_save_one
+    mov r12d, eax
+22: mov eax, r13d
+    or eax, [rip + cd_had2]
+    jz 3f
+    mov dword ptr [rip + cd_ldfile], 1
+    call cd_save_one
+    and r12d, eax
+    mov dword ptr [rip + cd_ldfile], 0
+    test eax, eax
+    jz 3f
+    mov [rip + cd_had2], r13d
+3:  mov eax, r12d
+    EPILOGUE
+
+# cd_save_one() -> eax 1 when the file cd_ldfile names was written: the text before, then each of its
+#   sections, a blank line between them
+cd_save_one:
     PROLOGUE
     call cd_lini
     test eax, eax
     jz 9f
     lea rdi, [rip + cd_out]     # the text before the first section, as it was
     call sb_clear
+    call cd_prefile
     lea rdi, [rip + cd_out]
-    mov rsi, [rip + cd_pre + SB_ptr]
-    mov rdx, [rip + cd_pre + SB_len]
+    mov rsi, [rax + SB_ptr]
+    mov rdx, [rax + SB_len]
     call sb_push
     xor ebx, ebx
+    xor r13d, r13d              # sections written
 1:  cmp ebx, [rip + cd_n]
     jae 5f
     mov edi, ebx
     call cd_rec
     mov r12, rax
-    test ebx, ebx               # a blank line between sections
+    mov eax, [rip + cd_ldfile]
+    cmp [r12 + CDR_file], rax
+    je 11f
+    inc ebx
+    jmp 1b
+11: test r13d, r13d             # a blank line between sections
     jz 2f
     lea rdi, [rip + cd_out]
     mov esi, 10
@@ -349,9 +532,20 @@ cd_save:
     lea rdi, [rip + cd_out]
     mov esi, 10
     call sb_push_byte
+    inc r13d
     lea rdi, [r12 + SB_SIZE]
     call cd_trim
+    cmp qword ptr [r12 + CDR_file], 0
+    je 21f
+    mov rdi, r12
+    call cd_task_out
     lea rdi, [rip + cd_out]
+    mov rsi, [rip + cd_t2 + SB_ptr]
+    mov rdx, [rip + cd_t2 + SB_len]
+    call sb_push
+    inc ebx
+    jmp 1b
+21: lea rdi, [rip + cd_out]
     mov rsi, [r12 + SB_SIZE + SB_ptr]
     mov rdx, [r12 + SB_SIZE + SB_len]
     call sb_push
@@ -1868,7 +2062,9 @@ FN cmd_debug_new_task
     call cdlg_open
     cmp dword ptr [rip + cd_open], 0
     je 9f
+    mov dword ptr [rip + cd_newfile], 1    # the project's own: tasks.ini
     call cd_newtask
+    mov dword ptr [rip + cd_newfile], 0
 9:  EPILOGUE
 
 # cd_close(): the dialog goes (what was not saved is dropped)
@@ -1917,6 +2113,23 @@ cd_run:
     call sb_push
     lea rdi, [rip + g_dsel]
     call cd_z
+    cmp qword ptr [rbx + CDR_file], 0
+    je 8f
+    # a task of tasks.ini: run as Run Task runs it
+    lea rdi, [rip + cd_t1]
+    mov rsi, [rbx + SB_ptr]
+    mov rdx, [rbx + SB_len]
+    call cd_sbset
+    lea rdi, [rip + cd_t1]
+    call cd_z
+    lea rdi, [rip + g_dsel]
+    call sb_clear
+    call cd_close
+    mov rdi, [rip + cd_t1 + SB_ptr]
+    lea rsi, [rip + cd_ran]
+    xor edx, edx
+    call tasks_run_named
+    jmp 9f
 8:  call cd_close
     test r12d, r12d
     jz 81f
@@ -1924,6 +2137,8 @@ cd_run:
     jmp 9f
 81: call cmd_debug_run
 9:  EPILOGUE
+cd_ran:                         # (cookie, result): the task's end needs nothing here
+    ret
 cd_run_plain:
     xor edi, edi
     jmp cd_run
@@ -1964,6 +2179,9 @@ FN cdlg_add_template
     mov edi, ebx
     call cd_rec
     mov [rsp], rax
+    mov ecx, [rip + cd_newfile]
+    mov [rax + CDR_file], rcx
+    mov dword ptr [rip + cd_newfile], 0
     mov rdi, rax
     mov rsi, r14
     mov rdx, r15
@@ -2109,6 +2327,8 @@ cd_copy:
     mov rsi, [r12 + SB_SIZE + SB_ptr]
     mov rdx, [r12 + SB_SIZE + SB_len]
     call cd_sbset
+    mov rax, [r12 + CDR_file]
+    mov [r13 + CDR_file], rax
     mov eax, [rip + cd_n]
     lea r14d, [rax - 1]         # its index; moved up until it follows the original
 1:  lea eax, [rbx + 1]
@@ -3474,6 +3694,10 @@ cd_form:
     call kv_get
     test rax, rax
     jz 101f
+    mov edi, [rip + cd_sel]     # (a task of tasks.ini is a shell command)
+    call cd_rec
+    cmp qword ptr [rax + CDR_file], 0
+    jne 16f
     mov edi, [rsp]
     mov esi, r12d
     lea rdx, [rip + task_choice]
@@ -5490,6 +5714,9 @@ step_tips: .quad .Lt_step_up, .Lt_step_down, .Lt_step_x
 .Lt_step_x: .asciz "Remove from the list"
 .Ltpl_task: .asciz "[New task]\ntask = shell\ncommand = \n"
 .Lf_launch: .asciz "/.flint/launch.ini"
+.Lf_tasks: .asciz "/.flint/tasks.ini"
+.Lk_cmd: .asciz "cmd"
+.Lw_cmd_eq: .asciz "cmd = "
 .Leq: .asciz " = "
 .Lsemi: .asciz "; "
 .Lenvp: .asciz "env."

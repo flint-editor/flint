@@ -462,7 +462,26 @@ FN rview_init
     cmp eax, -1
     je 8f
     mov r13d, eax
-    # a rail view: its panel bar entry shows its icon (a built-in name), else a panel
+    # a bottom panel's view: its entry in the rail shows its icon when it names a built-in one (a panel
+    # as before without one), and the rest of this goes on for it
+    cmp dword ptr [r12 + VD_place], PLACE_PANEL
+    jne 70f
+    mov rdi, [r12 + VD_icon]
+    test rdi, rdi
+    jz 71f
+    call strlen
+    mov rdi, [r12 + VD_icon]
+    mov rsi, rax
+    call tree_icon_code
+    cmp eax, -1
+    je 71f
+    test eax, NDI_FILE
+    jnz 71f
+    mov edi, r13d
+    mov esi, eax
+    call place_set_icon
+    jmp 71f
+70: # a rail view: its panel bar entry shows its icon (a built-in name), else a panel
     cmp dword ptr [r12 + VD_place], PLACE_RAIL
     jne 71f
     mov esi, IC_PANEL_WIDE

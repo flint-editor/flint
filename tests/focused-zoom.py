@@ -66,7 +66,7 @@ class FocusedZoom(unittest.TestCase):
         return ['cmd new_terminal', 'wait 300']
 
     def test_zoom_switches_with_mouse_focus_and_persists(self):
-        self.run_editor([*self.terminal(), 'click 100 100', f'key {MOD}+=',
+        self.run_editor([*self.terminal(), 'click 160 100', f'key {MOD}+=',
                          'click 100 480', f'key {MOD}+=', f'key {MOD}+shift++',
                          f'key {MOD}+-'])
         self.assertEqual(self.sizes(), (18, 13))
@@ -74,7 +74,7 @@ class FocusedZoom(unittest.TestCase):
         self.assertEqual(self.sizes(), (18, 14))
 
     def test_editor_reset_leaves_terminal_size(self):
-        self.run_editor([*self.terminal(), 'click 100 100', f'key {MOD}+0'])
+        self.run_editor([*self.terminal(), 'click 160 100', f'key {MOD}+0'])
         self.assertEqual(self.sizes(), (14, 12))
 
     def test_terminal_reset_leaves_editor_size(self):
@@ -97,7 +97,7 @@ class FocusedZoom(unittest.TestCase):
         palette = ['cmd command_palette', 'type zoom in', 'key Return']
         self.run_editor([*self.terminal(), *palette])
         self.assertEqual(self.sizes(), (17, 13))
-        self.run_editor([*self.terminal(), 'click 100 100', *palette])
+        self.run_editor([*self.terminal(), 'click 160 100', *palette])
         self.assertEqual(self.sizes(), (18, 13))
         # Esc returns to the terminal too
         self.run_editor([*self.terminal(), 'cmd command_palette', 'key Escape', f'key {MOD}+='])
@@ -119,11 +119,11 @@ class FocusedZoom(unittest.TestCase):
     @unittest.skipIf(sys.platform == 'darwin', 'the keypad types its characters on macOS (the keys above)')
     def test_keypad_zooms_the_focused_panel(self):
         # X11 and Wayland report the keypad's own keys; tests/linux-keypad.py presses real ones
-        self.run_editor([*self.terminal(), 'click 100 100', 'key ctrl+KP_Add', 'key ctrl+KP_Add',
+        self.run_editor([*self.terminal(), 'click 160 100', 'key ctrl+KP_Add', 'key ctrl+KP_Add',
                          'key ctrl+KP_Subtract', 'click 100 480', 'key ctrl+KP_Add', 'key ctrl+KP_Equal'])
         self.assertEqual(self.sizes(), (18, 14))
         self.configure(editor=20, terminal=20)
-        self.run_editor([*self.terminal(), 'key ctrl+KP_0', 'click 100 100', 'key ctrl+KP_0'])
+        self.run_editor([*self.terminal(), 'key ctrl+KP_0', 'click 160 100', 'key ctrl+KP_0'])
         self.assertEqual(self.sizes(), (14, 14))
 
     @unittest.skipUnless(sys.platform == 'darwin', 'macOS distinguishes Command from Control')

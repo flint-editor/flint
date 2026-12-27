@@ -4299,9 +4299,10 @@ draw_entry:
     lea rdi, [rip + xp_perm]
     xor esi, esi
     call sb_push_byte
-    # its height: the title row, the description's lines, the permissions' lines
+    # its height: the title row, the description's lines, the permissions' lines, room between the three
     M r13d, MI_28
     add r13d, [rip + g_mt + 4*MI_4]
+    add r13d, [rip + g_mt + 4*MI_14]
     add r13d, r12d
     add r13d, r12d
     mov rsi, [rip + xp_perm + SB_ptr]
@@ -4410,7 +4411,25 @@ draw_entry:
     mov r8d, 1                  # Install and Update in the accent
 2:  mov [rsp + 24], esi
     mov [rsp + 28], edx
-    call button
+    cmp dword ptr [rsp + 20], XBB_INSTALLED
+    jne 20f
+    # installed: no button (there is nothing to press), a green tick and the word
+    mov edi, IC_CHECK
+    add esi, [rip + g_mt + 4*MI_2]
+    add edx, [rip + g_mt + 4*MI_8]
+    M ecx, MI_16
+    COLOR r8d, T_GIT_ADD
+    call icon_draw
+    lea rdi, [rip + g_face_ui]
+    mov esi, [rsp + 24]
+    add esi, [rip + g_mt + 4*MI_20]
+    mov edx, [rsp + 28]
+    M ecx, MI_32
+    mov r8, r14
+    COLOR r9d, T_GIT_ADD
+    call ui_text_c
+    jmp 3f
+20: call button
     cmp dword ptr [rsp + 20], XBB_BUSY
     jne 1099f
     mov [rsp + 32], eax
@@ -4439,6 +4458,7 @@ draw_entry:
     mov eax, [rsp + 8]
     add eax, r12d
     add eax, [rip + g_mt + 4*MI_28]
+    add eax, [rip + g_mt + 4*MI_8]
     mov [rip + xp_y], eax
     mov rsi, [rbx + XI_desc]
     test rsi, rsi
@@ -4449,7 +4469,7 @@ draw_entry:
     mov ecx, MI_20
     mov r8d, [rsp + 12]
     call para
-    mov eax, [rip + g_mt + 4*MI_4]
+    mov eax, [rip + g_mt + 4*MI_10]
     add [rip + xp_y], eax
     mov rsi, [rip + xp_perm + SB_ptr]
     lea rdi, [rip + g_face_small]

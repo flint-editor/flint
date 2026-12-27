@@ -185,6 +185,8 @@ reopen_probe:
     je .Lrp_lsp
     cmp rax, TAB_DAP
     je .Lrp_dap
+    cmp rax, TAB_TOOLS
+    je .Lrp_tools
     cmp rax, TAB_COLORS
     je .Lrp_colors
     cmp rax, TAB_ACPREG
@@ -247,6 +249,9 @@ reopen_probe:
 .Lrp_dap:
     call cmd_dap_adapters
     jmp .Lrp_place
+.Lrp_tools:
+    call cmd_code_tools
+    jmp .Lrp_place
 .Lrp_colors:
     call cmd_color_scheme
     jmp .Lrp_place
@@ -293,6 +298,8 @@ probe_open:
     cmp r13, TAB_LSP
     je 1f
     cmp r13, TAB_DAP
+    je 1f
+    cmp r13, TAB_TOOLS
     je 1f
     cmp r13, TAB_COLORS
     je 1f

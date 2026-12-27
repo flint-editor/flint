@@ -877,14 +877,14 @@ FN diffview_gutter
     test dword ptr [rdi + DV_flags], DVF_SIDE
     jz 1f
     call number_w               # a side of the changes side by side: its own numbers
-    add eax, [rip + g_mt + 4*MI_8]
-    add eax, [rip + g_mt + 4*MI_24]
+    add eax, [rip + g_mt + 4*MI_20]     # after the lane at the left (a note's dot, the "+" that adds one)
+    add eax, [rip + g_mt + 4*MI_32]
     ret
 1:  call number_w
     add eax, eax
-    add eax, [rip + g_mt + 4*MI_8]
+    add eax, [rip + g_mt + 4*MI_20]     # after the lane at the left (a note's dot, the "+" that adds one)
     add eax, [rip + g_mt + 4*MI_12]
-    add eax, [rip + g_mt + 4*MI_24]
+    add eax, [rip + g_mt + 4*MI_32]
     ret
 
 # diffview_line(doc, line, y, h) -> 1 when the line is drawn completely (hunk headers, notes)
@@ -953,18 +953,18 @@ FN diffview_line
     mov edi, [rsp + 4]          # a side: its one number, old or new
     or edi, [rsp + 8]
     mov esi, [rip + g_ed_x]
-    add esi, [rip + g_mt + 4*MI_8]
+    add esi, [rip + g_mt + 4*MI_20]     # after the lane at the left (a note's dot, the "+" that adds one)
     add esi, [rsp + 12]
     call .Ldl_number
     jmp 22f
 21: mov edi, [rsp + 4]
     mov esi, [rip + g_ed_x]
-    add esi, [rip + g_mt + 4*MI_8]
+    add esi, [rip + g_mt + 4*MI_20]     # after the lane at the left (a note's dot, the "+" that adds one)
     add esi, [rsp + 12]
     call .Ldl_number
     mov edi, [rsp + 8]
     mov esi, [rip + g_ed_x]
-    add esi, [rip + g_mt + 4*MI_8]
+    add esi, [rip + g_mt + 4*MI_20]     # after the lane at the left (a note's dot, the "+" that adds one)
     add esi, [rip + g_mt + 4*MI_12]
     add esi, [rsp + 12]
     add esi, [rsp + 12]
@@ -981,7 +981,7 @@ FN diffview_line
     jne 4f
 3:  lea rdi, [rip + g_face_code]
     mov esi, [rip + g_ed_tx]
-    sub esi, [rip + g_mt + 4*MI_16]
+    sub esi, [rip + g_mt + 4*MI_20]      # the sign: clear of the number before it and of the text after
     mov edx, r13d
     add edx, [rip + g_base]
     mov r8d, 1

@@ -69,6 +69,7 @@ TCTL t_run_approve, c_run_approve
 TCTL t_print_approve, c_print_approve
 TCTL t_wait_terminal, c_wait_terminal
 TCTL t_print_tasks, c_print_tasks
+TCTL t_print_run, c_print_run
 TCTL t_print_records, c_print_records
 TCTL t_print_pattern, c_print_pattern
 TCTL t_print_problems, c_print_problems
@@ -176,6 +177,13 @@ c_print_problems_tab:
     call problems_tick          # a change made in this command's frame shows at once
     mov rdi, r15
     call problems_tab_dump
+    add rsp, 8
+    ret
+
+c_print_run:
+    sub rsp, 8
+    mov rdi, r15
+    call runside_dump
     add rsp, 8
     ret
 
@@ -706,6 +714,7 @@ c_print_approve:
 .Lc_print_problems: .asciz "print-problems"
 .Lc_print_problems_tab: .asciz "print-problems-tab"
 .Lc_print_tasks: .asciz "print-tasks"
+.Lc_print_run: .asciz "print-run"
 .Lc_print_records: .asciz "print-terminal-records"
 .Lw_running: .asciz "running"
 .Lw_exited: .asciz "exited"
@@ -756,6 +765,7 @@ tasks_ctl:
     .quad .Lc_print_approve, t_print_approve, .Lc_wait_terminal, t_wait_terminal
     .quad .Lc_print_pattern, t_print_pattern, .Lc_print_problems, t_print_problems
     .quad .Lc_print_problems_tab, t_print_problems_tab, .Lc_print_tasks, t_print_tasks
+    .quad .Lc_print_run, t_print_run
     .quad .Lc_print_records, t_print_records, .Lc_print_task_status, t_print_task_status
     .quad .Lc_task_prelaunch, t_task_prelaunch, .Lc_print_prelaunch, t_print_prelaunch
     .quad .Lc_print_task_nodes, t_print_task_nodes, 0, 0

@@ -4789,7 +4789,8 @@ FN dview_anim_tick
 1:  ret
 
 # rw_more(): the widget's More: Run, Debug, Stop while a session lives, Edit and Add Configuration, View
-#   Breakpoints, then View Language Servers and View Debuggers
+#   Breakpoints, then View Language Servers, View Debuggers, View Formatters and Linters and Edit Color
+#   Scheme
 rw_more:
     PROLOGUE
     lea rbx, [rip + rw_more_items]
@@ -4859,8 +4860,16 @@ rw_more:
     mov [rbx + 96], rax
     lea rax, [rip + cmd_dap_adapters]
     mov [rbx + 104], rax
-    mov qword ptr [rbx + 112], 0
-    mov qword ptr [rbx + 120], 0
+    lea rax, [rip + .Lrw_tools]     # and the formatters and linters, and the color scheme's editor
+    mov [rbx + 112], rax
+    lea rax, [rip + cmd_code_tools]
+    mov [rbx + 120], rax
+    lea rax, [rip + .Lrw_scheme]
+    mov [rbx + 128], rax
+    lea rax, [rip + cmd_color_scheme]
+    mov [rbx + 136], rax
+    mov qword ptr [rbx + 144], 0
+    mov qword ptr [rbx + 152], 0
     lea rdi, [rip + rw_more_run]    # the labels name the configuration
     call sb_clear
     lea rdi, [rip + rw_more_run]
@@ -4904,6 +4913,19 @@ rw_more_name:
     mov rdi, rbx
     xor esi, esi
     call sb_push_byte
+    EPILOGUE
+
+# debug_start_named(name cstr): that configuration is the selected one, and starts (the Run sidebar)
+FN debug_start_named
+    PROLOGUE
+    mov rbx, rdi
+    call strlen
+    lea rdi, [rip + g_dsel]
+    mov rsi, rbx
+    mov rdx, rax
+    call sb_set
+    xor edi, edi
+    call start_selected
     EPILOGUE
 
 # rw_debug(): the widget's Debug: the configuration starts, also while another session is paused
@@ -7420,7 +7442,7 @@ rwenvs: .zero SB_SIZE           # the environments the menu lists, LF after each
 rwenv: .zero SB_SIZE            # " \302\267 NAME" after the configuration's name: the active environment
 rw_nenv: .long 0
 rw_rects: .zero 16 * 8          # icon (0: the configuration), x, y, w, as last drawn
-rw_more_items: .zero 16 * 14
+rw_more_items: .zero 16 * 18
 rw_more_run: .zero SB_SIZE
 rw_more_debug: .zero SB_SIZE
 rw_spin_last: .quad 0
@@ -7474,6 +7496,8 @@ rw_parts:                       # icon, color (theme slot), command, tooltip
 .Lrw_add: .asciz "Add Configuration\342\200\246"
 .Lrw_lsps: .asciz "View Language Servers\342\200\246"
 .Lrw_daps: .asciz "View Debuggers\342\200\246"
+.Lrw_tools: .asciz "View Formatters and Linters\342\200\246"
+.Lrw_scheme: .asciz "Edit Color Scheme\342\200\246"
 .Lrw_addtask: .asciz "Add Task\342\200\246"
 .Lrw_widget: .asciz "widget "
 .Lrw_lit: .asciz " lit"

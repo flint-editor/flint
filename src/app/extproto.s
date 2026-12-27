@@ -5539,6 +5539,7 @@ verbs:
     .quad .Lv_query_part, query_h_part, REPLY_BODY_MAX
     .quad .Lv_query_progress, query_h_progress, 4096
     .quad .Lv_provides, query_h_provides, 0
+    .quad .Lv_provider_default, query_h_provider_default, 0
     .quad .Lv_file_diagnostics, filediag_h_set, EXT_BODY_MAX
     .quad .Lv_file_diagnostics_reset, filediag_h_reset, 0
     # contributions and commands
@@ -5586,6 +5587,8 @@ verbs:
     .quad .Lv_lsp_catalog, h_lsp_catalog, 4194304
     .quad .Lv_dap_adapters, h_dap_adapters, 1048576
     .quad .Lv_dap_catalog, h_dap_catalog, 4194304
+    .quad .Lv_code_tools, h_code_tools, 1048576
+    .quad .Lv_code_tools_catalog, h_code_tools_catalog, 4194304
     .quad .Lv_agent_changed, h_agent_changed, 0
     .quad .Lv_propose, h_propose, EXT_BODY_MAX + 8192
     .quad .Lv_unpropose, h_unpropose, 0
@@ -5624,6 +5627,7 @@ verbs:
 .Lv_query_part: .asciz "query-part"
 .Lv_query_progress: .asciz "query-progress"
 .Lv_provides: .asciz "provides"
+.Lv_provider_default: .asciz "provider-default"
 .Lv_file_diagnostics: .asciz "file-diagnostics"
 .Lv_file_diagnostics_reset: .asciz "file-diagnostics-reset"
 .Lv_test_items: .asciz "test-items"

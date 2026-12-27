@@ -13,7 +13,8 @@
 #   tpat_compile(ptr, len, out CP) -> 0, or a cstr saying what is wrong
 #   tpat_match(CP, line, len, caps) -> 1 and caps filled (start, length per field), or 0
 #   matcher_compile(ptr, len) -> rax MT* (mem_free with matcher_free), or 0 with rdx the reason (cstr)
-#   matcher_builtin(name ptr, len) -> MT* of go, gcc, rustc, tsc or msbuild (kept), or 0
+#   matcher_builtin(name ptr, len) -> MT* of go, gcc, rustc, tsc, msbuild, eslint, ruff or
+#       shellcheck (kept), or 0
 #   mstate_new(MT*) -> MS*; mstate_line(MS*, line, len, emit fn, cookie): emit(cookie, MS*) for each
 #   problem, its fields in the MS (MS_file, MS_msg, ... below)
 #   mrun_new(source PS*, cwd cstr, TERM) -> MR*: a run's matchers (mrun_add(MR*, MT*), 4 at most); its
@@ -22,6 +23,7 @@
 .include "flint.inc"
 
 .equ PAT_MAX, 512
+.equ BUILTINS, 8
 .equ PAT_TOKS, 32
 .equ STEP_MAX, 10000
 .equ LINE_MAX, 4096
@@ -86,7 +88,7 @@ mline: .quad 0                  # its line and length, its pattern, its captures
 mlen: .quad 0
 mcp: .quad 0
 mcaps: .quad 0
-builtins: .zero 8 * 5           # compiled on first use
+builtins: .zero 8 * BUILTINS           # compiled on first use
 caps_tmp: .zero CAPS_SIZE
 
 .text
@@ -759,7 +761,7 @@ FN matcher_builtin
     mov rbx, rdi
     mov r12, rsi
     xor r13d, r13d
-1:  cmp r13, 5
+1:  cmp r13, BUILTINS
     jae 8f
     lea rax, [rip + builtin_names]
     mov rdx, [rax + r13*8]
@@ -907,7 +909,17 @@ take_fields:
     jmp 7f
 2:  cmp ecx, FK_MSG
     jne 3f
-    lea rdi, [rbx + MS_msg]
+21: cmp eax, 1                  # without the blanks before it (columns padded with spaces, as eslint's)
+    jbe 22f
+    movzx edx, byte ptr [rsi]
+    cmp edx, ' '
+    je 23f
+    cmp edx, 9
+    jne 22f
+23: inc rsi
+    dec eax
+    jmp 21b
+22: lea rdi, [rbx + MS_msg]
     mov edx, MSG_MAX
     call take_text
     mov [rbx + MS_msglen], eax
@@ -1398,6 +1410,9 @@ FN tpat_dump
 .Lb_rustc: .asciz "rustc"
 .Lb_tsc: .asciz "tsc"
 .Lb_msbuild: .asciz "msbuild"
+.Lb_eslint: .asciz "eslint"
+.Lb_ruff: .asciz "ruff"
+.Lb_shellcheck: .asciz "shellcheck"
 # (vet's first: a file may hold spaces, so the general one would take "vet: a.go" as the file)
 .Lt_go: .ascii "columns bytes\n1 vet: {file}:{line}:{col}: {message}\n1 {file}:{line}:{col}: {message}\n"
         .asciz "1  {file}:{line}: {message}\n"
@@ -1408,6 +1423,12 @@ FN tpat_dump
          .asciz "1 {file}:{line}:{col} - {severity} {code}: {message}\n"
 .Lt_msbuild: .ascii "1 {file}({line},{col}): {severity} {code}: {message}\n"
              .asciz "1 {file}({line},{col},{endline},{endcol}): {severity} {code}: {message}\n"
+# (eslint's default, stylish: the file on a line of its own, then its problems, indented)
+.Lt_eslint: .asciz "1 {file}\n2  {line}:{col}  {severity}  {message}\nloop\n"
+# (ruff check --output-format concise, and ruff before 0.5: a code, no severity)
+.Lt_ruff: .asciz "severity warning\n1 {file}:{line}:{col}: {code} {message}\n"
+# (shellcheck's default, tty: "In FILE line N:", the source line, then the caret line with the code)
+.Lt_shellcheck: .asciz "1 In {file} line {line}:\n2 {_}\n3 {_}^-{_} {code} ({severity}): {message}\n"
 .p2align 3
 field_names: .quad .Lf_file, .Lf_line, .Lf_col, .Lf_endline, .Lf_endcol, .Lf_severity, .Lf_code
              .quad .Lf_message, .Lf_any, 0
@@ -1416,7 +1437,7 @@ sev_words: .quad .Ls_fatal_error, SEV_ERROR, .Ls_error, SEV_ERROR, .Ls_fatal, SE
            .quad .Ls_warning, SEV_WARNING, .Ls_warn, SEV_WARNING, .Ls_info, SEV_INFO
            .quad .Ls_note, SEV_INFO, .Ls_hint, SEV_HINT, .Ls_help, SEV_HINT, 0, 0
 sev_names: .quad .Ls_error, .Ls_warning, .Ls_info, .Ls_hint, 0
-builtin_names: .quad .Lb_go, .Lb_gcc, .Lb_rustc, .Lb_tsc, .Lb_msbuild
-builtin_texts: .quad .Lt_go, .Lt_gcc, .Lt_rustc, .Lt_tsc, .Lt_msbuild
+builtin_names: .quad .Lb_go, .Lb_gcc, .Lb_rustc, .Lb_tsc, .Lb_msbuild, .Lb_eslint, .Lb_ruff, .Lb_shellcheck
+builtin_texts: .quad .Lt_go, .Lt_gcc, .Lt_rustc, .Lt_tsc, .Lt_msbuild, .Lt_eslint, .Lt_ruff, .Lt_shellcheck
 # the state's field for each number field (index FK_*)
 number_slots: .long 0, 0, MS_line, MS_col, MS_endline, MS_endcol, 0, 0, 0

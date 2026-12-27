@@ -3402,6 +3402,8 @@ color_names:
 .Li_database: .asciz "database"
 .Li_star: .asciz "star"
 .Li_pause: .asciz "pause"
+.Li_globe: .asciz "globe"
+.Li_checklist: .asciz "checklist"
 .p2align 3
 icon_names:
     .quad .Li_file, IC_FILE, .Li_folder, IC_FOLDER, .Li_folder_open, IC_FOLDER, .Li_search, IC_SEARCH
@@ -3419,4 +3421,4 @@ icon_names:
     .quad .Li_server, IC_SERVER, .Li_history, IC_HISTORY, .Li_cloud, IC_CLOUD, .Li_info, IC_INFO
     .quad .Li_restart, IC_DBG_RERUN, .Li_docker, IC_RAIL_DOCKER, .Li_box, IC_BOX, .Li_layers, IC_LAYERS
     .quad .Li_database, IC_DATABASE, .Li_star, IC_STAR, .Li_pause, IC_DBG_PAUSE2
-    .quad .Li_pull_request, IC_PULL_REQUEST, 0, 0
+    .quad .Li_pull_request, IC_PULL_REQUEST, .Li_globe, IC_GLOBE, .Li_checklist, IC_CHECKLIST, 0, 0

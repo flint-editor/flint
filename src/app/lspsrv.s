@@ -6,7 +6,9 @@
 # dap-catalog and dap-action are the same for adapters. Which list the functions work on is ls_kind
 # (LSK_*), which their callers set (lspsrv_kind). The headless commands print-lsp-servers,
 # print-lsp-catalog, lsp-action and their print-dap-adapters, print-dap-catalog, dap-action are here
-# too (lsp_ctl, in control.s's tables).
+# too (lsp_ctl, in control.s's tables). code_tools = yes, code-tools, code-tools-catalog and
+# code-tool-action are the same for the Formatters & Linters page (LSK_TOOLS), whose rows may also
+# be registries (the state "registry"); print-code-tools, print-code-tools-catalog, code-tool-action.
 .include "flint.inc"
 
 .equ LS_ROWS_MAX, 256
@@ -25,7 +27,7 @@ F LSX_cat, VEC_SIZE     # LSR records with the LCF_* strings
 F LSX_tag, 8            # the catalog's tag (into catbuf), and its length
 F LSX_taglen, 8
 ENDSTRUCT LSX_SIZE
-.equ LS_STRIDE, 2 * LSX_SIZE    # an extension's two lists, LSK_SERVERS then LSK_ADAPTERS
+.equ LS_STRIDE, LSK_COUNT * LSX_SIZE    # an extension's lists, in LSK_* order
 
 .bss
 .p2align 3
@@ -36,6 +38,7 @@ ls_copy: .quad 0                #   and after it, the copy they point into
 ls_tag: .quad 0                 #   a tagged list's tag
 ls_taglen: .quad 0
 ls_line: .zero SB_SIZE
+ls_line2: .zero SB_SIZE         # an action's word, as a C string
 ls_out: .quad 0                 # a headless command's output
 
 .text
@@ -104,6 +107,12 @@ FN lspsrv_manifest_kv
     lea rsi, [rip + .Lk_provides_dap]
     call ini_key_is
     test eax, eax
+    jnz 1f
+    mov qword ptr [rip + ls_kind], LSK_TOOLS
+    mov rdi, r12
+    lea rsi, [rip + .Lk_provides_tool]
+    call ini_key_is
+    test eax, eax
     jz 9f
 1:  mov rdi, rbx
     call lsx
@@ -121,11 +130,13 @@ FN lspsrv_gone
     PROLOGUE
     mov r12, rdi
     mov r13, [rip + ls_kind]
-    mov qword ptr [rip + ls_kind], LSK_SERVERS
-    call gone_one
-    mov qword ptr [rip + ls_kind], LSK_ADAPTERS
+    xor ebx, ebx
+1:  mov [rip + ls_kind], rbx
     mov rdi, r12
     call gone_one
+    inc rbx
+    cmp rbx, LSK_COUNT
+    jb 1b
     mov [rip + ls_kind], r13
     EPILOGUE
 
@@ -156,14 +167,14 @@ FN lspsrv_reset
     mov rbx, rdi
     call lspsrv_gone
     mov r13, [rip + ls_kind]
-    mov qword ptr [rip + ls_kind], LSK_SERVERS
+    xor r12d, r12d
+1:  mov [rip + ls_kind], r12
     mov rdi, rbx
     call lsx
     mov qword ptr [rax + LSX_provides], 0
-    mov qword ptr [rip + ls_kind], LSK_ADAPTERS
-    mov rdi, rbx
-    call lsx
-    mov qword ptr [rax + LSX_provides], 0
+    inc r12
+    cmp r12, LSK_COUNT
+    jb 1b
     mov [rip + ls_kind], r13
     EPILOGUE
 
@@ -184,7 +195,10 @@ FN lspsrv_set
     mov rsi, [rsp + 8]
     mov edx, LSF_COUNT
     lea rcx, [rip + lspsrv_state_names]
-    mov r8d, LS_ROWS_MAX
+    cmp qword ptr [rip + ls_kind], LSK_TOOLS
+    jne 1f
+    lea rcx, [rip + lspsrv_tool_state_names]    # a tools row may be a registry
+1:  mov r8d, LS_ROWS_MAX
     xor r9d, r9d
     mov r10, rbx
     call parse_list
@@ -685,20 +699,18 @@ FN lspsrv_action
     test eax, eax
     jz 8f
     mov rdi, [rbx + LSR_ext]
-    mov esi, FEAT_LSP_SERVERS
-    cmp qword ptr [rbx + LSR_kind], LSK_ADAPTERS
-    jne 1f
-    mov esi, FEAT_DAP_ADAPTERS
-1:  call ext_feature
+    mov rax, [rbx + LSR_kind]
+    lea rcx, [rip + kind_feature]
+    mov esi, [rcx + rax*4]
+    call ext_feature
     test eax, eax
     jz 8f
     lea rdi, [rip + ls_line]
     call sb_clear
-    lea rsi, [rip + .Ls_event]
-    cmp qword ptr [rbx + LSR_kind], LSK_ADAPTERS
-    jne 2f
-    lea rsi, [rip + .Ls_event_dap]
-2:  lea rdi, [rip + ls_line]
+    mov rax, [rbx + LSR_kind]
+    lea rcx, [rip + kind_event]
+    mov rsi, [rcx + rax*8]
+    lea rdi, [rip + ls_line]
     call sb_push_cstr
     lea rdi, [rip + ls_line]
     mov rsi, r12
@@ -721,6 +733,64 @@ FN lspsrv_action
     mov eax, 1
     EPILOGUE
 8:  xor eax, eax
+    EPILOGUE
+
+# FN lspsrv_provides(ext, LSK_*) -> eax 1 when its manifest says it provides that list
+FN lspsrv_provides
+    PROLOGUE
+    mov r12, [rip + ls_kind]
+    mov [rip + ls_kind], rsi
+    call lsx
+    mov rbx, [rax + LSX_provides]
+    mov [rip + ls_kind], r12
+    xor eax, eax
+    test rbx, rbx
+    setnz al
+    EPILOGUE
+
+# FN lspsrv_action_all(action cstr) -> eax the extensions "0 …-action ACTION -" went to: every one
+#   that provides the ls_kind list and agreed its feature (an action with no row: Add registry)
+FN lspsrv_action_all
+    PROLOGUE
+    mov r14, rdi
+    xor r12d, r12d
+    xor r13d, r13d
+1:  cmp r12, [rip + g_exts + VEC_len]
+    jae 9f
+    imul rbx, r12, EXT_SIZE
+    add rbx, [rip + g_exts + VEC_ptr]
+    inc r12
+    mov rdi, rbx
+    call lsx
+    cmp qword ptr [rax + LSX_provides], 0
+    je 1b
+    mov rdi, rbx
+    mov rax, [rip + ls_kind]
+    lea rcx, [rip + kind_feature]
+    mov esi, [rcx + rax*4]
+    call ext_feature
+    test eax, eax
+    jz 1b
+    lea rdi, [rip + ls_line]
+    call sb_clear
+    mov rax, [rip + ls_kind]
+    lea rcx, [rip + kind_event]
+    mov rsi, [rcx + rax*8]
+    lea rdi, [rip + ls_line]
+    call sb_push_cstr
+    lea rdi, [rip + ls_line]
+    mov rsi, r14
+    call sb_push_cstr
+    lea rdi, [rip + ls_line]
+    lea rsi, [rip + .Ls_no_id]
+    call sb_push_cstr
+    mov rdi, rbx
+    mov rsi, [rip + ls_line + SB_ptr]
+    mov rdx, [rip + ls_line + SB_len]
+    call ext_send
+    inc r13d
+    jmp 1b
+9:  mov eax, r13d
     EPILOGUE
 
 # FN lspsrv_action_cstr(LSR*, action cstr) -> eax as lspsrv_action
@@ -827,7 +897,7 @@ c_print_kind:
     mov [rip + ls_out], rdi
     PROLOGUE
     lea rdi, [rip + lspsrv_row]
-    lea rsi, [rip + lspsrv_state_names]
+    lea rsi, [rip + lspsrv_tool_state_names]    # the servers' and adapters' states, then registry
     lea rdx, [rip + field_labels]
     mov ecx, LSF_COUNT
     call print_rows
@@ -888,7 +958,26 @@ c_action_kind:
     mov rsi, r12
     call lspsrv_cat_find
     test rax, rax
-    jz 8f
+    jnz 1f
+    cmp r12, 1                      # "-": an action with no row, to every extension of the list
+    jne 8f
+    cmp byte ptr [rbx], '-'
+    jne 8f
+    lea rdi, [rip + ls_line2]
+    call sb_clear
+    lea rdi, [rip + ls_line2]
+    mov rsi, r13
+    mov rdx, r14
+    call sb_push
+    lea rdi, [rip + ls_line2]
+    xor esi, esi
+    call sb_push_byte
+    mov rdi, [rip + ls_line2 + SB_ptr]
+    call lspsrv_action_all
+    test eax, eax
+    jnz 9f
+    lea rsi, [rip + .Ls_not_sent]
+    jmp 7f
 1:  mov rdi, rax
     mov rsi, r13
     mov rdx, r14
@@ -917,9 +1006,30 @@ c_dap_action:
     mov qword ptr [rip + ls_kind], LSK_ADAPTERS
     jmp c_action_kind
 
+# the same for formatters and linters
+c_print_tool:
+    mov qword ptr [rip + ls_kind], LSK_TOOLS
+    jmp c_print_kind
+c_print_tool_catalog:
+    mov qword ptr [rip + ls_kind], LSK_TOOLS
+    jmp c_print_catalog_kind
+c_tool_action:
+    mov qword ptr [rip + ls_kind], LSK_TOOLS
+    jmp c_action_kind
+
 .section .rodata
 .Lk_provides: .asciz "language_servers"
 .Lk_provides_dap: .asciz "debug_adapters"
+.Lk_provides_tool: .asciz "code_tools"
+.Le_provides_tool: .asciz "refused the manifest does not say [provides] code_tools = yes"
+.Le_toobig_tool: .asciz "toobig more than 256 formatters and linters"
+.Le_syntax_tool: .asciz "syntax the formatters and linters cannot be read"
+.Ls_event_tool: .asciz "0 code-tool-action "
+.Ls_no_id: .asciz " -\n"
+.Ls_registry: .asciz "registry"
+.Lc_print_tool: .asciz "print-code-tools"
+.Lc_print_tool_catalog: .asciz "print-code-tools-catalog"
+.Lc_tool_action: .asciz "code-tool-action"
 .Le_provides_dap: .asciz "refused the manifest does not say [provides] debug_adapters = yes"
 .Le_toobig_dap: .asciz "toobig more than 256 debug adapters"
 .Le_syntax_dap: .asciz "syntax the debug adapters cannot be read"
@@ -968,15 +1078,21 @@ c_dap_action:
 .globl lspsrv_state_names
 lspsrv_state_names: .quad .Ls_running, .Ls_idle, .Ls_starting, .Ls_off, .Ls_failed, .Ls_missing, .Ls_found
     .quad .Ls_installing, 0
+.globl lspsrv_tool_state_names
+lspsrv_tool_state_names: .quad .Ls_running, .Ls_idle, .Ls_starting, .Ls_off, .Ls_failed, .Ls_missing, .Ls_found
+    .quad .Ls_installing, .Ls_registry, 0
+kind_event: .quad .Ls_event, .Ls_event_dap, .Ls_event_tool
+kind_feature: .long FEAT_LSP_SERVERS, FEAT_DAP_ADAPTERS, FEAT_CODE_TOOLS, 0
 .globl lspsrv_cat_state_names
 lspsrv_cat_state_names: .quad .Ls_available, .Ls_installed, .Ls_unsupported, 0
 field_labels: .quad 0, .Lf_lang, .Lf_name, .Lf_version, .Lf_latest, .Lf_source, .Lf_path, .Lf_error
 cat_labels: .quad 0, .Lf_desc, .Lf_langs, .Lf_source, .Lf_version, .Lf_note
-err_provides: .quad .Le_provides, .Le_provides_dap
-err_toobig: .quad .Le_toobig, .Le_toobig_dap
-err_syntax: .quad .Le_syntax, .Le_syntax_dap
+err_provides: .quad .Le_provides, .Le_provides_dap, .Le_provides_tool
+err_toobig: .quad .Le_toobig, .Le_toobig_dap, .Le_toobig_tool
+err_syntax: .quad .Le_syntax, .Le_syntax_dap, .Le_syntax_tool
 .globl lsp_ctl
 lsp_ctl:
     .quad .Lc_print, c_print, .Lc_print_catalog, c_print_catalog, .Lc_action, c_action
     .quad .Lc_print_dap, c_print_dap, .Lc_print_dap_catalog, c_print_dap_catalog, .Lc_dap_action, c_dap_action
+    .quad .Lc_print_tool, c_print_tool, .Lc_print_tool_catalog, c_print_tool_catalog, .Lc_tool_action, c_tool_action
     .quad 0, 0

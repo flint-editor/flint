@@ -33,8 +33,9 @@
 # "─" alone is a thin rule: the Explanatory output style's frame), links (inline, reference,
 # autolinks, bare http(s) URLs), images (an img: handle or a file under the base drawn; any other,
 # a data: URI too, is a chip "[Image]", its tip "Image blocked: URL" unless it is a data: URI),
-# backslash escapes and the entities &amp; &lt; &gt; &quot; &apos; &nbsp; &#N; &#xN;. Other HTML
-# shows as text.
+# backslash escapes and the entities &amp; &lt; &gt; &quot; &apos; &nbsp; &#N; &#xN;. HTML: links,
+# pictures, details and a few inline tags become Markdown before parsing (mdhtml.s); other tags show
+# as text.
 .include "flint.inc"
 
 .equ MDB_PARA, 1
@@ -279,6 +280,7 @@ ls_marker: .zero 4 * MD_LISTS
 ls_content: .zero 4 * MD_LISTS
 cur_quote: .long 0
 cur_line_end: .quad 0           # the line being parsed ends here (MD_src offsets)
+md_pre: .zero SB_SIZE          # md_new: the text with its HTML turned into Markdown
 .p2align 3
 # inline parsing
 in_style: .long 0               # the style of what is emitted
@@ -343,6 +345,15 @@ FN md_new
     mov dword ptr [rbx + MD_width], -1
     mov dword ptr [rbx + MD_hover], -1
     mov dword ptr [rbx + MD_focus], -1
+    # the HTML that GitHub's Markdown carries (links, pictures, details) becomes Markdown first (mdhtml.s)
+    lea rdi, [rip + md_pre]
+    call sb_clear
+    mov rdi, r12
+    mov rsi, r13
+    lea rdx, [rip + md_pre]
+    call md_html
+    mov r12, [rip + md_pre + SB_ptr]
+    mov r13, [rip + md_pre + SB_len]
     # the text: CR LF and CR become LF, a LF at the end; a tab spaces to the next column of four (code
     #   keeps its indent: a tab drawn as one glyph's width flattened it)
     xor r14d, r14d
@@ -5599,7 +5610,14 @@ FN md_layout
     cmp dword ptr [r13 + MDB_type], MDB_HEAD
     jne 111f
     M eax, MI_24
-111:cmp dword ptr [r13 + MDB_fn], 0     # footnotes come closer, as list items
+111:cmp dword ptr [r13 + MDB_type], MDB_CODE     # a code block stands clear of the text above and below it
+    je 112f
+    cmp dword ptr [r13 - MDB_SIZE + MDB_type], MDB_CODE
+    jne 113f
+112:mov ecx, [rip + g_mt + 4*MI_20]
+    cmp eax, ecx
+    cmovl eax, ecx
+113:cmp dword ptr [r13 + MDB_fn], 0     # footnotes come closer, as list items
     je 14f
     cmp dword ptr [r13 - MDB_SIZE + MDB_fn], 0
     je 12f
@@ -6361,7 +6379,8 @@ code_items:
     dec edx
 32: imul edx, [rsp + 56]
     add edx, [rip + g_mt + 4*MI_8]
-    add edx, [rip + g_mt + 4*MI_8]
+    add edx, [rsp + 56]         # under the last line an empty one, with the bar of a block scrolled
+    add edx, [rip + g_mt + 4*MI_4]      #   sideways at its foot: the bar is not on the code
     mov dword ptr [rsp + 60], 0 # Copy button's header height
     cmp dword ptr [rbx + MDB_copy], -1
     je 41f
@@ -6480,7 +6499,13 @@ code_items:
     mov ecx, [rsp + 16]
     cmp ecx, [rsp + 8]
     ja .Lci_done
+    jne 50f                     # at its end after a line feed: no empty line under the last one (the
+    test ecx, ecx               #   ground was not made for one, and the text under the block stood a line too low)
+    jz 50f
     mov rsi, [rsp]
+    cmp byte ptr [rsi + rcx - 1], 10
+    je .Lci_done
+50: mov rsi, [rsp]
     mov eax, ecx                # its end
 5:  cmp eax, [rsp + 8]
     jae 51f
@@ -6696,7 +6721,8 @@ code_items:
     mov [rsp + 16], eax
     jmp .Lci_line
 .Lci_done:
-    M eax, MI_8
+    mov eax, [rsp + 56]
+    add eax, [rip + g_mt + 4*MI_4]
     add [rip + lay_y], eax
     mov rax, [r15 + MD_items + VEC_len]
     mov [rbx + MDB_it1], eax
@@ -6718,6 +6744,48 @@ code_items:
     mov ecx, [rip + lay_right]
     sub ecx, [rip + lay_x0]
     call code_scroll
+    EPILOGUE
+
+# md_code_wheel(m, x, y, dx) -> eax 1 when it moved: the code block under a point of the document
+#   (x, y from its top left) moved sideways by dx. For a document drawn where md_draw cannot see the
+#   pointer (an extension's picture).
+FN md_code_wheel
+    PROLOGUE
+    mov rbx, rdi
+    mov r12d, esi
+    mov r13d, edx
+    mov r14d, ecx
+    xor r15d, r15d
+1:  cmp r15, [rbx + MD_items + VEC_len]
+    jae 8f
+    imul rax, r15, MDI_SIZE
+    add rax, [rbx + MD_items + VEC_ptr]
+    inc r15
+    cmp dword ptr [rax + MDI_kind], MDK_CODE
+    jne 1b
+    cmp r12d, [rax + MDI_x]
+    jl 1b
+    mov ecx, [rax + MDI_x]
+    add ecx, [rax + MDI_w]
+    cmp r12d, ecx
+    jge 1b
+    cmp r13d, [rax + MDI_y]
+    jl 1b
+    mov ecx, [rax + MDI_y]
+    add ecx, [rax + MDI_h]
+    cmp r13d, ecx
+    jge 1b
+    mov esi, [rax + MDI_link]
+    imul rsi, rsi, MDB_SIZE
+    add rsi, [rbx + MD_blocks + VEC_ptr]
+    mov ecx, [rax + MDI_w]
+    cmp [rsi + MDB_cw], ecx
+    jle 8f
+    mov rdi, rbx
+    mov edx, r14d
+    call code_scroll
+    EPILOGUE
+8:  xor eax, eax
     EPILOGUE
 
 # code_scroll(m, block, by, its width) -> eax 1 when it moved: a code block's lines moved sideways,

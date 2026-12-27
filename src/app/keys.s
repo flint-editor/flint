@@ -2529,6 +2529,7 @@ g_commands:
     COMMAND extensions, "Extensions", cmd_extensions, ""
     COMMAND lsp_servers, "View Language Servers", cmd_lsp_servers, ""
     COMMAND dap_adapters, "View Debug Adapters", cmd_dap_adapters, ""
+    COMMAND code_tools, "View Formatters and Linters", cmd_code_tools, ""
     COMMAND acp_registry, "Agents: Add an Agent from the ACP Registry", cmd_acp_registry, ""
     COMMAND color_scheme, "View Color Scheme", cmd_color_scheme, ""
     COMMAND extensions_menu, "Extensions Menu", extbar_open_menu, ""
@@ -2543,6 +2544,8 @@ g_commands:
     # tasks and terminals
     COMMAND toggle_problems, "Toggle Problems", cmd_toggle_problems, "ctrl+shift+m"
     COMMAND run_task, "Run Task", cmd_run_task, ""
+    COMMAND focus_run, "Focus Run", cmd_focus_run, ""
+    COMMAND new_task, "New Task", cmd_debug_new_task, ""
     COMMAND run_build_task, "Run Build Task", cmd_run_build_task, "ctrl+shift+b"
     COMMAND run_test_task, "Run Test Task", cmd_run_test_task, ""
     COMMAND rerun_last_task, "Re-run Last Task", cmd_rerun_last_task, ""

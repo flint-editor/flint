@@ -10,6 +10,7 @@
 .equ ID_PT_X, 0x5d2000           # + id: its close button
 .equ ID_SD_TAB, 0x5d3000         # + id: a side tab
 .equ ID_SD_AGENTS, 0x5d3fff      # the side strip's Agents tab
+.equ ID_SD_HIDE, 0x5d3ffe        # the side strip's close button: the column goes
 
 .bss
 .p2align 3
@@ -347,7 +348,11 @@ column_shown:
 2:  cmp ecx, PLACE_SIDE
     jne 3f
     mov eax, [rip + g_show_agents]
-3:  ret
+    ret
+3:  cmp ecx, PLACE_RAIL         # a rail view is the sidebar's body
+    jne 4f
+    mov eax, [rip + g_show_side]
+4:  ret
 
 # place_call_focus(id, on): its focus callback
 place_call_focus:
@@ -1447,6 +1452,7 @@ FN side_draw
     add eax, r13d
     mov ecx, [rsp]
     add ecx, [rsp + 8]
+    sub ecx, [rip + g_mt + 4*MI_32]     # the close button's room
     cmp eax, ecx
     jg .Lsdt_done
     mov edi, r14d
@@ -1509,12 +1515,28 @@ FN side_draw
     cmp r12d, [rsp + 16]
     jb .Lsdt_tab
 .Lsdt_done:
-    cmp dword ptr [rip + g_side_cur], -1
+    # close, at the strip's right end: the column goes, as Toggle Agents Panel or Toggle Side Views does
+    M r13d, MI_24
+    mov r12d, [rsp]
+    add r12d, [rsp + 8]
+    sub r12d, [rip + g_mt + 4*MI_6]
+    sub r12d, r13d
+    mov edi, ID_SD_HIDE
+    mov esi, r12d
+    mov edx, [rsp + 4]
+    add edx, [rip + g_mt + 4*MI_2]
+    mov ecx, r13d
+    mov r8d, r13d
+    mov r9d, IC_CLOSE
+    call ui_icon_btn
+    test eax, UB_CLICK
+    jz 52f
+    call side_hide
+52: cmp dword ptr [rip + g_side_cur], -1
     je 51f
-    mov edi, [rip + g_side_cur] # the side view's title actions at the strip's right
-    mov esi, [rsp]
-    add esi, [rsp + 8]
-    sub esi, [rip + g_mt + 4*MI_8]
+    mov edi, [rip + g_side_cur] # the side view's title actions, left of the close button
+    mov esi, r12d
+    sub esi, [rip + g_mt + 4*MI_4]
     mov edx, [rsp + 4]
     M ecx, MI_28
     call item_actions
@@ -1539,6 +1561,30 @@ FN side_draw
     mov ecx, [rsp + 8]
     call place_body
     EPILOGUE
+
+# side_hide(): the right column goes: the agents panel's setting turns off when that is what shows it
+#   (else the next sync would bring it back), and the keyboard returns to the editor
+FN side_hide
+    cmp dword ptr [rip + g_show_agents], 0
+    je 9f
+    cmp dword ptr [rip + cfg_agents], 0
+    je 1f
+    call cmd_toggle_agents
+1:  mov dword ptr [rip + g_show_agents], 0
+    mov dword ptr [rip + g_dirty], 1
+    cmp dword ptr [rip + g_focus], FOCUS_AGENTS
+    je 2f
+    cmp dword ptr [rip + g_focus], FOCUS_VIEW
+    jne 9f
+    call place_focused
+    mov edi, eax
+    call place_at
+    test rax, rax
+    jz 9f
+    cmp dword ptr [rax + PL_place], PLACE_SIDE
+    jne 9f
+2:  mov dword ptr [rip + g_focus], FOCUS_EDITOR
+9:  ret
 
 # cmd_toggle_side(): the right column on its last side tab, or hidden when it shows one
 FN cmd_toggle_side

@@ -119,6 +119,23 @@ reply_error2:
     push r12
     mov rbx, rdi
     mov r12, rsi
+    # the project's own tasks (projtasks.s) have nobody to answer: the reason is kept
+    lea rax, [rip + g_project_ext]
+    cmp [rip + req_ext], rax
+    jne 0f
+    lea rdi, [rip + g_tasks_err]
+    mov rsi, rbx
+    call cstr_copy
+    test r12, r12
+    jz 2f
+    mov rdi, rax
+    mov rsi, r12
+    call cstr_copy
+2:  pop r12
+    pop r12
+    pop rbx
+    ret
+0:
     call ob_begin
     lea rdi, [rip + .Lw_error]
     call ob_cstr
@@ -319,9 +336,25 @@ FN tasks_project_changed
     inc rbx
     call reg_clear
     jmp 1b
-9:  EPILOGUE
+9:  call projtasks_reset        # the project's own are read again when next asked for
+    EPILOGUE
 
 # ---------------- tasks-set ----------------
+
+# tasks_set_project(body, blen) -> 0, or 1 with the reason in g_tasks_err: the project's own tasks
+#   (projtasks.s), in the form tasks-set carries, checked and kept as an extension's are
+FN tasks_set_project
+    PROLOGUE
+    mov r12, rdi
+    mov r13, rsi
+    call projtasks_ext
+    mov [rip + req_ext], rax
+    mov qword ptr [rip + req_id], 0
+    mov byte ptr [rip + g_tasks_err], 0
+    mov rdi, r12
+    mov rsi, r13
+    call tasks_set
+    EPILOGUE
 
 # tasks_set(body, blen) -> 0, or replied with the reason: "N" LF then N definitions, checked whole
 #   (ids unique, depends naming ids of the list, no cycle, patterns and matchers valid) before the
@@ -2046,6 +2079,7 @@ collect:
     PROLOGUE 16
     mov [rsp], edi
     mov [rsp + 4], esi
+    call projtasks_refresh      # tasks.ini as it is now
     call picks_clear
     # in passes: the recent ones (rank order), build, test, the rest
     xor r15d, r15d              # pass
@@ -2213,6 +2247,51 @@ act:
     xor ecx, ecx
     call start_request
 9:  EPILOGUE
+
+# tasks_each(fn, cookie): fn(cookie, ext, DF*, running 0|1) for every published task, the project's
+#   own read again first (the Run sidebar); fn must not publish or run tasks
+FN tasks_each
+    PROLOGUE 16
+    mov [rsp], rdi
+    mov [rsp + 8], rsi
+    call projtasks_refresh
+    xor ebx, ebx
+1:  cmp rbx, [rip + regs + VEC_len]
+    jae 9f
+    mov rax, [rip + regs + VEC_ptr]
+    mov r12, [rax + rbx*8]
+    inc rbx
+    mov rax, [r12 + RG_ext]
+    cmp dword ptr [rax + EXT_status], ES_REMOVED
+    je 1b
+    xor r13d, r13d
+2:  cmp r13, [r12 + RG_dfs + VEC_len]
+    jae 1b
+    mov rax, [r12 + RG_dfs + VEC_ptr]
+    mov r14, [rax + r13*8]
+    inc r13
+    xor r15d, r15d
+    mov rdi, [r12 + RG_ext]
+    mov rsi, [r14 + DF_id]
+    call tr_find_task
+    test rax, rax
+    jz 3f
+    mov rdi, [rax + TRC_term]
+    call term_pid
+    test eax, eax
+    setnz r15b
+3:  mov rdi, [rsp + 8]
+    mov rsi, [r12 + RG_ext]
+    mov rdx, r14
+    mov ecx, r15d
+    call [rsp]
+    jmp 2b
+9:  EPILOGUE
+
+# tasks_run_user(ext, id cstr): the user ran that task: as picking it in Run Task
+FN tasks_run_user
+    mov edx, PICK_RUN
+    jmp act
 
 # cmd_run_task(): Run Task: every published task
 FN cmd_run_task
@@ -2431,6 +2510,7 @@ FN tasks_labels
 find_named:
     PROLOGUE 32
     mov rbx, rdi
+    call projtasks_refresh      # tasks.ini as it is now
     mov qword ptr [rsp], 0      # found DF
     mov qword ptr [rsp + 8], 0  # its EXT
     mov dword ptr [rsp + 16], 0 # matches
@@ -2500,6 +2580,7 @@ find_named:
 FN tasks_dump
     PROLOGUE
     mov r15, rdi
+    call projtasks_refresh
     xor ebx, ebx
 1:  cmp rbx, [rip + regs + VEC_len]
     jae 9f
@@ -2607,3 +2688,5 @@ group_words: .quad .Ld_dash, .Ld_build, .Ld_test
 
 .bss
 why_buf: .zero 512
+.globl g_tasks_err
+g_tasks_err: .zero 1024          # why the project's tasks.ini was refused (tasks_set_project)

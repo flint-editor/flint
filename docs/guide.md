@@ -1695,6 +1695,44 @@ when the extension sends the list again.
 The status bar shows the language server of the file on screen: a dot in its state's color and
 its name; a click opens its page.
 
+**View Formatters and Linters** is the same page for the `flint-editor/format` extension's
+command-line tools: formatters such as prettier, ruff, gofmt, gofumpt, shfmt, stylua, rustfmt and
+clang-format, and linters such as eslint, ruff, shellcheck, golangci-lint, hadolint and yamllint.
+It needs no language server. A tool is **In use**, **Not in use**, **Found** (the project's own
+copy in `node_modules/.bin` or `.venv/bin`, or one on your PATH) or **Not installed**. **Use**, or
+its switch, makes a formatter the formatter of its languages and adds a linter to theirs; Browse
+installs one into the extension's state folder and puts it to use; Updates lists the installed
+ones with a newer version. The project's own copy of a tool is used before an installed one, and
+that before the PATH's.
+
+A formatter chosen here formats on **Format Document** and, with `format_on_save`, on save; it is
+made the language's default formatter, so a language server that also formats is not asked. A
+linter runs when a file is opened and when it is saved, and its findings are in Problems and in
+the editor, with the rule as the code. The choices are in `format.ini` in the extension's state
+folder, and a project can override them in `.flint/format.ini`:
+
+```ini
+[formatters]
+Go = gofumpt
+TypeScript = prettier
+[linters]
+Shell = shellcheck
+Python = ruff, pylint
+```
+
+A value names a tool the extension knows; `off` is none. A project's file can pick among the
+tools but cannot name a command of its own. The tools read the project's configuration files
+(`.prettierrc`, `pyproject.toml`, `.editorconfig`, …); a configuration in your home folder is not
+read, because the extension cannot read your home folder.
+
+The page's fourth tab, **Registries**, lists where tools install from: mason-registry, and any
+you add with **Add registry…**: an https URL, or a folder or file inside the project, holding a
+`registry.json` in mason-registry's format. Your registries win over mason-registry, the first
+listed over the next, so a team can pin versions or add tools of its own. A package for a tool the
+extension does not know says how to run it in a `flint` object: `"flint": {"format": ["--stdin",
+"{file}"], "lint": ["check", "-"], "output": "lines"}`. What a registry installs runs on your
+machine: add only registries you trust.
+
 **View Debug Adapters** (View Debuggers in the run widget's More menu) is the same page for the Debug extension's adapters: Delve, debugpy (in the
 project's virtual environment), js-debug and lldb-dap, each Ready, Not installed or Off, with
 **Update available**, Browse and Updates. Delve installs into the extension's state folder (tried
@@ -1847,7 +1885,6 @@ From [flint-editor](https://github.com/flint-editor):
 | `flint-editor/format` | Format Document (shift+alt+f) with the formatter you already have, such as gofmt, prettier or ruff |
 | `flint-editor/editorconfig` | applies your `.editorconfig` files |
 | `flint-editor/snippets` | your snippets in the completion list as you type, and Expand Snippet for a short name |
-| `flint-editor/tasks` | puts your project's tasks, such as make targets and npm scripts, in the command palette |
 | `flint-editor/charts` | charts in a tab: the project's lines by language, the open file's line lengths (Rust) |
 | `flint-editor/wordfreq` | the open file's most frequent words as a bar chart that follows your typing (C) |
 | `flint-editor/words` | completion from the words in your open files (C++) |
@@ -1903,11 +1940,39 @@ a link runs none until you trust it. Results are kept until flint quits.
 
 ### Tasks and problems
 
-Extensions publish tasks: the first-party `flint-editor/tasks` finds them in your project (Makefile
-targets, `justfile` recipes, `package.json` scripts, Cargo and Go builds and tests, and your own in
-`.flint/tasks.ini`). **Run Task** lists them all, recently run first. **Run Build Task**
-(ctrl+shift+B) runs the build group's default, **Run Test Task** the test group's, and **Re-run
-Last Task**, **Restart Task**, **Stop Task** and **Show Task** do what they say.
+flint finds your project's tasks itself: Makefile targets, `justfile` recipes, `package.json`
+scripts (run with npm, or pnpm, yarn or bun when their lock file is there), Cargo and Go builds and
+tests, the tasks in `.flint/launch.ini`, and your own in `.flint/tasks.ini`. Extensions can publish
+more. **Run Task** lists them all, recently run first. **Run Build Task** (ctrl+shift+B) runs the
+build group's default, **Run Test Task** the test group's, and **Re-run Last Task**, **Restart
+Task**, **Stop Task** and **Show Task** do what they say.
+
+The **Run** entry of the rail (**Focus Run**) lists them in the sidebar: the ones running, the
+project's, the detected ones, extensions' and the debug configurations. A click or Enter on a row
+runs it. **+** (or **New Task**) opens Run/Debug Configurations with a new task, which is written to
+`.flint/tasks.ini`:
+
+```ini
+[build]
+cmd = go build ./...
+# build or test; default = yes makes it the one ctrl+shift+B runs
+group = build
+default = yes
+# go, gcc, rustc, tsc, msbuild, eslint, ruff, shellcheck; several: a, b
+matcher = go
+
+[dev]
+cmd = air
+# tasks that run first, by name; order = parallel runs them together
+depends = build, npm: build
+# a background task: ready when a line matches (busy = PATTERN: busy again)
+ready = listening on {_}
+cwd = server
+env.PORT = 8080
+```
+
+A comment is a line of its own, starting with `#`. Also `detail` (shown in lists in place of the command) and `reveal = show | focus | silent`. A task
+in `tasks.ini` hides a detected one of the same name. The first run in a project asks once.
 
 A task runs in a tab of the terminal panel, labelled with the task, and the tab is reused when it
 runs again. The dot before the label is filled while it runs, then becomes a check (exit 0), a

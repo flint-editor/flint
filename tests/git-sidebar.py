@@ -68,7 +68,7 @@ class GitSidebar(unittest.TestCase):
     def entries(self):
         out = self.run_ui(['print-debug-toolbar'])
         top = self.top(out)
-        self.assertEqual(list(top), ['explorer', 'git'], out)
+        self.assertEqual(list(top), ['explorer', 'git', 'run'], out)   # run: the Run sidebar
         self.assertTrue(top['explorer'][1], out)               # the explorer's, as before
         self.assertFalse(top['git'][1], out)
         bottom = [l for l in out if l.startswith('pbar ')]

@@ -1,0 +1,4 @@
+a.py:1:8: F401 [*] `os` imported but unused
+pkg/b.py:4:5: E711 Comparison to `None` should be `cond is None`
+Found 2 errors.
+[*] 1 fixable with the `--fix` option.

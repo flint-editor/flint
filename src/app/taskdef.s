@@ -1271,7 +1271,7 @@ char_in_cstr:
 .Le_group: .asciz "group: build or test"
 .Le_order: .asciz "depends: sequence or parallel"
 .Le_deps: .asciz "depends: 1 to 16 task ids"
-.Le_builtin: .asciz "matcher: go, gcc, rustc, tsc or msbuild"
+.Le_builtin: .asciz "matcher: go, gcc, rustc, tsc, msbuild, eslint, ruff or shellcheck"
 .Le_patterns: .asciz "ready, busy: 1 to 8 patterns"
 .Le_busy: .asciz "busy needs ready"
 .p2align 3
