@@ -308,6 +308,7 @@ theme_derive_into:
     COPY T_CODELENS, T_MUTED
     DERIVE T_HIGHLIGHT, T_BG, T_FG, 26
     DERIVE T_HIGHLIGHT_WRITE, T_BG, T_WARNING, 60
+    DERIVE T_BRACKET, T_BG, T_ACCENT, 72
     COPY T_INFO, T_ACCENT
     COPY T_HINT, T_MUTED
     # rules a quarter of the way from the popup surface toward the text, so they show on the hover
@@ -1015,7 +1016,7 @@ slot_names:
     .quad .Lt0, .Lt1, .Lt2, .Lt3, .Lt4, .Lt5, .Lt6, .Lt7, .Lt8, .Lt9
     .quad .Lt10, .Lt11, .Lt12, .Lt13, .Lt14, .Lt15, .Lg0, .Lg1, .Lg2
     .quad .Li0, .Li1, .Li2, .Li3, .Li4, .Li5, .Li6, .Li7, .Li8, .Li9
-    .quad .Lp0, .Lp1, .Lp2, .Lp3, .Lp4, .Lp5, .Lp6, .Lp7, .Lp8, .Lp9, .Lp10, .Lp11
+    .quad .Lp0, .Lp1, .Lp2, .Lp3, .Lp4, .Lp5, .Lp6, .Lp7, .Lp8, .Lp9, .Lp10, .Lp11, .Lp12
 .Ls0: .asciz "bg"
 .Ls1: .asciz "fg"
 .Ls2: .asciz "accent"
@@ -1104,3 +1105,4 @@ slot_names:
 .Lp9: .asciz "code_bg"
 .Lp10: .asciz "user_prompt_bg"
 .Lp11: .asciz "agent_input_bg"
+.Lp12: .asciz "bracket_match"

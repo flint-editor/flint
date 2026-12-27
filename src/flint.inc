@@ -562,7 +562,8 @@ ENDSTRUCT INI_SIZE
 .equ T_CODE_BG, T_INLAY + 9    # Markdown: under code spans, code blocks and a table's heading
 .equ T_PROMPT_BG, T_INLAY + 10  # agents: inside your own message's bubble (user_prompt_bg)
 .equ T_AGENT_INPUT, T_INLAY + 11  # agents: the message box's ground (agent_input_bg)
-.equ T_COUNT, T_INLAY + 12
+.equ T_BRACKET, T_INLAY + 12    # the ground under the matched bracket pair (bracket_match; bracket_style filled)
+.equ T_COUNT, T_INLAY + 13
 
 .macro COLOR reg, slot
     mov \reg, [rip + g_theme + 4*(\slot)]
@@ -1860,6 +1861,7 @@ ENDSTRUCT TF_SIZE
     FEATURE FEAT_PICTURE_BOLD, "picture-bold", 0  # flint-personal: a picture's text sizes small-bold, normal-bold, large-bold, mono-bold (extview.s)
     FEATURE FEAT_CODE_TOOLS, "code-tools", 0      # flint-personal: code-tools, code-tools-catalog; flint sends 0 code-tool-action (lspsrv.s)
     FEATURE FEAT_PROVIDER_DEFAULT, "provider-default", 0  # flint-personal: provider-default, a formatter extension made the language's default (extproviders.s)
+    FEATURE FEAT_PICTURE_MARKDOWN, "picture-markdown", 0  # flint-personal: vmd, vmdh, unmd and a picture's markdown shape, drawn by markdown.s (viewmd.s)
 .endm
 # extproto.s sets FEATURE_NAMES and expands the list again as its name table
 .macro FEATURE sym, name, asks

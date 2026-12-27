@@ -141,6 +141,30 @@ class Pictures(ViewsBase):
         self.assertIn('0 features', ' '.join(l for l in log if 'picture-bold' in l))
         self.assertTrue(any(l.startswith('error ') for l in log), log)     # a size that is no size: refused
 
+    def test_a_markdown_shape_is_drawn_by_flint(self):
+        """picture-markdown: a document by handle is laid out and drawn by flint's renderer; its height is
+        told; a click on its link is flint's, not the extension's; the handle goes with unmd"""
+        x, y = self.shown()
+        shot = self.work / 'shot.ppm'
+        self.run_editor(['view-show pic', 'wait 300', 'cmd viewfake.md', 'wait 500', f'shot {shot.as_posix()}',
+                         f'click {x + 280} {y + 190}', 'wait 100', 'cmd viewfake.unmd', 'wait 300'])
+        parts = shot.read_bytes().split(b'\n', 3)
+        w = int(parts[1].split()[0])
+        px = parts[3]
+        ink = 0
+        for yy in range(y + 10, y + 150):
+            for xx in range(x + 10, x + 290):
+                off = (yy * w + xx) * 3
+                ink += 255 - px[off]
+        self.assertGreater(ink, 20000, ink)                      # text was drawn on the white ground
+        log = self.fake_log()
+        self.assertIn('picture-markdown', ' '.join(l for l in log if l.startswith('0 features') or 'features' in l))
+        oks = [l.split() for l in log if l.startswith('ok ')]
+        heights = [int(f[2]) for f in oks if len(f) == 3 and 40 < int(f[2]) < 400]
+        self.assertTrue(heights, log)                            # vmdh's answer: a few lines high
+        self.assertIn(f'0 view {PIC} click 280 190 -', log)      # a click off the text is the extension's
+        self.assertEqual(sum(1 for l in log if l.endswith('noview no such markdown')), 2, log)
+
     def test_bad_images_and_the_limit(self):
         self.run_editor(['cmd viewfake.badimg', 'cmd viewfake.imgs65', 'wait 800'])
         log = self.fake_log()

@@ -14,6 +14,7 @@ flint draws everything itself: it rasterizes TrueType fonts, icons and widgets i
 - Terminal panel: shells with 24-bit color, mouse, scrollback and full-screen programs; Cmd+click (Ctrl+click on Linux and Windows) opens links in the browser and files in a tab
 - Git: changed lines in the gutter, file status in tabs and the explorer, diffs, a history of all branches drawn as a graph, and source control as in VS Code: stage, commit, pull, push
 - Extensions: native programs in Rust, Go, C or C++ that add commands, edits, marks, hover, settings, completion lists, signature help, go to definition, references, symbols, code actions, rename, format and views (tabs they draw charts and pictures in), installed from GitHub and held to the permissions they declare; first-party ones bring language servers, formatters, `.editorconfig`, snippets and tasks (see [Extensions](#extensions))
+- The bracket at the cursor and its partner are marked (`match_brackets`): `bracket_style = filled | box | underline` in `[editor]` picks a filled ground (the default), a box around each, or a line under each
 - Undo and redo, auto-indent, bracket pairs, comment toggling, moving and duplicating lines, soft word wrap; without it, lines wider than the editor get a horizontal scrollbar along its bottom
 - Vim mode, off by default: normal, insert and visual modes, operators, text objects, counts, `.`, search and `:` commands
 - Characters missing from the built-in fonts are drawn with the system's fonts
@@ -1188,7 +1189,8 @@ Under `[terminal]` a theme can set the 16 terminal colors, `black` to `bright_wh
 Extensions' text inside the editor has its own colors: `inlay` and `inlay_bg` for inlay hints, a
 fold's pill and other virtual text, `ghost` for inline completion, `codelens` for code lens,
 `highlight` and `highlight_write` for the other occurrences of the symbol under the cursor, and
-`info` and `hint` for those diagnostics. A theme that leaves them out gets them from its other
+`info` and `hint` for those diagnostics, and `bracket_match` for the ground under the matched
+bracket pair (`bracket_style = filled`). A theme that leaves them out gets them from its other
 colors.
 
 Markdown adds `code_bg`, the ground under code spans, code blocks and a table's heading (by
