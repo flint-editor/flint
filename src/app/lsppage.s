@@ -2141,23 +2141,137 @@ draw_browse:
     add [rip + lp_y], eax
 9:  EPILOGUE
 
-# draw_entry(index, LSR*): a catalog entry, with Install, Installed or why it cannot be
+.bss
+dw_x: .long 0
+dw_y: .long 0
+dw_color: .long 0
+.text
+# fit_line(face, ptr, len, width) -> rax the bytes of the text that fit in the width, cut at a space
+#   (len when all of it fits, or when no space comes soon enough)
+fit_line:
+    PROLOGUE 16
+    mov r12, rdi
+    mov r13, rsi
+    mov r14, rdx
+    mov r15d, ecx
+    call text_width
+    cmp eax, r15d
+    jle 8f
+    xor ebx, ebx                # the last space that fits
+    mov qword ptr [rsp], 1
+1:  mov rcx, [rsp]
+    cmp rcx, r14
+    jae 2f
+    cmp byte ptr [r13 + rcx], ' '
+    jne 3f
+    mov rdi, r12
+    mov rsi, r13
+    mov rdx, rcx
+    call text_width
+    cmp eax, r15d
+    jg 2f
+    mov rbx, [rsp]
+3:  inc qword ptr [rsp]
+    jmp 1b
+2:  test rbx, rbx
+    jz 8f
+    mov rax, rbx
+    jmp 9f
+8:  mov rax, r14
+9:  EPILOGUE
+
+# desc_walk(ptr, len, width, draw) -> eax the lines the text takes wrapped to the width (1 to 4; what is
+#   left after the fourth is cut by the clip); draw 1 draws them, MI_20 apart, at dw_x, dw_y in dw_color
+desc_walk:
+    PROLOGUE 16
+    mov r12, rdi
+    mov r13, rsi
+    mov r14d, edx
+    mov r15d, ecx
+    xor ebx, ebx
+1:  lea rdi, [rip + g_face_small]
+    mov rsi, r12
+    mov rdx, r13
+    mov ecx, r14d
+    cmp ebx, 3                  # the last line allowed takes all that is left
+    jne 2f
+    mov ecx, 0x7fffffff
+2:  call fit_line
+    mov [rsp], rax
+    test r15d, r15d
+    jz 3f
+    mov r8, r12
+    mov r9, rax
+    mov eax, [rip + dw_color]
+    push rax
+    push rax
+    lea rdi, [rip + g_face_small]
+    mov esi, [rip + dw_x]
+    mov edx, [rip + g_mt + 4*MI_20]
+    imul edx, ebx
+    add edx, [rip + dw_y]
+    M ecx, MI_20
+    call ui_text_v
+    add rsp, 16
+3:  inc ebx
+    mov rax, [rsp]
+    add r12, rax
+    sub r13, rax
+    jbe 9f
+    cmp byte ptr [r12], ' '
+    jne 4f
+    inc r12
+    dec r13
+    jz 9f
+4:  cmp ebx, 4
+    jb 1b
+9:  mov eax, ebx
+    EPILOGUE
+
+# draw_entry(index, LSR*): a catalog entry, with Install, Installing, Installed or why it cannot be. Its
+#   description (or that reason) wraps, and the card is as much higher as the lines it takes.
 draw_entry:
-    PROLOGUE 48
+    PROLOGUE 64
     mov r12d, edi
     mov rbx, rsi
     mov eax, [rip + lp_y]
     mov [rsp + 4], eax
+    # the description and how much of it the first line holds
+    FIELD rbx, LCF_DESC
+    cmp qword ptr [rbx + LSR_state], LCS_UNSUPPORTED
+    jne 0f
+    FIELD rbx, LCF_NOTE
+0:  mov [rsp + 24], rax
+    mov [rsp + 32], rdx
+    lea rdi, [rip + .Lb_install]
+    call label_w
+    mov ecx, [rip + lp_w]       # between the text's x and the room kept before the right side
+    sub ecx, eax
+    sub ecx, [rip + g_mt + 4*MI_16]
+    sub ecx, [rip + g_mt + 4*MI_32]
+    sub ecx, [rip + g_mt + 4*MI_16]
+    sub ecx, [rip + g_mt + 4*MI_32]
+    sub ecx, [rip + g_mt + 4*MI_14]
+    mov [rsp + 40], ecx
+    mov rdi, [rsp + 24]
+    mov rsi, [rsp + 32]
+    mov edx, ecx
+    xor ecx, ecx
+    call desc_walk
+    dec eax
+    imul eax, [rip + g_mt + 4*MI_20]
+    add eax, [rip + g_mt + 4*MI_64]
+    mov [rsp + 16], eax         # the card's height
     mov edi, [rip + lp_x]
-    mov esi, eax
+    mov esi, [rsp + 4]
     mov edx, [rip + lp_w]
-    M ecx, MI_64
+    mov ecx, [rsp + 16]
     mov r8d, T_PANEL
     call card
     mov edi, [rip + lp_x]
     mov esi, [rsp + 4]
     mov edx, [rip + lp_w]
-    M ecx, MI_64
+    mov ecx, [rsp + 16]
     call rect
     FIELD rbx, LCF_NAME
     mov rsi, rax
@@ -2196,9 +2310,9 @@ draw_entry:
     mov edi, eax
     mov esi, [rsp + 4]
     mov edx, [rsp + 8]
-    sub edx, [rip + g_mt + 4*MI_8]
+    sub edx, [rip + g_mt + 4*MI_32]
     sub edx, eax
-    M ecx, MI_64
+    mov ecx, [rsp + 16]
     call gfx_clip_push
     FIELD rbx, LCF_NAME
     mov r8, rax
@@ -2243,25 +2357,23 @@ draw_entry:
     M ecx, MI_20
     call ui_text_v
     add rsp, 16
-    # the description, or why it cannot be installed
-    FIELD rbx, LCF_DESC
+    # the description, or why it cannot be installed: its first line, and the rest under it
     COLOR ecx, T_MUTED
     cmp qword ptr [rbx + LSR_state], LCS_UNSUPPORTED
     jne 2f
-    FIELD rbx, LCF_NOTE
     COLOR ecx, T_WARNING
-2:  mov r8, rax
-    mov r9, rdx
-    push rcx
-    push rcx
-    lea rdi, [rip + g_face_small]
-    mov esi, [rsp + 12 + 16]
-    mov edx, [rsp + 4 + 16]
-    add edx, [rip + g_mt + 4*MI_32]
-    add edx, [rip + g_mt + 4*MI_2]
-    M ecx, MI_20
-    call ui_text_v
-    add rsp, 16
+2:  mov [rip + dw_color], ecx
+    mov eax, [rsp + 12]
+    mov [rip + dw_x], eax
+    mov eax, [rsp + 4]
+    add eax, [rip + g_mt + 4*MI_32]
+    add eax, [rip + g_mt + 4*MI_2]
+    mov [rip + dw_y], eax
+    mov rdi, [rsp + 24]
+    mov rsi, [rsp + 32]
+    mov edx, [rsp + 40]
+    mov ecx, 1
+    call desc_walk
     call gfx_clip_pop
     mov edx, [rsp + 4]
     M eax, MI_64
@@ -2269,7 +2381,25 @@ draw_entry:
     sar eax, 1
     add edx, eax
     mov r15d, edx               # the right side's y
-    mov rax, [rbx + LSR_state]
+    # being installed (its row in the list says so): the word, where the button was
+    FIELD rbx, LCF_NAME
+    mov rdi, rax
+    mov rsi, rdx
+    call lspsrv_find
+    test rax, rax
+    jz 20f
+    cmp qword ptr [rax + LSR_state], LSS_INSTALLING
+    jne 20f
+    lea rdi, [rip + g_face_small]
+    mov esi, [rsp + 8]
+    sub esi, [rip + g_mt + 4*MI_24]
+    mov edx, r15d
+    M ecx, MI_32
+    lea r8, [rip + .Lw_installing]
+    COLOR r9d, T_ACCENT
+    call text_cs
+    jmp 9f
+20: mov rax, [rbx + LSR_state]
     cmp rax, LCS_AVAILABLE
     jne 3f
     lea edi, [r12 + ID_LP + 0x6000]
@@ -2284,18 +2414,43 @@ draw_entry:
     lea rsi, [rip + .La_install]
     call lspsrv_action_cstr
     jmp 9f
-3:  lea r8, [rip + .Lt_installed]
+3:  cmp rax, LCS_INSTALLED
+    jne 4f
+    # installed: a tick and the word, ending where the button would
+    lea rdi, [rip + .Lt_installed]
+    call strlen
+    mov rdx, rax
+    lea rsi, [rip + .Lt_installed]
+    lea rdi, [rip + g_face_ui]
+    call text_width
+    mov r13d, [rip + lp_x]
+    add r13d, [rip + lp_w]
+    sub r13d, [rip + g_mt + 4*MI_16]
+    sub r13d, eax
+    mov edi, IC_CHECK
+    mov esi, r13d
+    sub esi, [rip + g_mt + 4*MI_20]
+    mov edx, r15d
+    add edx, [rip + g_mt + 4*MI_8]
+    M ecx, MI_16
+    COLOR r8d, T_SUCCESS
+    call icon_draw
+    lea rdi, [rip + g_face_ui]
+    mov esi, r13d
+    mov edx, r15d
+    M ecx, MI_32
+    lea r8, [rip + .Lt_installed]
     COLOR r9d, T_SUCCESS
-    cmp rax, LCS_INSTALLED
-    je 4f
-    lea r8, [rip + .Lt_unsupported]
-    COLOR r9d, T_MUTED
+    call text_cs
+    jmp 9f
 4:  lea rdi, [rip + g_face_small]
     mov esi, [rsp + 8]
     mov edx, r15d
     M ecx, MI_32
+    lea r8, [rip + .Lt_unsupported]
+    COLOR r9d, T_MUTED
     call text_cs
-9:  M eax, MI_64
+9:  mov eax, [rsp + 16]
     add eax, [rip + g_mt + 4*MI_8]
     add [rip + lp_y], eax
     EPILOGUE
