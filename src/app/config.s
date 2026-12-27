@@ -6,6 +6,7 @@
 .p2align 2
 .globl cfg_font_size, cfg_ui_font_size, cfg_line_height, cfg_tab_width, cfg_insert_spaces
 .globl cfg_match_brackets
+.globl cfg_bracket_style
 .globl cfg_animate_disk_changes, cfg_tooltips, cfg_autohide_scrollbars, cfg_breadcrumbs, cfg_tab_cards
 .globl cfg_line_numbers, cfg_highlight_line, cfg_indent_guides, cfg_cursor_blink, cfg_whitespace
 .globl cfg_sidebar, cfg_sidebar_w, cfg_agents, cfg_agents_w, cfg_ui_scale, cfg_final_newline
@@ -31,6 +32,7 @@ cfg_tab_cards: .long 0          # [ui] tab_cards: file icons in the editor's tab
 cfg_breadcrumbs: .long 0        # [ui] breadcrumbs: the open file's path in a row under the tabs
 cfg_autohide_scrollbars: .long 1
 cfg_match_brackets: .long 1
+cfg_bracket_style: .long 0      # how the pair is marked: 0 filled, 1 box, 2 underline
 cfg_indent_guides: .long 1
 .globl cfg_folding
 cfg_folding: .long 1            # editor presentation: folding (fold.s)
@@ -1026,7 +1028,8 @@ g_settings:
     SETTING .Ls_editor, line_numbers, ST_BOOL, cfg_line_numbers, 0, 1, 1, 0, "Line numbers", "Show line numbers in the gutter."
     SETTING .Ls_editor, highlight_line, ST_BOOL, cfg_highlight_line, 0, 1, 1, 0, "Highlight current line", "Tint the line under the cursor."
     SETTING .Ls_editor, animate_disk_changes, ST_BOOL, cfg_animate_disk_changes, 0, 1, 1, 0, "Animate changed text", "Briefly highlight text changed on disk by agents or other tools."
-    SETTING .Ls_editor, match_brackets, ST_BOOL, cfg_match_brackets, 0, 1, 1, 0, "Match brackets", "Outline the bracket at the cursor and its partner."
+    SETTING .Ls_editor, match_brackets, ST_BOOL, cfg_match_brackets, 0, 1, 1, 0, "Match brackets", "Mark the bracket at the cursor and its partner."
+    SETTING .Ls_editor, bracket_style, ST_CHOICE, cfg_bracket_style, 0, 2, 1, 0, "Bracket style", "How the matched pair is marked: a filled ground, a box around each, or a line under each.", .Lbracket_style_opts
     SETTING .Ls_editor, indent_guides, ST_BOOL, cfg_indent_guides, 0, 1, 1, 0, "Indent guides", "Thin vertical lines at indentation levels."
     SETTING .Ls_editor, word_wrap, ST_BOOL, cfg_word_wrap, 0, 1, 1, 0, "Word wrap", "Wrap long lines at the edge of the editor (alt+z)."
     SETTING .Ls_editor, whitespace, ST_BOOL, cfg_whitespace, 0, 1, 1, 0, "Show whitespace", "Draw dots for spaces and arrows for tabs."
@@ -1142,6 +1145,7 @@ g_settings:
 .Lmerge_view_opts: .asciz "inline", "Inline", "panes", "Three panes", ""
 .Lsem_under_opts: .asciz "solid", "Solid", "double", "Double", "dotted", "Dotted", "dashed", "Dashed", "squiggly", "Squiggly", ""
 .Ldeco_opts: .asciz "auto", "Auto", "client", "flint", "server", "Desktop", ""
+.Lbracket_style_opts: .asciz "filled", "Filled", "box", "Box", "underline", "Underline", ""
 
 .Ldefault_model: .asciz "qwen2.5-coder:1.5b"
 .Lsecrets_opts: .asciz "system", "Keychain", "memory", "Memory", "file", "File", ""
