@@ -89,6 +89,7 @@ CHOICES = {('editor', 'multi_cursor_paste'): ('spread', 'full'),
            ('git', 'diff_layout'): ('unified', 'split'),
            ('git', 'merge_view'): ('inline', 'panes'),
            ('editor', 'semantic_underline'): ('solid', 'double', 'dotted', 'dashed', 'squiggly'),
+           ('editor', 'bracket_style'): ('filled', 'box', 'underline'),
            ('git', 'commit_ai'): ('off', 'claude', 'codex', 'ollama'),
            ('updates', 'extensions'): ('install', 'check', 'off'),
            ('extensions', 'secrets'): ('system', 'memory', 'file'),
@@ -255,6 +256,7 @@ class SettingsUI(unittest.TestCase):
                   ('git', 'diff_layout'): (67, 96),      # "Unified", "Side by side"
                   ('git', 'merge_view'): (60, 100),      # "Inline", "Three panes"
                   ('editor', 'semantic_underline'): (52, 62, 60, 66, 76),
+                  ('editor', 'bracket_style'): (56, 42, 84),     # "Filled", "Box", "Underline"
                   ('git', 'commit_ai'): (45, 92, 59, 116),
                   ('updates', 'extensions'): (67, 84, 45),
                   ('extensions', 'secrets'): (76, 70, 44),

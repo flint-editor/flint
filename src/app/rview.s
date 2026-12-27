@@ -711,6 +711,8 @@ FN rview_owner_gone
     mov rdi, r12
     call viewimg_owner_gone     # and its images (viewpic.s)
     mov rdi, r12
+    call viewmd_owner_gone      # and its Markdown documents (viewmd.s)
+    mov rdi, r12
     call quick_owner_gone       # and its quick input (quick.s)
     xor ebx, ebx
 1:  cmp ebx, RV_MAX

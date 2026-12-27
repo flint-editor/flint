@@ -21,6 +21,8 @@
 .equ VO_UNCLIP, 11
 .equ VO_IMAGE, 12               # views group (view-images): x y w h IMG
 .equ VO_HAND, 13                # x y w h: no pixels; the pointer shows the hand over it
+.equ VO_MD, 14                  # picture-markdown: x y w MD, a document of the extension's (viewmd.s)
+.equ ID_PIC_MD, 0x7f100000      # its links' buttons while it is drawn into the pixels (no pointer is there)
 # op table flags
 .equ OF_COLOR, 1                # a color after the fixed numbers
 .equ OF_POINTS, 2               # then pairs of numbers
@@ -1263,8 +1265,12 @@ FN extview_draw_vw
     mov rdi, rbx                # a hand shape under the pointer: the hand cursor
     call hand_at
     test eax, eax
-    jz 510f
-    mov edi, CUR_POINTER
+    jnz 509f
+    mov rdi, rbx                # or a link of a Markdown shape (picture-markdown)
+    call md_hit
+    test eax, eax
+    js 510f
+509: mov edi, CUR_POINTER
     call ui_set_cursor
 510: test dword ptr [rsp + 16], UB_PRESS
     jz 52f
@@ -1318,7 +1324,15 @@ FN extview_draw_vw
     cmovl ecx, eax
     cmp ecx, CLICK_SLOP
     jg 55f
-    lea rsi, [rip + .Le_click]
+    mov rdi, rbx                # on a link of a Markdown shape: flint follows it, the extension hears
+    call md_hit                 #   no click (picture-markdown)
+    test eax, eax
+    js 531f
+    mov rdi, rdx
+    mov esi, eax
+    call md_open_link
+    jmp 55f
+531: lea rsi, [rip + .Le_click]
     call point_event
     jmp 55f
 54: # no button: hover over the view, leave when it goes
@@ -1574,12 +1588,16 @@ render:
     lea rax, [r15 + rax]
     mov [rsp + 16], rax
     movzx eax, byte ptr [rsp]
+    cmp eax, VO_MD
+    je 71f
     cmp eax, VO_IMAGE
     ja 7f
     lea rcx, [rip + draw_ops]
     call [rcx + rax*8]
 7:  mov r12, [rsp + 16]
     jmp 1b
+71: call d_md
+    jmp 7b
 8:  cmp dword ptr [rip + clip_on], 0
     je 81f
     call gfx_clip_pop
@@ -1918,6 +1936,135 @@ d_unclip:
     mov dword ptr [rip + clip_on], 0
     jmp gfx_clip_pop
 1:  ret
+
+# d_md: one of the extension's Markdown documents (picture-markdown), laid out w wide with its top left
+#   at x y, drawn by flint's own renderer. The pointer is taken away while it draws: these are the
+#   picture's pixels, not the screen, so nothing in it is under the pointer (md_hit finds its links)
+d_md:
+    PROLOGUE 32
+    mov rdi, [rbx + VW_ext]
+    cvttss2si esi, dword ptr [r14 + 12]
+    call viewmd_find
+    test rax, rax
+    jz 9f
+    mov rbx, rax
+    P 0, xmm0
+    cvtss2si eax, xmm0
+    mov [rsp], eax              # x
+    P 1, xmm0
+    cvtss2si eax, xmm0
+    mov [rsp + 4], eax          # y
+    P 2, xmm0
+    cvtss2si eax, xmm0
+    mov [rsp + 8], eax          # w
+    cmp eax, 16
+    jl 9f
+    mov rdi, rbx
+    mov esi, eax
+    call md_layout
+    test eax, eax
+    jle 9f
+    mov [rsp + 12], eax         # h
+    mov eax, [rip + g_mx]
+    mov [rsp + 16], eax
+    mov eax, [rip + g_my]
+    mov [rsp + 20], eax
+    mov dword ptr [rip + g_mx], -1000000
+    mov dword ptr [rip + g_my], -1000000
+    mov rdi, rbx
+    mov esi, [rsp]
+    mov edx, [rsp + 4]
+    mov ecx, [rsp + 8]
+    mov r8d, [rsp + 12]
+    xor r9d, r9d
+    mov eax, ID_PIC_MD
+    push rax
+    push rax
+    call md_draw
+    add rsp, 16
+    mov eax, [rsp + 16]
+    mov [rip + g_mx], eax
+    mov eax, [rsp + 20]
+    mov [rip + g_my], eax
+9:  EPILOGUE
+
+# md_hit(VW*) -> eax the link (or a code block's Copy action) under the pointer (VW_mx VW_my) in one of its picture's Markdown shapes,
+#   rdx its document; -1 when there is none, or when a rectangle the picture draws after that shape
+#   holds the pointer (a popup over the text: the click is the popup's)
+md_hit:
+    PROLOGUE 16
+    mov rbx, rdi
+    mov r12, [rbx + VW_pic + SB_ptr]
+    mov r13, r12
+    add r13, [rbx + VW_pic + SB_len]
+    mov r14d, -1
+    xor r15d, r15d
+1:  cmp r12, r13
+    jae 8f
+    movzx eax, byte ptr [r12]
+    cmp eax, VO_MD
+    jne 3f
+    mov rdi, [rbx + VW_ext]
+    cvttss2si esi, dword ptr [r12 + 28]
+    call viewmd_find
+    test rax, rax
+    jz 5f
+    mov [rsp], rax
+    cvtsi2ss xmm0, dword ptr [rbx + VW_mx]
+    subss xmm0, [r12 + 16]
+    mulss xmm0, [rip + g_s]
+    cvtss2si esi, xmm0
+    cvtsi2ss xmm0, dword ptr [rbx + VW_my]
+    subss xmm0, [r12 + 20]
+    mulss xmm0, [rip + g_s]
+    cvtss2si edx, xmm0
+    mov [rsp + 8], esi
+    mov [rsp + 12], edx
+    mov rdi, rax
+    xor ecx, ecx
+    call md_link_at
+    test eax, eax
+    jns 2f
+    mov rdi, [rsp]              # or a code block's Copy
+    mov esi, [rsp + 8]
+    mov edx, [rsp + 12]
+    call md_copy_at
+    test eax, eax
+    js 5f
+2:  mov r14d, eax
+    mov r15, [rsp]
+    jmp 5f
+3:  test r14d, r14d
+    js 5f
+    cmp eax, VO_RECT
+    je 4f
+    cmp eax, VO_RRECT
+    jne 5f
+4:  cvtsi2ss xmm2, dword ptr [rbx + VW_mx]
+    cvtsi2ss xmm3, dword ptr [rbx + VW_my]
+    movss xmm0, [r12 + 16]
+    comiss xmm2, xmm0
+    jb 5f
+    addss xmm0, [r12 + 24]
+    comiss xmm2, xmm0
+    jae 5f
+    movss xmm0, [r12 + 20]
+    comiss xmm3, xmm0
+    jb 5f
+    addss xmm0, [r12 + 28]
+    comiss xmm3, xmm0
+    jae 5f
+    mov r14d, -1
+5:  mov ecx, [r12 + 8]
+    mov r8d, [r12 + 12]
+    lea r12, [r12 + 16 + rcx*4]
+    add r8d, 3
+    and r8d, -4
+    add r12, r8
+    jmp 1b
+8:  mov eax, r14d
+    mov rdx, r15
+    EPILOGUE
 
 # d_image: one of the extension's decoded images (view-images) scaled into the box
 d_image:
@@ -2599,6 +2746,8 @@ ops:
     .byte VO_IMAGE, 5, 0, 0, 0, 0, 0, 0
     .quad .Lo_hand
     .byte VO_HAND, 4, 0, 0, 0, 0, 0, 0
+    .quad .Lo_md
+    .byte VO_MD, 4, 0, 0, 0, 0, 0, 0
     .quad 0, 0
 draw_ops: .quad d_none, d_rect, d_rrect, d_line, d_poly, d_fill, d_circle, d_ring, d_pie, d_text
     .quad d_clip, d_unclip, d_image
@@ -2648,6 +2797,7 @@ f_c10: .float -0.0000002755731922398589
 .Lo_unclip: .asciz "unclip"
 .Lo_image: .asciz "image"
 .Lo_hand: .asciz "hand"
+.Lo_md: .asciz "markdown"
 .Ls_small: .asciz "small"
 .Ls_normal: .asciz "normal"
 .Ls_large: .asciz "large"
