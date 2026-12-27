@@ -3677,6 +3677,38 @@ draw_line:
     mov esi, VTM_RIGHT
     call vt_x
     mov edi, eax
+    mov ecx, [rip + cfg_bracket_style]  # bracket_style: filled, box or underline
+    cmp ecx, 1
+    je .Ldl_br_box
+    cmp ecx, 2
+    je .Ldl_br_line
+    push rdi                    # filled: a rounded ground under the bracket, the editor's tinted with the accent
+    push rdi
+    COLOR edi, T_BG
+    COLOR esi, T_ACCENT
+    mov edx, 72
+    call color_mix
+    pop rdi
+    pop rdi
+    mov r9d, eax
+    mov esi, [rsp]
+    add esi, [rip + g_mt + 4*MI_1]
+    mov edx, [rip + g_cw]
+    mov ecx, [rip + g_lh]
+    sub ecx, [rip + g_mt + 4*MI_2]
+    M r8d, MI_3
+    call gfx_round_rect
+    jmp .Ldl_br
+.Ldl_br_line:                   # underline: a line in the accent just under the bracket's baseline
+    mov esi, [rsp]
+    add esi, [rip + g_base]
+    add esi, [rip + g_mt + 4*MI_3]
+    mov edx, [rip + g_cw]
+    mov ecx, [rip + g_mt + 4*MI_2]
+    COLOR r8d, T_ACCENT
+    call gfx_fill
+    jmp .Ldl_br
+.Ldl_br_box:                    # box: an outline around the bracket
     mov esi, [rsp]
     add esi, [rip + g_mt + 4*MI_1]
     mov edx, [rip + g_cw]
