@@ -890,6 +890,8 @@ count_servers:
     je 1b
     cmp qword ptr [rax + LSR_state], LSS_REGISTRY
     je 1b
+    cmp qword ptr [rax + LSR_state], LSS_LANGUAGE
+    je 1b
     inc r12d
     cmp qword ptr [rax + LSR_state], LSS_RUNNING
     jne 1b
@@ -920,6 +922,8 @@ tab_count:
     jmp 2f
 11: cmp qword ptr [rax + LSR_state], LSS_REGISTRY
     je 1b
+    cmp qword ptr [rax + LSR_state], LSS_LANGUAGE
+    je 1b
     cmp r14d, 2
     jne 2f
     mov rdi, rax
@@ -931,10 +935,342 @@ tab_count:
 9:  mov eax, r12d
     EPILOGUE
 
+# ---------------- By language (Formatters & Linters) ----------------
+
+.bss
+.p2align 3
+lm_items: .zero 16 * 16         # the open menu's (label, handler) pairs
+lm_text: .zero 1024             # its labels
+lm_id: .zero 128                # the language row it is for (its id), found again when an item is picked
+lm_label: .zero 160             # a button's label
+lm_kind: .long 0                # 0 the formatter's menu, 1 the linters'
+lm_icons: .zero 4 * 16          # a tick before the ones in use
+.section .rodata
+.p2align 3
+lm_handlers: .quad lmh0, lmh1, lmh2, lmh3, lmh4, lmh5, lmh6, lmh7, lmh8, lmh9, lmh10, lmh11, lmh12, lmh13
+.Ll_head: .asciz "BY LANGUAGE"
+.Ll_none: .asciz "none"
+.Ll_none_item: .asciz "None"
+.Ll_arrow: .asciz " \342\226\276"
+.Ll_fmt: .asciz "Formatter"
+.Ll_lint: .asciz "Linters"
+.Ll_a_fmt: .asciz "format-"
+.Ll_a_lint: .asciz "lint-"
+.text
+lmh0: mov edi, 0
+    jmp lang_pick
+lmh1: mov edi, 1
+    jmp lang_pick
+lmh2: mov edi, 2
+    jmp lang_pick
+lmh3: mov edi, 3
+    jmp lang_pick
+lmh4: mov edi, 4
+    jmp lang_pick
+lmh5: mov edi, 5
+    jmp lang_pick
+lmh6: mov edi, 6
+    jmp lang_pick
+lmh7: mov edi, 7
+    jmp lang_pick
+lmh8: mov edi, 8
+    jmp lang_pick
+lmh9: mov edi, 9
+    jmp lang_pick
+lmh10: mov edi, 10
+    jmp lang_pick
+lmh11: mov edi, 11
+    jmp lang_pick
+lmh12: mov edi, 12
+    jmp lang_pick
+lmh13: mov edi, 13
+    jmp lang_pick
+
+# copy_field(dst, ptr, len, cap) -> rax dst's end, a NUL there: at most cap bytes of the text
+copy_field:
+    cmp rdx, rcx
+    jbe 1f
+    mov rdx, rcx
+1:  test rdx, rdx
+    jz 2f
+    mov al, [rsi]
+    mov [rdi], al
+    inc rsi
+    inc rdi
+    dec rdx
+    jmp 1b
+2:  mov byte ptr [rdi], 0
+    mov rax, rdi
+    ret
+
+# lang_pick(n): the open menu's item n: "format-N" or "lint-N" goes to the language row's extension (0 is
+#   None; N the Nth of the row's options, which the extension reads the same way)
+lang_pick:
+    PROLOGUE 48
+    mov ebx, edi
+    mov edi, LSK_TOOLS          # (a menu's item runs outside the page's drawing)
+    call lspsrv_kind
+    lea rdi, [rip + lm_id]
+    call strlen
+    mov rsi, rax
+    lea rdi, [rip + lm_id]
+    call lspsrv_find
+    test rax, rax
+    jz 9f
+    mov r12, rax
+    lea rsi, [rip + .Ll_a_fmt]
+    cmp dword ptr [rip + lm_kind], 0
+    je 1f
+    lea rsi, [rip + .Ll_a_lint]
+1:  lea rdi, [rsp]
+    call cstr_copy
+    cmp ebx, 10
+    jb 2f
+    mov byte ptr [rax], '1'
+    inc rax
+    sub ebx, 10
+2:  add ebx, '0'
+    mov [rax], bl
+    mov byte ptr [rax + 1], 0
+    mov rdi, r12
+    lea rsi, [rsp]
+    call lspsrv_action_cstr
+9:  EPILOGUE
+
+# lang_menu(kind, LSR*, x, y): the menu of what could format (kind 0) or lint (1) the row's language: None,
+#   then its options, the chosen ones marked
+lang_menu:
+    PROLOGUE 32
+    mov [rip + lm_kind], edi
+    mov rbx, rsi
+    mov [rsp], edx
+    mov [rsp + 4], ecx
+    lea rdi, [rip + lm_id]
+    FIELD rbx, LSF_ID
+    mov rsi, rax
+    mov ecx, 120
+    call copy_field
+    FIELD rbx, LSF_SOURCE
+    cmp dword ptr [rip + lm_kind], 0
+    je 1f
+    FIELD rbx, LSF_PATH
+1:  mov r12, rax                # the options, to their end
+    lea r13, [rax + rdx]
+    lea r14, [rip + lm_text]
+    lea r15, [rip + lm_items]
+    lea rax, [rip + .Ll_none_item]
+    mov [r15], rax
+    lea rax, [rip + lmh0]
+    mov [r15 + 8], rax
+    add r15, 16
+    mov ebx, 1                  # the next item's number
+2:  cmp r12, r13
+    jae 8f
+    cmp ebx, 14
+    jae 8f
+    movzx eax, byte ptr [r12]   # blanks and commas between them
+    cmp eax, ','
+    je 3f
+    cmp eax, ' '
+    jne 4f
+3:  inc r12
+    jmp 2b
+4:  lea rax, [rip + lm_text + 960]
+    cmp r14, rax
+    jae 8f
+    mov [r15], r14
+    lea rcx, [rip + lm_icons]
+    mov dword ptr [rcx + rbx*4], 0
+    cmp byte ptr [r12], '*'
+    jne 6f
+    inc r12
+    mov dword ptr [rcx + rbx*4], IC_CHECK + 1
+6:  cmp r12, r13                # the name, to the comma
+    jae 7f
+    movzx eax, byte ptr [r12]
+    cmp eax, ','
+    je 7f
+    lea rcx, [rip + lm_text + 1000]
+    cmp r14, rcx
+    jae 61f
+    mov [r14], al
+    inc r14
+61: inc r12
+    jmp 6b
+7:  mov byte ptr [r14], 0
+    inc r14
+    lea rax, [rip + lm_handlers]
+    mov rax, [rax + rbx*8]
+    mov [r15 + 8], rax
+    add r15, 16
+    inc ebx
+    jmp 2b
+8:  mov qword ptr [r15], 0
+    mov qword ptr [r15 + 8], 0
+    mov dword ptr [rip + lm_icons], 0
+    lea rdi, [rip + lm_items]
+    mov esi, [rsp]
+    mov edx, [rsp + 4]
+    call ctx_menu_open
+    lea rdi, [rip + lm_icons]
+    call ctx_menu_icons
+    EPILOGUE
+
+# lang_button(id, LSR*, kind, x, y): the button that names the row's formatter (kind 0) or linters (1), or
+#   "none", and opens their menu
+lang_button:
+    PROLOGUE 32
+    mov [rsp], edi
+    mov rbx, rsi
+    mov r12d, edx
+    mov r13d, ecx
+    mov r14d, r8d
+    FIELD rbx, LSF_VERSION
+    test r12d, r12d
+    jz 1f
+    FIELD rbx, LSF_LATEST
+1:  test rdx, rdx
+    jnz 2f
+    lea rax, [rip + .Ll_none]
+    mov edx, 4
+2:  lea rdi, [rip + lm_label]
+    mov rsi, rax
+    mov ecx, 120
+    call copy_field
+    mov rdi, rax
+    lea rsi, [rip + .Ll_arrow]
+    call cstr_copy
+    mov edi, [rsp]
+    mov esi, r13d
+    mov edx, r14d
+    lea rcx, [rip + lm_label]
+    xor r8d, r8d
+    call btn
+    test eax, UB_CLICK
+    jz 9f
+    mov edi, r12d
+    mov rsi, rbx
+    mov edx, r13d
+    mov ecx, r14d
+    add ecx, [rip + g_mt + 4*MI_32]
+    add ecx, [rip + g_mt + 4*MI_2]
+    call lang_menu
+9:  EPILOGUE
+
+# lang_cols() -> eax the formatter column's x, edx the linters'
+lang_cols:
+    mov eax, [rip + lp_w]
+    imul eax, eax, 28
+    mov ecx, 100
+    cdq
+    idiv ecx
+    add eax, [rip + lp_x]
+    push rax
+    mov eax, [rip + lp_w]
+    imul eax, eax, 60
+    cdq
+    idiv ecx
+    add eax, [rip + lp_x]
+    mov edx, eax
+    pop rax
+    ret
+
+# draw_languages(): the By language table over the tools: a row for each language the extension sent
+#   (state "language"), with its formatter and its linters to choose
+draw_languages:
+    PROLOGUE 16
+    xor r12d, r12d
+    xor ebx, ebx
+1:  mov rdi, r12
+    call lspsrv_row
+    test rax, rax
+    jz 8f
+    inc r12
+    cmp qword ptr [rax + LSR_state], LSS_LANGUAGE
+    jne 1b
+    mov r13, rax
+    test ebx, ebx
+    jnz 2f
+    lea rdi, [rip + g_face_small]       # the heading and the columns' names
+    mov esi, [rip + lp_x]
+    mov edx, [rip + lp_y]
+    M ecx, MI_20
+    lea r8, [rip + .Ll_head]
+    COLOR r9d, T_MUTED
+    call text_cs
+    call lang_cols
+    mov [rsp], edx
+    lea rdi, [rip + g_face_small]
+    mov esi, eax
+    mov edx, [rip + lp_y]
+    M ecx, MI_20
+    lea r8, [rip + .Ll_fmt]
+    COLOR r9d, T_MUTED
+    call text_cs
+    lea rdi, [rip + g_face_small]
+    mov esi, [rsp]
+    mov edx, [rip + lp_y]
+    M ecx, MI_20
+    lea r8, [rip + .Ll_lint]
+    COLOR r9d, T_MUTED
+    call text_cs
+    mov eax, [rip + g_mt + 4*MI_24]
+    add [rip + lp_y], eax
+2:  inc ebx
+    # the row: its name, the two buttons
+    mov edi, [rip + lp_x]
+    mov esi, [rip + lp_y]
+    mov edx, [rip + lp_w]
+    M ecx, MI_40
+    mov r8d, T_PANEL
+    call card
+    FIELD r13, LSF_NAME
+    mov r8, rax
+    mov r9, rdx
+    COLOR eax, T_FG
+    push rax
+    push rax
+    lea rdi, [rip + g_face_ui]
+    mov esi, [rip + lp_x]
+    add esi, [rip + g_mt + 4*MI_16]
+    mov edx, [rip + lp_y]
+    M ecx, MI_40
+    call ui_text_v
+    add rsp, 16
+    call lang_cols
+    mov [rsp], edx
+    lea edi, [r12 + ID_LP + 0xa000]
+    mov rsi, r13
+    xor edx, edx
+    mov ecx, eax
+    mov r8d, [rip + lp_y]
+    add r8d, [rip + g_mt + 4*MI_4]
+    call lang_button
+    lea edi, [r12 + ID_LP + 0xb000]
+    mov rsi, r13
+    mov edx, 1
+    mov ecx, [rsp]
+    mov r8d, [rip + lp_y]
+    add r8d, [rip + g_mt + 4*MI_4]
+    call lang_button
+    mov eax, [rip + g_mt + 4*MI_40]
+    add eax, [rip + g_mt + 4*MI_6]
+    add [rip + lp_y], eax
+    jmp 1b
+8:  test ebx, ebx
+    jz 9f
+    mov eax, [rip + g_mt + 4*MI_16]
+    add [rip + lp_y], eax
+9:  EPILOGUE
+
 # ---------------- Installed ----------------
 
 draw_installed:
     PROLOGUE
+    cmp qword ptr [rip + lp_kind], LSK_TOOLS
+    jne 0f
+    call draw_languages
+0:
     xor ebx, ebx                # rows drawn
     xor r12d, r12d
 1:  mov rdi, r12
@@ -945,6 +1281,8 @@ draw_installed:
     cmp qword ptr [rax + LSR_state], LSS_FOUND
     je 1b
     cmp qword ptr [rax + LSR_state], LSS_REGISTRY
+    je 1b
+    cmp qword ptr [rax + LSR_state], LSS_LANGUAGE
     je 1b
     inc ebx
     mov rsi, rax
@@ -2464,6 +2802,8 @@ is_update:
     cmp qword ptr [rdi + LSR_state], LSS_FOUND
     je 9f
     cmp qword ptr [rdi + LSR_state], LSS_REGISTRY
+    je 9f
+    cmp qword ptr [rdi + LSR_state], LSS_LANGUAGE
     je 9f
     cmp qword ptr [rdi + LSR_state], LSS_MISSING
     je 9f
