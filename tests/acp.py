@@ -515,7 +515,7 @@ class EmptyListTest(AcpCase):
     def test_new_thread_opens_the_picker(self):
         self.start(env=self.agents_here('codex'))            # one agent: still the picker (which one, or add one)
         self.command('wait 200')
-        self.command('click 1089 513')
+        self.command('click 1089 462')                       # + New thread, under "No threads yet"
         menu = self.command('print-menu')
         self.assertIn('fake', menu)
         self.assertIn('Codex', menu)

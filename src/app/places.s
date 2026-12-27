@@ -29,6 +29,9 @@ g_place_focus: .long -1         # the item with the keyboard while g_focus is FO
 g_panel_cur: .long -1           # the panel's chosen view tab, -1: the terminals
 g_side_cur: .long -1            # the right column's chosen side tab, -1: the agents panel
 g_explorer_place: .long -1
+.globl g_place_ground
+g_place_ground: .long 0         # while a place's body is drawn: its ground's colour (place_body), which a
+                                #   view with no picture of its own yet takes (extview.s); 0 outside
 .globl g_side_git
 g_side_git: .long 0             # the sidebar shows the explorer (0), the Git view (1, gitview_side_draw) or a rail view (2 + place id)
 side_git_w: .long 0             # the Git view's width as last drawn, 0 while the explorer shows
@@ -526,7 +529,8 @@ FN place_body
     cmp dword ptr [r12 + PL_place], PLACE_TAB
     jne 12f
 11: COLOR r8d, T_BG
-12: call gfx_fill
+12: mov [rip + g_place_ground], r8d
+    call gfx_fill
     mov edi, [rsp]
     mov esi, [rsp + 4]
     mov edx, [rsp + 8]
@@ -542,7 +546,8 @@ FN place_body
     mov ecx, [rsp + 8]
     mov r8d, [rsp + 12]
     call rax
-2:  call gfx_clip_pop
+2:  mov dword ptr [rip + g_place_ground], 0
+    call gfx_clip_pop
 9:  EPILOGUE
 
 # badge_draw(x, y, h, n) -> eax the width it took: the count in a small rounded pill
@@ -1157,14 +1162,10 @@ FN places_panel_tabs
     jne 4f
     COLOR r15d, T_FG
     mov edi, [rsp]
-    add edi, [rip + g_mt + 4*MI_2]
     mov esi, [rsp + 4]
-    add esi, [rip + g_mt + 4*MI_2]
     mov edx, r14d
-    sub edx, [rip + g_mt + 4*MI_4]
     mov ecx, [rsp + 12]
-    sub ecx, [rip + g_mt + 4*MI_4]
-    call ui_tab_card
+    call ui_tab_flat
     jmp 5f
 4:  cmp dword ptr [rsp + 24], 0
     je 5f

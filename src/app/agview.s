@@ -627,7 +627,7 @@ FN agview_changes
     test r15, r15
     jnz 21f
     lea r9, [rip + .Lnoconv]
-21: call ui_text_center
+21: call ui_text_center_wrap    # the pane can be narrower than the sentence
     add rsp, 16
     jmp 99f
 3:  cmp [rip + av_sel], r14     # the chosen change, within the list

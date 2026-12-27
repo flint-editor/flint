@@ -897,7 +897,7 @@ FN acp_empty_draw
     call cmd_acp_registry
     jmp 9f
 .Led_b:
-    # ---- B: "No threads yet", what a thread is for, the keys; a message box at the bottom that starts one.
+    # ---- B: a mark, "No threads yet", the New thread button and the panel's key under it.
     #   The box: MI_12 from the sides and the bottom (the footer's room is its own: nothing is counted yet),
     #   12 + a line of 20 + 22 + the row of 30 + 10 high
     xor eax, eax                # (no message box on the list: a New thread button under the words)
@@ -917,77 +917,52 @@ FN acp_empty_draw
     mov eax, [rsp + 32]         # the words: centred in what is above the box
     sub eax, [rsp + 4]
     mov [rsp + 12], eax
-    mov eax, [rip + g_pmt + 4*MI_20]
-    imul eax, eax, 3
-    add eax, [rip + g_pmt + 4*MI_8]
-    add eax, [rip + g_pmt + 4*MI_14]
+    mov eax, [rip + g_pmt + 4*MI_24]    # a mark, the title, the button, one key: nothing to read
+    add eax, [rip + g_pmt + 4*MI_10]
+    add eax, [rip + g_pmt + 4*MI_20]
+    add eax, [rip + g_pmt + 4*MI_12]
+    add eax, [rip + g_pmt + 4*MI_32]
+    add eax, [rip + g_pmt + 4*MI_12]
     add eax, [rip + g_pmt + 4*MI_24]
-    add eax, [rip + g_pmt + 4*MI_48]
     call ed_top
+    PM ecx, MI_24               # the mark, muted
+    mov esi, [rsp + 8]
+    sub esi, ecx
+    sar esi, 1
+    add esi, [rsp]
+    mov edx, [rsp + 16]
+    mov edi, IC_SPARK
+    COLOR r8d, T_MUTED
+    call icon_draw
+    mov eax, [rip + g_pmt + 4*MI_24]
+    add eax, [rip + g_pmt + 4*MI_10]
+    add [rsp + 16], eax
     lea r9, [rip + .Lb_title]
     mov rdi, [rip + ag_fui]
     COLOR eax, T_FG
     PM r8d, MI_20
     call ed_line
-    mov eax, [rip + g_pmt + 4*MI_8]
+    mov eax, [rip + g_pmt + 4*MI_12]
     add [rsp + 16], eax
-    lea rdi, [rip + asb]        # "Ask NAME about this project."
-    call sb_clear
-    lea rdi, [rip + asb]
-    lea rsi, [rip + .Lb_ask]
-    call sb_push_cstr
-    call pick_title
-    lea rdi, [rip + asb]
-    mov rsi, rax
-    call sb_push_cstr
-    lea rdi, [rip + asb]
-    lea rsi, [rip + .Lb_about]
-    call sb_push_cstr
-    lea rdi, [rip + asb]
-    xor esi, esi
-    call sb_push_byte
-    mov r9, [rip + asb + SB_ptr]
-    mov rdi, [rip + ag_fsmall]
-    COLOR eax, T_MUTED
-    PM r8d, MI_20
-    call ed_line
-    lea r9, [rip + .Lb_desc2]
-    mov rdi, [rip + ag_fsmall]
-    COLOR eax, T_MUTED
-    PM r8d, MI_20
-    call ed_line
-    mov eax, [rip + g_pmt + 4*MI_14]
-    add [rsp + 16], eax
-    lea rdi, [rip + cmd_toggle_agents]  # the keys: measured, then drawn centred
+    lea rdi, [rip + cmd_toggle_agents]  # the panel's key under the button: measured, then drawn centred
     lea rsi, [rip + .Lb_k1]
     xor r8d, r8d
     call hint
-    mov r12d, eax
-    lea rdi, [rip + cmd_agents_insert_mention]
-    lea rsi, [rip + .Lb_k2]
-    xor r8d, r8d
-    call hint
-    add r12d, eax
+    test eax, eax
     jz 1f
-    sub r12d, [rip + g_pmt + 4*MI_12]
-    mov r13d, [rsp + 8]
-    sub r13d, r12d
-    sar r13d, 1
-    add r13d, [rsp]
+    sub eax, [rip + g_pmt + 4*MI_12]
+    mov edx, [rsp + 8]
+    sub edx, eax
+    sar edx, 1
+    add edx, [rsp]
+    mov ecx, [rsp + 16]
+    add ecx, [rip + g_pmt + 4*MI_32]
+    add ecx, [rip + g_pmt + 4*MI_12]
     lea rdi, [rip + cmd_toggle_agents]
     lea rsi, [rip + .Lb_k1]
-    mov edx, r13d
-    mov ecx, [rsp + 16]
     mov r8d, 1
     call hint
-    add r13d, eax
-    lea rdi, [rip + cmd_agents_insert_mention]
-    lea rsi, [rip + .Lb_k2]
-    mov edx, r13d
-    mov ecx, [rsp + 16]
-    mov r8d, 1
-    call hint
-1:  lea rdi, [rip + .Lnew]      # the button: "+ New thread", filled with the accent, centred under the keys
+1:  lea rdi, [rip + .Lnew]      # the button: "+ New thread", filled with the accent, centred under the title
     call strlen
     mov rdx, rax
     mov rdi, [rip + ag_fsmall]
@@ -1004,7 +979,6 @@ FN acp_empty_draw
     add ecx, [rsp]
     mov [rsp + 40], ecx         # x
     mov eax, [rsp + 16]
-    add eax, [rip + g_pmt + 4*MI_40]
     mov [rsp + 32], eax         # y
     mov eax, [rip + g_pmt + 4*MI_32]
     mov [rsp + 36], eax         # h
@@ -1187,16 +1161,25 @@ ed_top:
     ret
 
 # ed_line(face rdi, h r8d, cstr r9, argb eax): a line centred across the caller's area at its [rsp + 16],
-#   which moves down by h
+#   which moves down by h; a sentence wider than the area is broken after words, its lines the face's
+#   line apart and a little room under the last, so it reads as one sentence and not as several
 ed_line:
     sub rsp, 8
     push rax
     push rax
+    mov [rsp + 16], r8d
+    mov eax, [rdi + FACE_lineh]
+    mov [rsp + 20], eax
     mov esi, [rsp + 32]         # the caller's x, y cursor, w
     mov edx, [rsp + 32 + 16]
     mov ecx, [rsp + 32 + 8]
-    add [rsp + 32 + 16], r8d
-    call ui_text_center
+    call ui_text_center_wrap
+    dec eax
+    jz 1f
+    imul eax, [rsp + 20]
+    add eax, [rip + g_pmt + 4*MI_6]
+1:  add eax, [rsp + 16]
+    add [rsp + 32 + 16], eax
     add rsp, 24
     ret
 

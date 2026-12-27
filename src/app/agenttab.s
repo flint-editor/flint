@@ -836,7 +836,7 @@ FN agtab_draw
     push rax
     push rax
     mov r9, r12
-    call ui_text_center
+    call ui_text_center_wrap    # a narrow view breaks the sentence
     add rsp, 16
     M eax, MI_64                # Close, under it
     mov edi, [rsp + 8]
