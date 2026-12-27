@@ -279,7 +279,7 @@ FN pic_draw
     mov eax, [rip + g_theme_cur]
     cmp eax, [rbx + VW_theme]
     jne 32f
-    COLOR eax, T_BG
+    call view_ground
     cmp eax, [rbx + VW_bg]
     jne 32f
     cmp dword ptr [rbx + VW_dirty], 0
@@ -1194,7 +1194,7 @@ FN extview_draw_vw
     mov eax, [rip + g_theme_cur]
     cmp eax, [rbx + VW_theme]
     jne 32f
-    COLOR eax, T_BG
+    call view_ground
     cmp eax, [rbx + VW_bg]
     jne 32f
     cmp dword ptr [rbx + VW_dirty], 0
@@ -1509,6 +1509,16 @@ to_logical:
 
 # ---------------- rendering ----------------
 
+# view_ground() -> eax the colour under a view's picture: its place's ground while place_body draws it
+#   (the panel's in the sidebar, so a view that has drawn nothing yet is not a lighter block there),
+#   else the editor's. Changes no other register.
+view_ground:
+    mov eax, [rip + g_place_ground]
+    test eax, eax
+    jnz 1f
+    COLOR eax, T_BG
+1:  ret
+
 # render(VW*): the picture into VW_px
 render:
     PROLOGUE 48
@@ -1516,7 +1526,7 @@ render:
     mov dword ptr [rbx + VW_dirty], 0
     mov eax, [rip + g_theme_cur]
     mov [rbx + VW_theme], eax
-    COLOR eax, T_BG
+    call view_ground
     mov [rbx + VW_bg], eax
     mov rdi, [rbx + VW_px]
     test rdi, rdi
@@ -1528,7 +1538,7 @@ render:
     xor esi, esi
     mov edx, [rbx + VW_pw]
     mov ecx, [rbx + VW_ph]
-    COLOR r8d, T_BG
+    mov r8d, [rbx + VW_bg]
     call gfx_fill
     mov dword ptr [rip + clip_on], 0
     mov eax, [rbx + VW_pw]

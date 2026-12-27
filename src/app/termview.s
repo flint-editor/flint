@@ -3935,30 +3935,23 @@ header_draw:
     cmp dword ptr [rip + g_panel_cur], -1
     jne 4f                      # a view tab is chosen instead
     mov dword ptr [rsp + 48], 1
-    mov edi, r12d               # the chosen one: a card on the editor's ground
-    add edi, [rip + g_mt + 4*MI_2]
+    mov edi, r12d               # the chosen one: as the editor's chosen tab (ui_tab_flat)
     mov esi, [rbp + 20]
-    add esi, [rip + g_mt + 4*MI_2]
     mov edx, r14d
-    sub edx, [rip + g_mt + 4*MI_4]
     mov ecx, r15d
-    sub ecx, [rip + g_mt + 4*MI_4]
-    call ui_tab_card
+    call ui_tab_flat
     COLOR r9d, T_FG
     jmp 5f
 4:  cmp dword ptr [rsp + 28], 0
     jz 41f
-    mov edi, r12d               # under the pointer
-    add edi, [rip + g_mt + 4*MI_2]
+    mov edi, r12d               # under the pointer: the hover shade between the strip's two lines
     mov esi, [rbp + 20]
-    add esi, [rip + g_mt + 4*MI_2]
+    add esi, [rip + g_mt + 4*MI_1]
     mov edx, r14d
-    sub edx, [rip + g_mt + 4*MI_4]
     mov ecx, r15d
-    sub ecx, [rip + g_mt + 4*MI_4]
-    M r8d, MI_RADIUS
-    COLOR r9d, T_HOVER
-    call gfx_round_rect
+    sub ecx, [rip + g_mt + 4*MI_2]
+    COLOR r8d, T_HOVER
+    call gfx_fill
     COLOR r9d, T_FG
     jmp 5f
 41: lea rax, [rbx + 1]          # another: a line after it, unless the chosen one's card is next

@@ -492,6 +492,91 @@ FN ui_text_c
     add rsp, 16
     EPILOGUE
 
+# ui_text_center_wrap(face, x, y, w, h, cstr, argb): as ui_text_center where the text fits in w less a
+#   margin at each side; a longer one is broken after words (wrap_one), each line centered, the first
+#   where the one line would be and the rest under it; the lines are made about as long as each other
+#   (the room is narrowed to the text's width over its lines), so no word is left alone on the last
+#   -> eax the lines it took, 1 at least
+FN ui_text_center_wrap
+    PROLOGUE 48
+    mov rbx, rdi
+    mov r12d, esi
+    mov r13d, edx
+    mov r14d, ecx
+    mov [rsp], r8d
+    mov r15, r9
+    mov eax, [rbp + 16]
+    mov [rsp + 4], eax
+    mov rdi, r15
+    call strlen
+    mov [rsp + 8], rax          # bytes left
+    mov eax, r14d
+    sub eax, [rip + g_mt + 4*MI_32]
+    cmp eax, 1
+    jge 1f
+    mov eax, 1
+1:  mov [rsp + 16], eax         # a line's room
+    mov rdi, rbx
+    mov rsi, r15
+    mov rdx, [rsp + 8]
+    call text_width
+    cmp eax, [rsp + 16]
+    jle 11f
+    xor edx, edx                # more than a line: lines of the text's width over their number,
+    div dword ptr [rsp + 16]    #   and a few letters' room for where the words happen to end
+    lea ecx, [rax + 1]
+    imul eax, [rsp + 16]
+    add eax, edx
+    xor edx, edx
+    div ecx
+    add eax, [rip + g_mt + 4*MI_24]
+    cmp eax, [rsp + 16]
+    jge 11f
+    mov [rsp + 16], eax
+11: mov dword ptr [rsp + 40], 0 # lines drawn
+2:  cmp qword ptr [rsp + 8], 0
+    je 9f
+    inc dword ptr [rsp + 40]
+    mov rdi, rbx
+    mov rsi, r15
+    mov rdx, [rsp + 8]
+    mov ecx, [rsp + 16]
+    call wrap_one
+    mov [rsp + 24], rax
+    mov [rsp + 32], rdx
+    mov rdi, rbx
+    mov rsi, r15
+    mov rdx, rax
+    call text_width
+    mov esi, r14d
+    sub esi, eax
+    sar esi, 1
+    add esi, r12d
+    mov rdi, rbx
+    mov edx, r13d
+    mov ecx, [rsp]
+    mov r8, r15
+    mov r9, [rsp + 24]
+    mov eax, [rsp + 4]
+    push rax
+    push rax
+    call ui_text_v
+    add rsp, 16
+    mov rax, [rsp + 32]
+    test rax, rax
+    jz 9f
+    cmp rax, [rsp + 8]
+    jae 9f
+    add r15, rax
+    sub [rsp + 8], rax
+    add r13d, [rbx + FACE_lineh]
+    jmp 2b
+9:  mov eax, [rsp + 40]
+    test eax, eax
+    jnz 91f
+    mov eax, 1
+91: EPILOGUE
+
 # ui_text_center(face, x, y, w, h, cstr, argb): centered both ways
 FN ui_text_center
     PROLOGUE 32
@@ -561,30 +646,44 @@ FN ui_icon_center
     pop rbx
     ret
 
-# ui_tab_card(x, y, w, h): the chosen tab of a panel's strip: a rounded card on the editor's ground with
-#   a line around it (the run and debug sessions' tabs, the terminals', the views')
+# ui_tab_card(x, y, w, h): the chosen tab of the run and debug sessions' strip: a rectangle in the
+#   selected row's shade, no line around it
 FN ui_tab_card
+    COLOR r8d, T_ACTIVE
+    jmp gfx_fill
+
+# ui_tab_flat(x, y, w, h): the chosen tab of a panel's strip (the terminals', the views'), x y w h its
+#   cell in the strip: as the editor's chosen tab, a rectangle on the editor's ground that opens into
+#   what is under the strip (it covers the strip's bottom line, not its top one), a line down each side
+FN ui_tab_flat
     PROLOGUE
     mov ebx, edi
     mov r12d, esi
     mov r13d, edx
     mov r14d, ecx
-    M r8d, MI_RADIUS
-    COLOR r9d, T_BORDER
-    call gfx_round_rect
     M eax, MI_1
-    lea edi, [rbx + rax]
-    lea esi, [r12 + rax]
+    add r12d, eax
+    sub r14d, eax
+    mov edi, ebx
+    mov esi, r12d
     mov edx, r13d
-    sub edx, eax
-    sub edx, eax
     mov ecx, r14d
-    sub ecx, eax
-    sub ecx, eax
-    M r8d, MI_RADIUS
-    sub r8d, eax
-    COLOR r9d, T_TAB_ACTIVE
-    call gfx_round_rect
+    COLOR r8d, T_TAB_ACTIVE
+    call gfx_fill
+    mov edi, ebx
+    sub edi, [rip + g_mt + 4*MI_1]
+    mov esi, r12d
+    M edx, MI_1
+    mov ecx, r14d
+    COLOR r8d, T_BORDER
+    call gfx_fill
+    lea edi, [rbx + r13]
+    sub edi, [rip + g_mt + 4*MI_1]
+    mov esi, r12d
+    M edx, MI_1
+    mov ecx, r14d
+    COLOR r8d, T_BORDER
+    call gfx_fill
     EPILOGUE
 
 # ui_tab_sep(x, y, h): the line after a tab that is not the chosen one, x its right edge

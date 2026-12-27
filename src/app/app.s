@@ -3829,8 +3829,8 @@ splitter:
 
 # crumbs_draw(x, y, w) -> eax its height, 0 when it does not show: with [ui] breadcrumbs, the path of
 #   the file the active tab shows, from the project's folder (the whole path outside it), its folders
-#   muted with " / " between them and the file's name in the text's colour, on the editor's ground
-#   with a line under it
+#   muted with a slash between them and the file's name in the text's colour, in the interface's
+#   own size, on the editor's ground: the row is part of the editor under it, so no line parts them
 crumbs_draw:
     PROLOGUE 32
     mov [rsp], edi
@@ -3848,21 +3848,12 @@ crumbs_draw:
     mov rbx, [rax + DOC_path]
     test rbx, rbx
     jz 9f
-    M r15d, MI_24
-    add r15d, [rip + g_mt + 4*MI_4]     # the row's height
+    M r15d, MI_32               # the row's height
     mov edi, [rsp]
     mov esi, [rsp + 4]
     mov edx, [rsp + 8]
     mov ecx, r15d
     COLOR r8d, T_BG                # the editor's ground
-    call gfx_fill
-    mov edi, [rsp]
-    mov esi, [rsp + 4]
-    add esi, r15d
-    sub esi, [rip + g_mt + 4*MI_1]
-    mov edx, [rsp + 8]
-    M ecx, MI_1
-    COLOR r8d, T_BORDER
     call gfx_fill
     mov edi, [rsp]
     mov esi, [rsp + 4]
@@ -3912,7 +3903,7 @@ crumbs_draw:
     cmp byte ptr [r13], 0
     jne 34f
     COLOR r9d, T_FG             # the file's name
-34: lea rdi, [rip + g_face_small]
+34: lea rdi, [rip + g_face_ui]
     mov esi, r12d
     mov edx, [rsp + 4]
     mov ecx, r15d
@@ -3922,14 +3913,14 @@ crumbs_draw:
     mov r9, r14
     call ui_text_v
     add rsp, 16
-    lea rdi, [rip + g_face_small]
+    lea rdi, [rip + g_face_ui]
     mov rsi, rbx
     mov rdx, r14
     call text_width
     add r12d, eax
     cmp byte ptr [r13], 0
     je 8f
-    lea rdi, [rip + g_face_small]
+    lea rdi, [rip + g_face_ui]
     mov esi, r12d
     mov edx, [rsp + 4]
     mov ecx, r15d
@@ -5272,14 +5263,7 @@ tab_draw:
     mov ecx, [rsp + 12]
     COLOR r8d, T_BORDER
     call gfx_fill
-    mov edi, [rsp]
-    mov esi, [rsp + 4]
-    mov edx, [rsp + 8]
-    sub edx, [rip + g_mt + 4*MI_1]
-    M ecx, MI_2
-    COLOR r8d, T_ACCENT
-    call gfx_fill
-    jmp 86f
+    jmp 86f                     # no line of the accent along its top: its ground says which it is
 7:  test dword ptr [rsp + 16], UB_HOVER
     jz 8f
     mov edi, [rsp]
@@ -8010,7 +7994,7 @@ tip_table:
 .Lpm_file: .asciz "Open File\342\200\246"
 .Lpm_add_folder: .asciz "Add Folder to Workspace\342\200\246"
 .Lpm_line: .asciz ""
-.Lcrumb_sep: .asciz " / "
+.Lcrumb_sep: .asciz "/"
 .Ld0: .asciz "Cancel"
 .Ld1: .asciz "Don't Save"
 .Ld2: .asciz "Save"
