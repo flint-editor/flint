@@ -996,6 +996,34 @@ FN md_link_at
 8:  mov eax, -1
     ret
 
+# md_copy_at(m, x, y) -> eax the Copy action of the code block whose Copy button holds the point (x and y
+#   from the document's top left), or -1: md_open_link runs it (a picture's Markdown shape, extview.s)
+FN md_copy_at
+    xor r8d, r8d
+1:  cmp r8, [rdi + MD_items + VEC_len]
+    jae 8f
+    imul rax, r8, MDI_SIZE
+    add rax, [rdi + MD_items + VEC_ptr]
+    inc r8
+    cmp dword ptr [rax + MDI_kind], MDK_COPY
+    jne 1b
+    mov ecx, [rax + MDI_x]
+    cmp esi, ecx
+    jl 1b
+    add ecx, [rax + MDI_w]
+    cmp esi, ecx
+    jge 1b
+    mov ecx, [rax + MDI_y]
+    cmp edx, ecx
+    jl 1b
+    add ecx, [rax + MDI_h]
+    cmp edx, ecx
+    jge 1b
+    mov eax, [rax + MDI_link]
+    ret
+8:  mov eax, -1
+    ret
+
 # FN md_link_step(m, link or -1, dir 1 or -1) -> eax the next link the keys reach that way, round from the end
 #   to the start, -1 when none: a link with words laid out (or a code block's Copy). An image's source, shown or
 #   blocked as a chip, is no stop (phase 3 task 10: Tab then Enter must not open a blocked image's URL)
@@ -4424,7 +4452,20 @@ inline_parse:
     mov r14, rax
     jmp .Lip_loop
 .Lip_angle:
-    mov rdi, r12
+    lea rax, [r14 + 4]          # "<!-- ... -->" inside a line is hidden, as one on lines of its own is
+    cmp rax, r13
+    ja 1f
+    cmp dword ptr [r12 + r14], 0x2d2d213c
+    jne 1f
+    lea rdi, [r12 + rax]
+    lea rsi, [r12 + r13]
+    call find_comment_end
+    test rax, rax
+    jz 1f
+    sub rax, r12
+    mov r14, rax
+    jmp .Lip_loop
+1:  mov rdi, r12
     mov rsi, r13
     mov rdx, r14
     call autolink

@@ -3298,6 +3298,106 @@ h_vimage:
     call reply_syntax
 9:  EPILOGUE
 
+# ID vmd LEN + Markdown -> ok ID MD: parsed once, kept until unmd or the end (picture-markdown)
+h_vmd:
+    PROLOGUE
+    mov edi, FEAT_PICTURE_MARKDOWN
+    call feat_or_unknown
+    test eax, eax
+    jz 9f
+    cmp qword ptr [rip + nfields], 3
+    jne 7f
+    mov rdi, [rip + cur]
+    mov rsi, [rip + body_ptr]
+    mov rdx, [rip + body_len]
+    call viewmd_request
+    cmp rax, -1
+    je 7f
+    cmp rax, -2
+    je 6f
+    mov rdi, [rip + cur_id]
+    mov rsi, rax
+    call reply_ok_u64
+    EPILOGUE
+6:  mov rdi, [rip + cur_id]
+    lea rsi, [rip + .Le_toobig_md]
+    call reply_error
+    EPILOGUE
+7:  mov rdi, [rip + cur_id]
+    call reply_syntax
+9:  EPILOGUE
+
+# ID vmdh MD W -> ok ID H: its height laid out W wide, logical pixels
+h_vmdh:
+    PROLOGUE
+    mov edi, FEAT_PICTURE_MARKDOWN
+    call feat_or_unknown
+    test eax, eax
+    jz 9f
+    cmp qword ptr [rip + nfields], 4
+    jne 7f
+    mov edi, 2
+    call field_u64
+    test edx, edx
+    jz 7f
+    cmp rax, 0x7fffffff
+    ja 6f
+    mov rbx, rax
+    mov edi, 3
+    call field_u64
+    test edx, edx
+    jz 7f
+    cmp rax, 0x7fffffff
+    ja 7f
+    mov rdi, [rip + cur]
+    mov esi, ebx
+    mov edx, eax
+    call viewmd_height
+    test eax, eax
+    js 6f
+    mov rdi, [rip + cur_id]
+    mov esi, eax
+    call reply_ok_u64
+    EPILOGUE
+6:  mov rdi, [rip + cur_id]
+    lea rsi, [rip + .Le_nomd]
+    call reply_error
+    EPILOGUE
+7:  mov rdi, [rip + cur_id]
+    call reply_syntax
+9:  EPILOGUE
+
+# ID unmd MD -> ok ID
+h_unmd:
+    PROLOGUE
+    mov edi, FEAT_PICTURE_MARKDOWN
+    call feat_or_unknown
+    test eax, eax
+    jz 9f
+    cmp qword ptr [rip + nfields], 3
+    jne 7f
+    mov edi, 2
+    call field_u64
+    test edx, edx
+    jz 7f
+    cmp rax, 0x7fffffff
+    ja 6f
+    mov rdi, [rip + cur]
+    mov esi, eax
+    call viewmd_unmd
+    test eax, eax
+    jnz 6f
+    mov rdi, [rip + cur_id]
+    call reply_ok
+    EPILOGUE
+6:  mov rdi, [rip + cur_id]
+    lea rsi, [rip + .Le_nomd]
+    call reply_error
+    EPILOGUE
+7:  mov rdi, [rip + cur_id]
+    call reply_syntax
+9:  EPILOGUE
+
 # ID unimage IMG -> ok ID
 # ID quick LEN + step body -> ok ID Q: an extension's quick input (quick.s); busy while one, the
 #   palette or a prompt shows
@@ -5427,6 +5527,9 @@ verbs:
     .quad .Lv_progress_end, h_progress_end, 0
     .quad .Lv_vimage, h_vimage, 8388608         # view-images (viewpic.s)
     .quad .Lv_unimage, h_unimage, 0
+    .quad .Lv_vmd, h_vmd, 262144                # picture-markdown (viewmd.s)
+    .quad .Lv_vmdh, h_vmdh, 0
+    .quad .Lv_unmd, h_unmd, 0
     .quad .Lv_quick, h_quick, 2097152           # quick input (quick.s)
     .quad .Lv_quick_set, h_quick_set, 2097152
     .quad .Lv_quick_close, h_quick_close, 0
@@ -5588,6 +5691,11 @@ verbs:
 .Lv_progress_end: .asciz "progress-end"
 .Lv_vimage: .asciz "vimage"
 .Lv_unimage: .asciz "unimage"
+.Lv_vmd: .asciz "vmd"
+.Lv_vmdh: .asciz "vmdh"
+.Lv_unmd: .asciz "unmd"
+.Le_nomd: .asciz "noview no such markdown"
+.Le_toobig_md: .asciz "toobig 256 markdown documents"
 .Le_toobig_images: .asciz "toobig 64 images or 128 MB"
 .Le_noimage: .asciz "noview no such image"
 .Le_toobig_notes: .asciz "toobig 16 notifications"

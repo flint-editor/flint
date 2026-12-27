@@ -130,6 +130,7 @@ progs = []              # P of each progress
 
 
 images = []             # IMG of each image flint took
+mds = []                # MD of each Markdown document flint took
 PIC = os.environ.get('VIEWFAKE_PIC', '')
 
 
@@ -477,6 +478,19 @@ def on_command(name):
                            'text 10 60 large-bold left #000000 MMMMMMMM\n')
     elif name == 'badsize' and views.get('pic'):
         draw(views['pic'], 'text 10 10 large-heavy left #000000 M\n')
+    elif name == 'md' and views.get('pic'):        # picture-markdown: a document by handle, its height, drawn
+        rid = request('vmd', b'# Title\n\nplain words and **bold** ones, a [link](https://example.invalid/x)\n\n'
+                             b'- one\n- two\n')
+
+        def made(f):
+            mds.append(int(f[2]))
+            request(f'vmdh {mds[-1]} 280')
+            draw(views['pic'], f'rect 0 0 300 200 #ffffff\nmarkdown 10 10 280 {mds[-1]}\n')
+        on_reply[rid] = made
+    elif name == 'unmd' and mds:
+        request(f'unmd {mds[-1]}')
+        request(f'unmd {mds[-1]}')
+        request('vmdh 999999 100')
     elif name == 'badimg':
         request('vimage', b'not an image at all')
     elif name == 'imgs65':
@@ -559,7 +573,7 @@ def main():
     if os.environ.get('VIEWFAKE_NOTIFY'):
         features += ' notify progress'
     if PIC:
-        features += ' views view-images picture-bold' + ('' if PIC == 'nokeys' else ' view-keys')
+        features += ' views view-images picture-bold picture-markdown' + ('' if PIC == 'nokeys' else ' view-keys')
     if os.environ.get('VIEWFAKE_KEY_STATE'):
         features += ' view-key-state'
     if os.environ.get('VIEWFAKE_FORM'):
