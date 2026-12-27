@@ -414,7 +414,17 @@ FN gutter_extra
 
 # gutter_frame(doc): the frame's lane positions, once g_ed_x and g_ed_tx are known
 FN gutter_frame
-    mov eax, [rip + g_ed_x]
+    # with line numbers the left lane, the numbers and the fold lane all stand MI_4 to the right, into
+    # the room before the text: a run button or a breakpoint is not pressed against the window's edge,
+    # and the text stays where it was
+    xor ecx, ecx
+    cmp dword ptr [rip + cfg_line_numbers], 0
+    je 0f
+    cmp dword ptr [rip + g_ed_cell], 0
+    jne 0f
+    M ecx, MI_4
+0:  mov eax, [rip + g_ed_x]
+    add eax, ecx
     mov [rip + g_gl_lane_x], eax
     M eax, MI_16
     mov [rip + g_gl_lane_w], eax
@@ -426,6 +436,7 @@ FN gutter_frame
 1:  mov eax, [rip + g_ed_tx]
     sub eax, [rip + g_mt + 4*MI_16]
     sub eax, [rip + g_gl_fold_w]
+    add eax, ecx
     mov [rip + g_gl_fold_x], eax
     mov [rip + g_gl_digits_r], eax
     ret

@@ -113,6 +113,21 @@ class Markdown(ViewsBase):
                                  'link 2 https://example.org/ref', 'link 4 https://auto.link'])
         self.assertIn('copy-action 3', out)
 
+    def test_github_html_becomes_markdown(self):
+        # what GitHub's Markdown carries: a link around a picture, details with a summary, a few inline
+        # tags; a tag in code and an autolink stay as they are, and so does a tag that is none of these
+        out = self.dump('See <a href="https://x.y/z?a=1&amp;b=2"\n   target="_blank"><picture><source srcset="d.svg">'
+                        '<img alt="the docs" src="l.svg"></picture></a>.\n\n'
+                        '<details><summary>More</summary>\n\nbody <b>bold</b> <kbd>k</kbd>\n\n</details>\n\n'
+                        '`<a href="q">` <https://e.x> <video controls>\n')
+        links = [l for l in out if l.startswith('link ')]
+        self.assertEqual(links, ['link 0 https://x.y/z?a=1&b=2', 'link 1 https://e.x'])
+        text = ' '.join(l.split(' text=', 1)[1] if ' text=' in l else l for l in self.texts(out))
+        for word in ('the docs', 'More', 'body', 'bold', '<a href="q">', '<video controls>'):
+            self.assertIn(word, text)
+        for tag in ('<picture>', '<details>', '</details>', '<summary>', '<img', 'target='):
+            self.assertNotIn(tag, text)
+
     def test_code_is_colored_by_its_grammar(self):
         t = self.texts(self.dump(SAMPLE))
         fn = [l for l in t if self_text(l) == 'fn'][0]

@@ -295,6 +295,15 @@ ICONS.append(('PULL_REQUEST', [('W', 10), ('O', 32, 32, 11), ('O', 32, 96, 11), 
 for name in ('GEMINI', 'CURSOR', 'DEVIN', 'GITHUBCOPILOT', 'CLINE', 'QWEN', 'KIMI', 'GOOSE', 'KIRO', 'JUNIE',
              'MISTRAL', 'ANTIGRAVITY'):
     ICONS.append((name, [('F', len(points), *[v for point in points for v in point]) for points in providers[name]]))
+# rail entries of the API client and the TODO list (flint-personal), after the marks so those keep their
+# numbers: Tabler's world (a globe: its outline, a meridian, two parallels) and list-check (three ticked
+# lines), MIT, on their 24-unit grid
+ICONS.append(('GLOBE', [('W', 10), ('O', 64, 64, 48)] + line(ell24(12, 12, 4, 9, 0, 360, 20))
+                       + line(g24([(3.6, 9), (20.4, 9)])) + line(g24([(3.6, 15), (20.4, 15)]))))
+ICONS.append(('CHECKLIST', [('W', 10)]
+                           + line(g24([(3.5, 5.5), (5, 7), (7.5, 4.5)])) + line(g24([(11, 6), (20, 6)]))
+                           + line(g24([(3.5, 11.5), (5, 13), (7.5, 10.5)])) + line(g24([(11, 12), (20, 12)]))
+                           + line(g24([(3.5, 17.5), (5, 19), (7.5, 16.5)])) + line(g24([(11, 18), (20, 18)]))))
 # icon_mask keys its cache by icon | size << 8
 assert len(ICONS) <= 256, len(ICONS)
 # the color names of file icons, in the order of their theme slots from T_ICON (src/app/theme.s)

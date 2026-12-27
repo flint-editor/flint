@@ -1735,7 +1735,9 @@ ENDSTRUCT TF_SIZE
 .equ IC_JUNIE, 249
 .equ IC_MISTRAL, 250
 .equ IC_ANTIGRAVITY, 251
-.equ IC_COUNT, 252
+.equ IC_GLOBE, 252
+.equ IC_CHECKLIST, 253
+.equ IC_COUNT, 254
 # end of the icons from SVG files
 
 # explorer header buttons; the title bar's tooltips name them too

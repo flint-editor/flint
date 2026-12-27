@@ -52,7 +52,7 @@ FN mdview_new
 doc_style:
     push rbx
     mov rbx, rdi
-    mov esi, 30
+    mov esi, 45
     call md_set_lead
     mov rdi, rbx
     mov esi, 1

@@ -1346,10 +1346,27 @@ FN extview_draw_vw
     jz 55f
 541: lea rsi, [rip + .Le_hover]
     call point_event
-55: # the wheel over it
+55: # the wheel over it: sideways it moves a Markdown shape's code block wider than its place (flint's
+    #   own, as its links are); the rest is the extension's
     test dword ptr [rsp + 16], UB_HOVER
     jz 9f
-    mov eax, [rip + g_scroll_y]
+    call wheel_xy
+    test eax, eax
+    jz 551f
+    push rdx
+    push rdx
+    mov rdi, rbx
+    mov esi, eax
+    call md_wheel
+    pop rdx
+    pop rdx
+    test eax, eax
+    jz 551f
+    mov dword ptr [rip + g_scroll_x], 0
+    mov dword ptr [rip + g_dirty], 1
+    test edx, edx
+    jz 9f
+551:mov eax, [rip + g_scroll_y]
     test eax, eax
     jz 9f
     mov rdi, rbx
@@ -1986,6 +2003,48 @@ d_md:
     mov [rip + g_mx], eax
     mov eax, [rsp + 20]
     mov [rip + g_my], eax
+9:  EPILOGUE
+
+# md_wheel(VW*, dx) -> eax 1 when the code block under the pointer (VW_mx VW_my), in one of its picture's
+#   Markdown shapes, moved sideways by dx
+md_wheel:
+    PROLOGUE 16
+    mov rbx, rdi
+    mov [rsp], esi
+    mov r12, [rbx + VW_pic + SB_ptr]
+    mov r13, r12
+    add r13, [rbx + VW_pic + SB_len]
+1:  cmp r12, r13
+    jae 8f
+    movzx eax, byte ptr [r12]
+    cmp eax, VO_MD
+    jne 5f
+    mov rdi, [rbx + VW_ext]
+    cvttss2si esi, dword ptr [r12 + 28]
+    call viewmd_find
+    test rax, rax
+    jz 5f
+    mov rdi, rax
+    cvtsi2ss xmm0, dword ptr [rbx + VW_mx]
+    subss xmm0, [r12 + 16]
+    mulss xmm0, [rip + g_s]
+    cvtss2si esi, xmm0
+    cvtsi2ss xmm0, dword ptr [rbx + VW_my]
+    subss xmm0, [r12 + 20]
+    mulss xmm0, [rip + g_s]
+    cvtss2si edx, xmm0
+    mov ecx, [rsp]
+    call md_code_wheel
+    test eax, eax
+    jnz 9f
+5:  mov ecx, [r12 + 8]
+    mov r8d, [r12 + 12]
+    lea r12, [r12 + 16 + rcx*4]
+    add r8d, 3
+    and r8d, -4
+    add r12, r8
+    jmp 1b
+8:  xor eax, eax
 9:  EPILOGUE
 
 # md_hit(VW*) -> eax the link (or a code block's Copy action) under the pointer (VW_mx VW_my) in one of its picture's Markdown shapes,

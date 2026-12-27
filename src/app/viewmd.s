@@ -96,6 +96,9 @@ FN viewmd_request
     mov rdi, [r15 + VM_md]
     mov esi, 1
     call md_set_doc             # laid out as a document, as the Markdown preview is: cells wrap, headings have room
+    mov rdi, [r15 + VM_md]
+    mov esi, 45
+    call md_set_lead            # and its lines as far apart as the preview's
     inc dword ptr [rip + vm_seq]
     mov eax, [rip + vm_seq]
     mov [r15 + VM_id], eax

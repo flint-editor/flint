@@ -52,13 +52,15 @@ F LG_s_line1, 8         # and a character in it) to where it is; the same place:
 F LG_s_col0, 4
 F LG_s_col1, 4
 F LG_s_on, 4            # 1 while the selection was made with the pointer
-F LG_s_pad, 4
+F LG_lineh, 4           # a row's height when the log has its own (log_set_lineh), 0 the face's
 ENDSTRUCT LG_SIZE
 
 .bss
 .p2align 3
 lg_tmp: .zero SB_SIZE           # a line being cleaned, the copied lines
 lg_face: .quad 0                # the face of the log being drawn or keyed (lg_use)
+lg_lineh: .long 0               # and its row height, 0 the face's
+.p2align 3
 lg_find_tmp: .zero SB_SIZE      # a line without its SGR sequences, for find
 
 .text
@@ -72,6 +74,7 @@ FN log_new
     mov [rax + LG_slot], ebx
     mov dword ptr [rax + LG_follow], 1
     mov qword ptr [rax + LG_face], 0
+    mov dword ptr [rax + LG_lineh], 0
     mov qword ptr [rax + LG_cur], -1
     mov qword ptr [rax + LG_anchor], -1
     mov qword ptr [rax + LG_match], -1
@@ -85,8 +88,19 @@ FN log_set_face
     mov dword ptr [rip + g_dirty], 1
     ret
 
-# lg_use(rdi = LG*): lg_face is the log's face (keeps every register but rax)
+# log_set_lineh(LG*, px): its rows are px high (0: the face's line and 2), the text in their middle:
+#   a log that reads as the terminal does takes the terminal's line height
+FN log_set_lineh
+    cmp [rdi + LG_lineh], esi
+    je 1f
+    mov [rdi + LG_lineh], esi
+    mov dword ptr [rip + g_dirty], 1
+1:  ret
+
+# lg_use(rdi = LG*): lg_face is the log's face, lg_lineh its row height (keeps every register but rax)
 lg_use:
+    mov eax, [rdi + LG_lineh]
+    mov [rip + lg_lineh], eax
     mov rax, [rdi + LG_face]
     test rax, rax
     jnz 1f
@@ -390,10 +404,13 @@ FN log_sev_word
 
 # row_h() -> eax a line's height
 row_h:
+    mov eax, [rip + lg_lineh]
+    test eax, eax
+    jnz 1f
     mov rax, [rip + lg_face]
     mov eax, [rax + FACE_lineh]
     add eax, [rip + g_mt + 4*MI_2]
-    ret
+1:  ret
 
 # rows(LG*) -> rax rows drawn: the lines (a wrapped one may take several), and one saying how many
 #   dropped

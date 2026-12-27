@@ -201,7 +201,7 @@ theme_derive_into:
     DERIVE T_HOVER, T_PANEL, T_FG, 16
     DERIVE T_ACTIVE, T_PANEL, T_ACCENT, 44
     DERIVE_C T_POPUP, T_BG, 0xffffffff, 140
-    DERIVE_C T_INPUT, T_BG, 0xffffffff, 160
+    DERIVE T_INPUT, T_BG, T_FG, 16      # a field is a shade darker than the page (whiter read as a hole in a warm theme)
     DERIVE T_GUIDE, T_BG, T_FG, 28
 .Ltd_common:
     COPY T_TITLEBAR, T_PANEL

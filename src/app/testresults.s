@@ -418,8 +418,8 @@ trs_put_result:
     call trs_break
     mov rdi, r14
     mov esi, [r12 + TSM_text]
-    mov edx, 31
-    call trs_put
+    xor edx, edx                # in the text's color: a traceback all in red was hard to read (the
+    call trs_put                #   values compared keep red and green)
     call trs_break
     mov eax, [r12 + TSM_text]
     add r14, rax
@@ -585,11 +585,17 @@ trs_logs_draw:
     mov [rsp + 4], esi
     mov [rsp + 8], edx
     mov [rsp + 12], ecx
-    COLOR r8d, T_PANEL
+    COLOR r8d, T_BG             # the terminal's ground: the output reads as it would there
     call gfx_fill
     call trs_logs
     call term_line_metrics      # the terminal's face at its size
     mov [rsp + 16], eax
+    mov rdi, [rip + trs_lg]     # and its line height
+    test rdi, rdi
+    jz 0f
+    mov esi, eax
+    call log_set_lineh
+0:
     cmp qword ptr [rip + trs_lines + VEC_len], 0
     je 1f
     cmp qword ptr [rip + trs_lg], 0

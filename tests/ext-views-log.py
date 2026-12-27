@@ -62,7 +62,7 @@ class Logs(ViewsBase):
         line = [l for l in out if l.startswith('flint-tests/viewfake.logs ')][0]
         x0 = int(line.split(' at=')[1].split(',')[0])
         w = int(line.split(' size=')[1].split('x')[0])
-        right = x0 + w - 8
+        right = x0 + w - 34         # left of the strip's close button
         # the strip's buttons, right to left: Find, Clear, Follow, each MI_24 wide
         out = self.run_editor([*SHOW, 'cmd viewfake.log', 'wait 300', f'click {right - 24 - 12} 54', 'wait 100',
                                'print-log logs'])
