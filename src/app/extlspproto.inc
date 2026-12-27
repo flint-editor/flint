@@ -75,7 +75,24 @@ h_dap_catalog:
     mov esi, FEAT_DAP_ADAPTERS
     jmp .Lhlc_cat
 
+# ID code-tools LEN + rows, ID code-tools-catalog LEN + tag and entries (feature code-tools): the
+# same for the Formatters & Linters page
+h_code_tools:
+    PROLOGUE
+    mov edi, LSK_TOOLS
+    call lspsrv_kind
+    mov esi, FEAT_CODE_TOOLS
+    jmp .Lhls_list
+h_code_tools_catalog:
+    PROLOGUE
+    mov edi, LSK_TOOLS
+    call lspsrv_kind
+    mov esi, FEAT_CODE_TOOLS
+    jmp .Lhlc_cat
+
 .section .rodata
+.Lv_code_tools: .asciz "code-tools"
+.Lv_code_tools_catalog: .asciz "code-tools-catalog"
 .Lv_dap_adapters: .asciz "dap-adapters"
 .Lv_dap_catalog: .asciz "dap-catalog"
 .Lv_lsp_servers: .asciz "lsp-servers"

@@ -241,6 +241,15 @@ FN ext_provider_set
 8:  mov rax, -1
     EPILOGUE
 
+# ext_provider_owner(kind, language cstr) -> rax the saved choice's "owner/name", or 0 for none
+FN ext_provider_owner
+    PROLOGUE
+    call pp_find
+    test rax, rax
+    jz 9f
+    mov rax, [rax + PP_owner]
+9:  EPILOGUE
+
 # Called for every settings line before interpreting it as an extension section.
 FN ext_provider_load_line
     PROLOGUE 16

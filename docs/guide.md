@@ -1693,6 +1693,44 @@ when the extension sends the list again.
 The status bar shows the language server of the file on screen: a dot in its state's color and
 its name; a click opens its page.
 
+**View Formatters and Linters** is the same page for the `flint-editor/format` extension's
+command-line tools: formatters such as prettier, ruff, gofmt, gofumpt, shfmt, stylua, rustfmt and
+clang-format, and linters such as eslint, ruff, shellcheck, golangci-lint, hadolint and yamllint.
+It needs no language server. A tool is **In use**, **Not in use**, **Found** (the project's own
+copy in `node_modules/.bin` or `.venv/bin`, or one on your PATH) or **Not installed**. **Use**, or
+its switch, makes a formatter the formatter of its languages and adds a linter to theirs; Browse
+installs one into the extension's state folder and puts it to use; Updates lists the installed
+ones with a newer version. The project's own copy of a tool is used before an installed one, and
+that before the PATH's.
+
+A formatter chosen here formats on **Format Document** and, with `format_on_save`, on save; it is
+made the language's default formatter, so a language server that also formats is not asked. A
+linter runs when a file is opened and when it is saved, and its findings are in Problems and in
+the editor, with the rule as the code. The choices are in `format.ini` in the extension's state
+folder, and a project can override them in `.flint/format.ini`:
+
+```ini
+[formatters]
+Go = gofumpt
+TypeScript = prettier
+[linters]
+Shell = shellcheck
+Python = ruff, pylint
+```
+
+A value names a tool the extension knows; `off` is none. A project's file can pick among the
+tools but cannot name a command of its own. The tools read the project's configuration files
+(`.prettierrc`, `pyproject.toml`, `.editorconfig`, …); a configuration in your home folder is not
+read, because the extension cannot read your home folder.
+
+The page's fourth tab, **Registries**, lists where tools install from: mason-registry, and any
+you add with **Add registry…**: an https URL, or a folder or file inside the project, holding a
+`registry.json` in mason-registry's format. Your registries win over mason-registry, the first
+listed over the next, so a team can pin versions or add tools of its own. A package for a tool the
+extension does not know says how to run it in a `flint` object: `"flint": {"format": ["--stdin",
+"{file}"], "lint": ["check", "-"], "output": "lines"}`. What a registry installs runs on your
+machine: add only registries you trust.
+
 **View Debug Adapters** (View Debuggers in the run widget's More menu) is the same page for the Debug extension's adapters: Delve, debugpy (in the
 project's virtual environment), js-debug and lldb-dap, each Ready, Not installed or Off, with
 **Update available**, Browse and Updates. Delve installs into the extension's state folder (tried

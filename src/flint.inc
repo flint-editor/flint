@@ -1858,6 +1858,8 @@ ENDSTRUCT TF_SIZE
     FEATURE FEAT_DIFF_NOTES, "diff-notes", 0      # flint-personal: diff-notes on git-diff-open's views; diff-note, diff-comment events (diffnotes.s)
     FEATURE FEAT_DIFF_COMPOSE, "diff-compose", 0  # flint-personal: a comment on a diff's lines is written in a box under them; diff-comment-text (diffnotes.s)
     FEATURE FEAT_PICTURE_BOLD, "picture-bold", 0  # flint-personal: a picture's text sizes small-bold, normal-bold, large-bold, mono-bold (extview.s)
+    FEATURE FEAT_CODE_TOOLS, "code-tools", 0      # flint-personal: code-tools, code-tools-catalog; flint sends 0 code-tool-action (lspsrv.s)
+    FEATURE FEAT_PROVIDER_DEFAULT, "provider-default", 0  # flint-personal: provider-default, a formatter extension made the language's default (extproviders.s)
 .endm
 # extproto.s sets FEATURE_NAMES and expands the list again as its name table
 .macro FEATURE sym, name, asks
@@ -4166,6 +4168,7 @@ ENDSTRUCT OT_SIZE
 .equ TAB_DAP, 10                 # the Debug Adapters page (lsppage.s)
 .equ TAB_COLORS, 11              # the Color Scheme page (cspage.s)
 .equ TAB_ACPREG, 12              # the ACP agent registry's Add an agent page (acpreg.s)
+.equ TAB_TOOLS, 13               # the Formatters & Linters page (lsppage.s)
 .equ ID_MDTAB, 0x6c3000         # + 0xfff: its links, Comment, scrollbar
 .equ PROMPT_MD_COMMENT, 110
 .equ PROMPT_AGENT_COMMENT, 111  # a comment on the editor's lines for the agent (agentcomment.s)
@@ -4588,7 +4591,9 @@ ENDSTRUCT AX_SIZE
 
 # language servers an extension reports (feature lsp-servers, lspsrv.s): one row as flint keeps it
 .equ LSK_SERVERS, 0             # the list a row is in: language servers (lsp-servers), debug
-.equ LSK_ADAPTERS, 1            #   adapters (dap-adapters)
+.equ LSK_ADAPTERS, 1            #   adapters (dap-adapters), formatters and linters (code-tools)
+.equ LSK_TOOLS, 2
+.equ LSK_COUNT, 3
 .equ LSS_RUNNING, 0
 .equ LSS_IDLE, 1
 .equ LSS_STARTING, 2
@@ -4597,6 +4602,8 @@ ENDSTRUCT AX_SIZE
 .equ LSS_MISSING, 5
 .equ LSS_FOUND, 6               # on the PATH, not configured
 .equ LSS_INSTALLING, 7          # being installed or updated (sent with lsp-processes)
+.equ LSS_REGISTRY, 8            # code-tools only: not a tool but a registry tools install from (the
+                                #   Registries tab; a row with a path is the user's, and can be removed)
 .equ LSF_ID, 0                  # the row's strings, (ptr, len) pairs at LSR_str + 16 * LSF_*
 .equ LSF_LANG, 1
 .equ LSF_NAME, 2

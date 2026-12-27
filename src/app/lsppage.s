@@ -1,12 +1,16 @@
 # the Language Servers page (a tab): the servers an extension lists (feature lsp-servers, lspsrv.s)
 # with their state, an on/off switch and Update available; a server's own page with Update; Browse,
 # the catalog the extension can install from; Updates. Every choice goes to the extension as
-# "0 lsp-action ACTION ID" and the page shows the list it sends back.
+# "0 lsp-action ACTION ID" and the page shows the list it sends back. The Debug Adapters page
+# (LSK_ADAPTERS) and the Formatters & Linters page (LSK_TOOLS) are the same page over their own
+# lists; the latter has a fourth tab, Registries: the rows in the state "registry", each of the
+# user's own with Remove, and Add registry, which goes to the extension as "add-registry -".
 .include "flint.inc"
 .equ ID_LP, 0x8f0000            # + 0 back, + 1..3 the tabs, + 4 update all, + 5 search, + 6 update,
                                 #   + 7 the switch, + 8 restart, + 9 show log; + 0x1000 + i a row,
                                 #   + 0x2000 + i its switch, + 0x3000 + i Use, + 0x4000 + i Ignore,
-                                #   + 0x6000 + i Install, + 0x7000 + i Open, + 0x8000 + i a row's arrow
+                                #   + 0x6000 + i Install, + 0x7000 + i Open, + 0x8000 + i a row's arrow;
+                                #   + 10 the Registries tab, + 11 Add registry, + 0x9000 + i Remove
 .equ LP_SHOWN, 100              # Browse entries drawn (the search narrows the rest)
 .equ LP_MEM_MS, 2000            # memory figures are measured again this often while the page shows
 .equ LP_MEMS, 32                # processes measured per round
@@ -19,12 +23,12 @@ lp_state:
 lp_search: .zero TF_SIZE
 lp_detail: .zero LP_ID_MAX + 8  # the id of the server whose page shows
 lp_detail_len: .quad 0          #   0: the list
-lp_tab: .long 0                 # 0 Installed, 1 Browse, 2 Updates
+lp_tab: .long 0                 # 0 Installed, 1 Browse, 2 Updates, 3 Registries (tools only)
 lp_scroll: .long 0
 lp_content_h: .long 0
 lp_state_pad: .long 0
 .equ LP_STATE, TF_SIZE + LP_ID_MAX + 8 + 8 + 16     # the five above, in this order
-lp_banks: .zero 2 * LP_STATE
+lp_banks: .zero LSK_COUNT * LP_STATE
 lp_kind: .quad 0                # LSK_*: the page shown (Language Servers or Debug Adapters)
 lp_dump: .zero SB_SIZE          # what the last frame drew where (print-lsp-page)
 lp_sb: .zero SB_SIZE            # a label being built
@@ -52,7 +56,7 @@ lp_mems: .zero 16 * LP_MEMS     # (pid, resident bytes) measured this round
 lp_usage: .zero 32              # proc_usage's answer
 lp_logsb: .zero SB_SIZE         # row_log's path
 
-# KTEXT reg, table: the entry of a two-entry table (servers, adapters) for the page shown
+# KTEXT reg, table: the entry of a table by LSK_* (servers, adapters, tools) for the page shown
 .macro KTEXT reg, table
     mov r11, [rip + lp_kind]
     shl r11, 3
@@ -91,6 +95,14 @@ FN cmd_dap_adapters
     mov edi, LSK_ADAPTERS
     call switch_kind
     mov r12d, TAB_DAP
+    jmp .Lcmd_open
+
+# FN cmd_code_tools(): the Formatters & Linters page, in its tab (focused if it is open)
+FN cmd_code_tools
+    PROLOGUE
+    mov edi, LSK_TOOLS
+    call switch_kind
+    mov r12d, TAB_TOOLS
     jmp .Lcmd_open
 
 # FN cmd_lsp_servers(): the Language Servers page, in its tab (focused if it is open)
@@ -425,11 +437,7 @@ state_color:
 
 # state_word(LSS_*) -> cstr
 state_word:
-    lea rax, [rip + state_words]
-    cmp qword ptr [rip + lp_kind], LSK_ADAPTERS
-    jne 1f
-    lea rax, [rip + state_words_dap]
-1:
+    KTEXT rax, kt_state_words
     mov rax, [rax + rdi*8]
     ret
 
@@ -642,6 +650,12 @@ FN dappage_draw
     mov ebx, LSK_ADAPTERS
     jmp .Lpage_draw
 
+# FN toolspage_draw(x, y, w, h): the Formatters & Linters page
+FN toolspage_draw
+    PROLOGUE 32
+    mov ebx, LSK_TOOLS
+    jmp .Lpage_draw
+
 # FN lsppage_draw(x, y, w, h): the Language Servers page
 FN lsppage_draw
     PROLOGUE 32
@@ -791,7 +805,8 @@ draw_list:
     mov eax, [rip + lp_x]
     mov [rip + lp_bx], eax
     xor r12d, r12d
-2:  cmp r12d, 3
+2:  call tab_n
+    cmp r12d, eax
     jae 4f
     lea rdi, [rip + lp_sb]
     call sb_clear
@@ -819,7 +834,10 @@ draw_list:
     jne 22f
     mov edx, 3
 22: lea edi, [r12 + ID_LP + 1]
-    call row_btn
+    cmp r12d, 3
+    jne 23f
+    mov edi, ID_LP + 10         # (+ 4 is Update all)
+23: call row_btn
     test eax, UB_CLICK
     jz 3f
     mov [rip + lp_tab], r12d
@@ -829,17 +847,33 @@ draw_list:
 4:  M eax, MI_32
     add eax, [rip + g_mt + 4*MI_16]
     add [rip + lp_y], eax
-    mov eax, [rip + lp_tab]
+    call tab_n                  # (a tab the other page had: this one's first)
+    cmp [rip + lp_tab], eax
+    jb 41f
+    mov dword ptr [rip + lp_tab], 0
+41: mov eax, [rip + lp_tab]
     cmp eax, 1
     je 5f
     cmp eax, 2
     je 6f
+    cmp eax, 3
+    je 7f
     call draw_installed
     EPILOGUE
 5:  call draw_browse
     EPILOGUE
 6:  call draw_updates
     EPILOGUE
+7:  call draw_registries
+    EPILOGUE
+
+# tab_n() -> eax the page's tabs: three, and Registries on the Formatters & Linters page
+tab_n:
+    mov eax, 3
+    cmp qword ptr [rip + lp_kind], LSK_TOOLS
+    jne 1f
+    inc eax
+1:  ret
 
 # count_servers() -> eax the rows that are not found ones, edx those running
 count_servers:
@@ -854,6 +888,8 @@ count_servers:
     inc rbx
     cmp qword ptr [rax + LSR_state], LSS_FOUND
     je 1b
+    cmp qword ptr [rax + LSR_state], LSS_REGISTRY
+    je 1b
     inc r12d
     cmp qword ptr [rax + LSR_state], LSS_RUNNING
     jne 1b
@@ -863,7 +899,8 @@ count_servers:
     mov edx, r13d
     EPILOGUE
 
-# tab_count(tab) -> eax the number its label shows: Installed the servers, Updates those with one
+# tab_count(tab) -> eax the number its label shows: Installed the servers, Updates those with one,
+#   Registries the registries
 tab_count:
     PROLOGUE
     mov r14d, edi
@@ -875,6 +912,13 @@ tab_count:
     jz 9f
     inc rbx
     cmp qword ptr [rax + LSR_state], LSS_FOUND
+    je 1b
+    cmp r14d, 3
+    jne 11f
+    cmp qword ptr [rax + LSR_state], LSS_REGISTRY
+    jne 1b
+    jmp 2f
+11: cmp qword ptr [rax + LSR_state], LSS_REGISTRY
     je 1b
     cmp r14d, 2
     jne 2f
@@ -899,6 +943,8 @@ draw_installed:
     jz 2f
     inc r12
     cmp qword ptr [rax + LSR_state], LSS_FOUND
+    je 1b
+    cmp qword ptr [rax + LSR_state], LSS_REGISTRY
     je 1b
     inc ebx
     mov rsi, rax
@@ -1417,6 +1463,169 @@ draw_found:
     add [rip + lp_y], eax
     EPILOGUE
 
+# ---------------- Registries ----------------
+
+# draw_registries(): the registries tools install from, each of the user's own with Remove, then
+#   Add registry
+draw_registries:
+    PROLOGUE
+    xor r12d, r12d
+1:  mov rdi, r12
+    call lspsrv_row
+    test rax, rax
+    jz 2f
+    inc r12
+    cmp qword ptr [rax + LSR_state], LSS_REGISTRY
+    jne 1b
+    mov rsi, rax
+    lea edi, [r12 - 1]
+    call draw_registry
+    jmp 1b
+2:  M eax, MI_8
+    add [rip + lp_y], eax
+    mov edi, ID_LP + 11
+    mov esi, [rip + lp_x]
+    mov edx, [rip + lp_y]
+    lea rcx, [rip + .Lb_add_registry]
+    mov r8d, 1
+    call btn
+    test eax, UB_CLICK
+    jz 3f
+    lea rdi, [rip + .La_add_registry]
+    call lspsrv_action_all
+    mov dword ptr [rip + g_dirty], 1
+3:  M eax, MI_40
+    add [rip + lp_y], eax
+    lea rdi, [rip + g_face_small]
+    mov esi, [rip + lp_x]
+    mov edx, [rip + lp_y]
+    M ecx, MI_24
+    lea r8, [rip + .Lt_registry_note]
+    COLOR r9d, T_MUTED
+    call text_cs
+    M eax, MI_40
+    add [rip + lp_y], eax
+    EPILOGUE
+
+# draw_registry(index, LSR*): a registry: its name and what it holds (the version field), where
+#   it is, why it could not be read, and Remove when it is the user's (it has a path)
+draw_registry:
+    PROLOGUE 48
+    mov r12d, edi
+    mov rbx, rsi
+    mov eax, [rip + lp_y]
+    mov [rsp + 4], eax
+    M eax, MI_64
+    cmp qword ptr [rbx + LSR_str + LSF_ERROR * 16 + 8], 0
+    je 1f
+    add eax, [rip + g_mt + 4*MI_20]
+1:  mov [rsp + 24], eax         # the height
+    mov edi, [rip + lp_x]
+    mov esi, [rsp + 4]
+    mov edx, [rip + lp_w]
+    mov ecx, eax
+    mov r8d, T_PANEL
+    call card
+    lea rdi, [rip + .Lb_remove]
+    call label_w
+    mov r13d, [rip + lp_x]
+    add r13d, [rip + lp_w]
+    sub r13d, [rip + g_mt + 4*MI_16]
+    sub r13d, eax
+    mov [rsp + 8], r13d         # Remove's x
+    mov edi, [rip + lp_x]
+    mov esi, [rsp + 4]
+    mov rdx, rbx
+    mov ecx, [rsp + 8]
+    sub ecx, [rip + g_mt + 4*MI_8]
+    call row_head
+    mov [rsp + 16], eax
+    mov edi, [rip + lp_x]
+    mov esi, [rsp + 4]
+    mov edx, [rip + lp_w]
+    mov ecx, [rsp + 24]
+    call rect
+    lea rdi, [rip + .Ls_registry]
+    FIELD rbx, LSF_ID
+    mov rsi, rax
+    call log_at
+    # where it is
+    mov edi, [rsp + 16]
+    mov esi, [rsp + 4]
+    add esi, [rip + g_mt + 4*MI_32]
+    add esi, [rip + g_mt + 4*MI_2]
+    mov edx, [rsp + 8]
+    sub edx, [rip + g_mt + 4*MI_8]
+    sub edx, [rsp + 16]
+    M ecx, MI_20
+    call gfx_clip_push
+    FIELD rbx, LSF_SOURCE
+    mov r8, rax
+    mov r9, rdx
+    COLOR eax, T_MUTED
+    push rax
+    push rax
+    lea rdi, [rip + g_face_small]
+    mov esi, [rsp + 16 + 16]
+    mov edx, [rsp + 4 + 16]
+    add edx, [rip + g_mt + 4*MI_32]
+    add edx, [rip + g_mt + 4*MI_2]
+    M ecx, MI_20
+    call ui_text_v
+    add rsp, 16
+    call gfx_clip_pop
+    # why it could not be read, in red
+    cmp qword ptr [rbx + LSR_str + LSF_ERROR * 16 + 8], 0
+    je 2f
+    mov edi, [rsp + 16]
+    mov esi, [rsp + 4]
+    add esi, [rip + g_mt + 4*MI_32]
+    add esi, [rip + g_mt + 4*MI_20]
+    add esi, [rip + g_mt + 4*MI_2]
+    mov edx, [rsp + 8]
+    sub edx, [rip + g_mt + 4*MI_8]
+    sub edx, [rsp + 16]
+    M ecx, MI_20
+    call gfx_clip_push
+    FIELD rbx, LSF_ERROR
+    mov r8, rax
+    mov r9, rdx
+    COLOR eax, T_ERROR
+    push rax
+    push rax
+    lea rdi, [rip + g_face_small]
+    mov esi, [rsp + 16 + 16]
+    mov edx, [rsp + 4 + 16]
+    add edx, [rip + g_mt + 4*MI_32]
+    add edx, [rip + g_mt + 4*MI_20]
+    add edx, [rip + g_mt + 4*MI_2]
+    M ecx, MI_20
+    call ui_text_v
+    add rsp, 16
+    call gfx_clip_pop
+2:  cmp qword ptr [rbx + LSR_str + LSF_PATH * 16 + 8], 0
+    je 3f                       # flint's own: it stays
+    lea edi, [r12 + ID_LP + 0x9000]
+    mov esi, [rsp + 8]
+    mov edx, [rsp + 4]
+    M eax, MI_64
+    sub eax, [rip + g_mt + 4*MI_32]
+    sar eax, 1
+    add edx, eax
+    lea rcx, [rip + .Lb_remove]
+    xor r8d, r8d
+    call btn
+    test eax, UB_CLICK
+    jz 3f
+    mov rdi, rbx
+    lea rsi, [rip + .La_remove]
+    call lspsrv_action_cstr
+    mov dword ptr [rip + g_dirty], 1
+3:  mov eax, [rsp + 24]
+    add eax, [rip + g_mt + 4*MI_8]
+    add [rip + lp_y], eax
+    EPILOGUE
+
 # ---------------- a server's page ----------------
 
 draw_detail:
@@ -1680,6 +1889,8 @@ draw_detail:
     add [rip + lp_y], eax
     mov eax, [rip + lp_x]
     mov [rip + lp_bx], eax
+    cmp qword ptr [rip + lp_kind], LSK_TOOLS    # a tool is not a process: nothing to restart or log
+    je 9f
     mov edi, ID_LP + 8
     lea rsi, [rip + .Lb_restart]
     xor edx, edx
@@ -1901,7 +2112,7 @@ draw_browse:
     mov rsi, r13
     call draw_entry
     jmp 4b
-6:  lea rsi, [rip + .Lt_no_match]
+6:  KTEXT rsi, kt_no_match
     test ebx, ebx
     jz 7f
     cmp ebx, LP_SHOWN
@@ -2097,6 +2308,8 @@ is_update:
     xor eax, eax
     cmp qword ptr [rdi + LSR_state], LSS_FOUND
     je 9f
+    cmp qword ptr [rdi + LSR_state], LSS_REGISTRY
+    je 9f
     cmp qword ptr [rdi + LSR_state], LSS_MISSING
     je 9f
     cmp qword ptr [rdi + LSR_str + LSF_LATEST * 16 + 8], 0
@@ -2182,7 +2395,7 @@ draw_updates:
     mov esi, [rip + lp_x]
     mov edx, [rip + lp_y]
     M ecx, MI_28
-    lea r8, [rip + .Lt_up_to_date]
+    KTEXT r8, kt_up_to_date
     COLOR r9d, T_SUCCESS
     call text_cs
     M eax, MI_40
@@ -2500,6 +2713,14 @@ c_page:
     xor eax, eax
     EPILOGUE
 
+# tools-page: open the Formatters & Linters page (the list)
+c_tools_page:
+    PROLOGUE
+    call cmd_code_tools
+    mov qword ptr [rip + lp_detail_len], 0
+    xor eax, eax
+    EPILOGUE
+
 # dap-page: open the Debug Adapters page (the list)
 c_dap_page:
     PROLOGUE
@@ -2508,13 +2729,13 @@ c_dap_page:
     xor eax, eax
     EPILOGUE
 
-# lsp-page-tab installed|browse|updates
+# lsp-page-tab installed|browse|updates|registries
 c_tab:
     PROLOGUE
     mov rbx, rsi
     mov r12, rdx
     xor r13d, r13d
-1:  cmp r13d, 3
+1:  cmp r13d, 4
     jae 9f
     lea rax, [rip + tab_words]
     mov rdx, [rax + r13*8]
@@ -2680,6 +2901,31 @@ c_print:
 .Lw_installing: .asciz "Installing\xe2\x80\xa6"
 .Lc_page: .asciz "lsp-page"
 .Lc_dap_page: .asciz "dap-page"
+.Lc_tools_page: .asciz "tools-page"
+.Ltd_no_match: .asciz "No adapter matches the search."
+.Ltd_up_to_date: .asciz "Every debug adapter is up to date."
+.Ltt_title: .asciz "Formatters & Linters"
+.Ltt_none: .asciz "No extension lists formatters and linters: install flint-editor/format from the Extensions page."
+.Ltt_no_rows: .asciz "No formatters or linters in use yet: Browse installs one."
+.Ltt_found: .asciz "Found here, not in use"
+.Ltt_no_match: .asciz "No tool matches the search."
+.Ltt_up_to_date: .asciz "Every installed tool is up to date."
+.Lpht_search: .asciz "Search formatters and linters"
+.Lst_many: .asciz " tools · "
+.Lst_one: .asciz " tool · "
+.Lst_cat_tail: .asciz " tools · versions at least a week old"
+.Lwt_off: .asciz "Not in use"
+.Lwt_failed: .asciz "Failed to install"
+.Lwt_found: .asciz "Found"
+.Lwt_registry: .asciz "Registry"
+.Ls_tn_registries: .asciz "Registries"
+.Ls_w_registries: .asciz "registries"
+.Ls_registry: .asciz "registry"
+.Lb_remove: .asciz "Remove"
+.Lb_add_registry: .asciz "Add registry\xe2\x80\xa6"
+.La_remove: .asciz "remove"
+.La_add_registry: .asciz "add-registry"
+.Lt_registry_note: .asciz "A registry is an https URL or a folder with a registry.json. Yours win over mason-registry."
 .Ltd_title: .asciz "Debug Adapters"
 .Ltd_none: .asciz "No extension lists debug adapters: install flint-editor/debug from the Extensions page."
 .Ltd_no_rows: .asciz "No debug adapters yet: Browse installs one."
@@ -2702,21 +2948,26 @@ state_words: .quad .Lw_running, .Lw_idle, .Lw_starting, .Lw_off, .Lw_failed, .Lw
     .quad .Lw_installing
 state_words_dap: .quad .Lwd_running, .Lwd_idle, .Lw_starting, .Lw_off, .Lw_failed, .Lw_missing, .Lw_found
     .quad .Lw_installing
-kt_title: .quad .Lt_title, .Ltd_title
-kt_none: .quad .Lt_none, .Ltd_none
-kt_no_rows: .quad .Lt_no_servers, .Ltd_no_rows
-kt_found: .quad .Lt_found, .Ltd_found
-kt_search: .quad .Lph_search, .Lphd_search
-kt_many: .quad .Ls_servers, .Lsd_many
-kt_one: .quad .Ls_server, .Lsd_one
-kt_cat_tail: .quad .Ls_cat_tail, .Lsd_cat_tail
-kt_running_tail: .quad .Ls_running_tail, .Lsd_running_tail
-tab_names: .quad .Ls_tn_installed, .Ls_tn_browse, .Ls_tn_updates
-tab_words: .quad .Ls_w_installed, .Ls_w_browse, .Ls_w_updates
+state_words_tool: .quad .Lwd_running, .Lwd_idle, .Lw_starting, .Lwt_off, .Lwt_failed, .Lw_missing, .Lwt_found
+    .quad .Lw_installing, .Lwt_registry
+kt_state_words: .quad state_words, state_words_dap, state_words_tool
+kt_title: .quad .Lt_title, .Ltd_title, .Ltt_title
+kt_none: .quad .Lt_none, .Ltd_none, .Ltt_none
+kt_no_rows: .quad .Lt_no_servers, .Ltd_no_rows, .Ltt_no_rows
+kt_found: .quad .Lt_found, .Ltd_found, .Ltt_found
+kt_search: .quad .Lph_search, .Lphd_search, .Lpht_search
+kt_many: .quad .Ls_servers, .Lsd_many, .Lst_many
+kt_one: .quad .Ls_server, .Lsd_one, .Lst_one
+kt_cat_tail: .quad .Ls_cat_tail, .Lsd_cat_tail, .Lst_cat_tail
+kt_running_tail: .quad .Ls_running_tail, .Lsd_running_tail, .Lsd_running_tail
+kt_no_match: .quad .Lt_no_match, .Ltd_no_match, .Ltt_no_match
+kt_up_to_date: .quad .Lt_up_to_date, .Ltd_up_to_date, .Ltt_up_to_date
+tab_names: .quad .Ls_tn_installed, .Ls_tn_browse, .Ls_tn_updates, .Ls_tn_registries
+tab_words: .quad .Ls_w_installed, .Ls_w_browse, .Ls_w_updates, .Ls_w_registries
 match_fields: .long LCF_NAME, LCF_DESC, LCF_LANGS
 badge_colors: .long 0xff7fc8d8, 0xffe3c780, 0xffe0a07a, 0xffa7b4e8, 0xff8fb5f0, 0xffa8d08d, 0xffc9a7e8, 0xffe59190
 .globl lsppage_ctl
 lsppage_ctl:
     .quad .Lc_page, c_page, .Lc_tab, c_tab, .Lc_search, c_search, .Lc_print, c_print
-    .quad .Lc_status, c_status, .Lc_dap_page, c_dap_page
+    .quad .Lc_status, c_status, .Lc_dap_page, c_dap_page, .Lc_tools_page, c_tools_page
     .quad 0, 0

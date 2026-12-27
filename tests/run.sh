@@ -159,6 +159,8 @@ suite python3 tests/terminals.py       # tasks and terminals: programs' tabs, ru
 suite python3 tests/task-patterns.py   # tasks and terminals: patterns, matchers, the Problems store
 suite python3 tests/terminals-feature.py   # tasks and terminals: the terminals feature
 suite python3 tests/tasks.py           # tasks and terminals: the tasks feature and commands
+suite python3 tests/project-tasks.py   # the project's own tasks: tasks.ini, launch.ini, detection, the Run sidebar
+suite python3 tests/code-tools.py      # the Formatters & Linters page, code-tools, provider-default
 python3 tests/new-window.py || fail=1
 python3 tests/file-launch.py || fail=1
 suite python3 tests/readonly-save.py
