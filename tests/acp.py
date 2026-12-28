@@ -522,7 +522,7 @@ class EmptyListTest(AcpCase):
 
 class AgentsViewTest(AcpCase):
     """The Agents view (agview.s): the list on the left, the hosting conversation tab in the centre, the
-    agent's changes on the right; Reject all; a file opened from it shows in the IDE view."""
+    agent's changes on the right; Reject all; a file opened from it is a tab in the view."""
     def state(self):
         return dict(kv.split('=') for kv in self.command('print-agview').split()[2:])
 
@@ -563,15 +563,23 @@ class AgentsViewTest(AcpCase):
         self.command('click 52 111')                         # the 300 px list: "Threads" and a chevron
         self.assertEqual(self.command('print-menu').split('\n')[:4], ['Threads', 'Search', 'MCP servers', 'Skills'])
 
-    def test_a_file_opened_shows_in_the_ide_view(self):
+    def test_a_file_opened_is_a_tab_in_the_view(self):
         self.BASE = self.BASE.replace('[ui]\n', '[ui]\nagents_view = true\n')
         self.start()
         self.command('wait 100')
         self.assertIn('agview on', self.command('print-agview'))
         self.command(f'open {self.file}')
         self.command('wait 100')
-        self.assertIn('agview off', self.command('print-agview'))
-        self.assertIn('*a.txt', self.command('print-tabs'))
+        self.assertIn('agview on', self.command('print-agview'))    # the view stays: the file is its tab
+        tabs = self.command('print-tabs')
+        self.assertIn('*a.txt', tabs)
+        self.assertIn('New thread', tabs)                           # the thread's tab beside it
+        if os.environ.get('SHOTS'):
+            self.command(f"shot {os.environ['SHOTS']}/filetab.ppm")
+        self.command('cmd close_tab')
+        self.command('wait 100')
+        self.assertIn('agview on', self.command('print-agview'))    # closed: the thread again
+        self.assertEqual(self.state()['agenttab'], '1')
 
     def test_show_log_is_a_tab_in_the_view(self):
         self.BASE = self.BASE.replace('[ui]\n', '[ui]\nagents_view = true\n')
@@ -1122,8 +1130,17 @@ class AgentsViewLayoutTest(AcpCase):
         st = self.state()
         self.assertEqual(st['side'], '0')
         self.shot('nolist')
-        # 1280 wide: without the list the thread is the window less the pane, wider than the 800 px column
-        self.assertGreater(int(st['thread']), max(with_list, 800))
+        # 1280 wide, the pane 380: without the list the thread is a column in the middle of the 900 left, the
+        # 800 px one or three quarters of the room where that is wider
+        self.assertGreater(int(st['thread']), with_list)
+        self.assertEqual(int(st['thread']), 800)
+        self.command('cmd toggle_agents')       # the pane hidden too: three quarters of the window
+        self.command('wait 150')
+        if self.state()['thread'] == '800':
+            self.command('cmd toggle_agents')
+            self.command('wait 150')
+        self.shot('wide')
+        self.assertEqual(int(self.state()['thread']), 960)
         self.command('agview changes')
         self.assertEqual(self.state()['files'], '0')
 
