@@ -27,6 +27,8 @@
 .equ FT_SELECT, 5
 .equ FT_BUTTON, 6
 .equ FT_LABEL, 7
+.equ FT_TABS, 8                  # feature form-tabs: its options as a strip of tabs, its value the chosen one
+.equ ID_FORM_TAB, 0x5d0000       # + slot << 12 + field << 4 + option: a tab of a tabs field
 
 .equ FFF_DISABLED, 1
 .equ FFF_PRIMARY, 2
@@ -1079,6 +1081,8 @@ focusable:
     xor eax, eax
     cmp dword ptr [rdi + FF_type], FT_LABEL
     je 9f
+    cmp dword ptr [rdi + FF_type], FT_TABS
+    je 9f
     test dword ptr [rdi + FF_flags], FFF_DISABLED
     jnz 9f
     mov eax, 1
@@ -1093,6 +1097,8 @@ has_label_above:
     cmp ecx, FT_BUTTON
     je 9f
     cmp ecx, FT_LABEL
+    je 9f
+    cmp ecx, FT_TABS
     je 9f
     mov rcx, [rdi + FF_label]
     test rcx, rcx
@@ -1375,6 +1381,8 @@ field_draw:
     je .Lfw_select
     cmp eax, FT_BUTTON
     je .Lfw_button
+    cmp eax, FT_TABS
+    je .Lfw_tabs
     # a label: its text
     mov rdi, [r12 + FF_label]
     call strlen
@@ -1391,6 +1399,113 @@ field_draw:
     call ui_text_v_fit
     add rsp, 16
     jmp .Lfw_msg
+.Lfw_tabs:
+    # a strip of its options over a line: the chosen one (its value) in the text color with the
+    # accent under it, the others muted; a click chooses, and the extension hears a change
+    mov edi, [rsp]
+    mov esi, [rsp + 4]
+    add esi, [rsp + 24]
+    sub esi, [rip + g_mt + 4*MI_1]
+    mov edx, [rsp + 8]
+    M ecx, MI_1
+    COLOR r8d, T_BORDER
+    call gfx_fill
+    mov r13, [r12 + FF_opts]
+    test r13, r13
+    jz .Lfw_msg
+    mov r15d, [rsp]             # the next tab's x
+    mov dword ptr [rsp + 32], 0 # the option
+.Lft_opt:
+    cmp byte ptr [r13], 0
+    je .Lfw_msg
+    cmp dword ptr [rsp + 32], 16
+    jae .Lfw_msg
+    mov r14, r13                # its end
+1:  movzx eax, byte ptr [r14]
+    test eax, eax
+    jz 2f
+    cmp eax, 10
+    je 2f
+    inc r14
+    jmp 1b
+2:  mov rax, r14
+    sub rax, r13
+    mov [rsp + 56], eax         # its bytes
+    lea rdi, [rip + g_face_ui]
+    mov rsi, r13
+    mov edx, eax
+    call text_width
+    mov [rsp + 60], eax         # its text's width
+    mov edi, [rbx + FM_slot]
+    shl edi, 12
+    mov eax, [rsp + 12]
+    shl eax, 4
+    add edi, eax
+    add edi, [rsp + 32]
+    add edi, ID_FORM_TAB
+    mov esi, r15d
+    mov edx, [rsp + 4]
+    mov ecx, [rsp + 60]
+    mov r8d, [rsp + 24]
+    call ui_btn
+    mov [rsp + 40], eax
+    mov eax, [rsp + 56]         # the chosen one: the field's value
+    cmp rax, [r12 + FF_tf + TF_sb + SB_len]
+    jne 4f
+    mov rsi, [r12 + FF_tf + TF_sb + SB_ptr]
+    xor ecx, ecx
+3:  cmp ecx, eax
+    jae 5f
+    movzx edx, byte ptr [r13 + rcx]
+    cmp dl, [rsi + rcx]
+    jne 4f
+    inc ecx
+    jmp 3b
+5:  mov edi, r15d
+    mov esi, [rsp + 4]
+    add esi, [rsp + 24]
+    sub esi, [rip + g_mt + 4*MI_2]
+    mov edx, [rsp + 60]
+    M ecx, MI_2
+    COLOR r8d, T_ACCENT
+    call gfx_fill
+    COLOR ecx, T_FG
+    jmp 6f
+4:  COLOR ecx, T_MUTED
+    test dword ptr [rsp + 40], UB_HOVER
+    jz 41f
+    COLOR ecx, T_FG
+41: test dword ptr [rsp + 40], UB_CLICK
+    jz 6f
+    test dword ptr [r12 + FF_flags], FFF_DISABLED
+    jnz 6f
+    lea rdi, [r12 + FF_tf]
+    mov rsi, r13
+    mov edx, [rsp + 56]
+    call tf_set
+    mov rdi, rbx
+    mov esi, [rsp + 12]
+    call changed
+    jmp .Lfw_msg                # the extension sends the form again
+6:  mov eax, [rsp + 60]
+    push rax
+    push rcx
+    lea rdi, [rip + g_face_ui]
+    mov esi, r15d
+    mov edx, [rsp + 16 + 4]
+    mov ecx, [rsp + 16 + 24]
+    mov r8, r13
+    mov r9d, [rsp + 16 + 56]
+    call ui_text_v_fit
+    add rsp, 16
+    add r15d, [rsp + 60]
+    add r15d, [rip + g_mt + 4*MI_20]
+    inc dword ptr [rsp + 32]
+    mov r13, r14
+    cmp byte ptr [r13], 10
+    jne .Lft_opt
+    inc r13
+    jmp .Lft_opt
 .Lfw_text:
     mov rax, [r12 + FF_ph]
     test rax, rax
@@ -2173,7 +2288,56 @@ FN form_dump
     mov rdi, r12
     mov rsi, [r14 + FF_msg]
     call sb_push_cstr
-4:  mov rdi, r12
+4:  cmp dword ptr [r14 + FF_type], FT_TABS     # a tabs field: each tab's x and width, "tabs=X:W,X:W"
+    jne 5f
+    mov r15, [r14 + FF_opts]
+    test r15, r15
+    jz 5f
+    mov rdi, r12
+    lea rsi, [rip + .Ld_tabs]
+    call sb_push_cstr
+    mov eax, [r14 + FF_x]
+    mov [rsp], eax
+40: cmp byte ptr [r15], 0
+    je 5f
+    xor ecx, ecx
+41: movzx eax, byte ptr [r15 + rcx]
+    test eax, eax
+    jz 42f
+    cmp eax, 10
+    je 42f
+    inc rcx
+    jmp 41b
+42: mov [rsp + 4], ecx
+    mov eax, [rsp]
+    cmp eax, [r14 + FF_x]
+    je 43f
+    mov rdi, r12
+    mov esi, ','
+    call sb_push_byte
+43: mov rdi, r12
+    mov esi, [rsp]
+    call sb_push_u64
+    mov rdi, r12
+    mov esi, ':'
+    call sb_push_byte
+    lea rdi, [rip + g_face_ui]
+    mov rsi, r15
+    mov edx, [rsp + 4]
+    call text_width
+    mov ecx, eax
+    add ecx, [rip + g_mt + 4*MI_20]
+    add [rsp], ecx
+    mov rdi, r12
+    mov esi, eax
+    call sb_push_u64
+    mov eax, [rsp + 4]
+    add r15, rax
+    cmp byte ptr [r15], 10
+    jne 40b
+    inc r15
+    jmp 40b
+5:  mov rdi, r12
     lea rsi, [rip + .Ld_value]
     call sb_push_cstr
     mov rdi, r12
@@ -2205,6 +2369,7 @@ FN form_dump
 .Lt_select: .asciz "select"
 .Lt_button: .asciz "button"
 .Lt_label: .asciz "label"
+.Lt_tabs: .asciz "tabs"
 .Ldash: .asciz "-"
 .Lyes: .asciz "yes"
 .Lno: .asciz "no"
@@ -2227,8 +2392,9 @@ FN form_dump
 .Ld_size: .asciz " size="
 .Ld_msg: .asciz " msg="
 .Ld_value: .asciz " value="
+.Ld_tabs: .asciz " tabs="
 .p2align 3
-type_words: .quad .Lt_text, .Lt_area, .Lt_number, .Lt_check, .Lt_select, .Lt_button, .Lt_label, 0
+type_words: .quad .Lt_text, .Lt_area, .Lt_number, .Lt_check, .Lt_select, .Lt_button, .Lt_label, .Lt_tabs, 0
 extra_words: .quad .Lx_value, .Lx_placeholder, .Lx_options, .Lx_lines, .Lx_range, .Lx_msg, .Lx_disabled
     .quad .Lx_primary, .Lx_mono, .Lx_password, 0
 extra_fns: .quad x_value, x_placeholder, x_options, x_lines, x_range, x_msg, x_disabled, x_primary, x_mono
