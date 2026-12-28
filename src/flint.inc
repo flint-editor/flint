@@ -4247,6 +4247,8 @@ F DBG_args_t, 8         # args.TARGET, or 0
 F DBG_requests, 8       # cstr or 0 (launch attach)
 F DBG_templates, 8      # cstr or 0
 F DBG_install, 8        # cstr or 0
+F DBG_needs, 8          # cstr or 0: a path (with variables) that is there when the adapter is installed
+F DBG_adapter, 8        # cstr or 0: its id on the Debug Adapters page, which installs it
 F DBG_attrs, 8          # owned SB* of "NAME\tTYPE\n" lines, or 0
 F DBG_transport, 4      # 0 stdio, 1 tcp
 F DBG_resolve, 4        # 1: debug-resolve before every launch

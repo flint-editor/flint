@@ -166,6 +166,62 @@ class LspServers(unittest.TestCase):
         self.assertIn('0 dap-action update delve\n', log)
         self.assertIn('0 dap-action install codelldb\n', log)
 
+    def debugger(self, section, hello='hello 1 lsp-servers dap-adapters'):
+        exts = self.extension(hello=hello, dap=True)
+        with (exts / 'acme/lsp/extension.ini').open('a') as f:
+            f.write('[needs]\ndebug = yes\n' + section)
+        (self.proj / '.flint').mkdir(exist_ok=True)
+        (self.proj / '.flint/launch.ini').write_text('[Run]\ntype = fakepy\nprogram = a.txt\n')
+        return exts
+
+    def test_a_run_whose_adapter_is_missing_asks_to_download_it(self):
+        # needs: what the adapter's install leaves; its program, sh, is there
+        exts = self.debugger('[debugger.fakepy]\ntitle = Fake (debugpy)\nprogram = sh\n'
+                             'args = ${adapters}/debugpy/adapter\nneeds = ${adapters}/debugpy/adapter/__main__.py\n'
+                             'adapter = debugpy\n')
+        out = self.run_editor(exts=exts, drop_waits=True, actions=[
+            'wait-ext acme/lsp running', 'wait 300', 'debug-start Run', 'wait 500', 'print-dialog', 'print-debug',
+            'print-console', 'dialog yes', 'wait 300', 'print-dialog'])
+        self.assertIn('dialog=Fake (debugpy) is not installed.', out)
+        self.assertTrue(any('Download' in l for l in out), out)
+        self.assertFalse(any(l.startswith('session=') for l in out), out)  # nothing was started
+        self.assertEqual(out[-1], 'dialog=none')
+        # Download is the page's install, for an adapter with no row and no catalog entry
+        self.assertIn('0 dap-action install debugpy\n', self.ext_log())
+
+    def test_cancel_downloads_nothing_and_an_installed_adapter_is_not_asked_about(self):
+        exts = self.debugger('[debugger.fakepy]\ntitle = Fake (debugpy)\nprogram = sh\nargs = ${adapters}/x\n'
+                             'needs = ${adapters}/x\nadapter = debugpy\n')
+        out = self.run_editor(exts=exts, drop_waits=True, actions=[
+            'wait-ext acme/lsp running', 'wait 300', 'debug-start Run', 'wait 500', 'dialog no', 'wait 300'])
+        self.assertNotIn('dap-action install', self.ext_log())
+        home = self.work / '.flint/adapters'
+        self.assertTrue(home.is_dir())  # flint made the folder for the extension
+        (home / 'x').write_text('exit 0\n')
+        out = self.run_editor(exts=exts, drop_waits=True, actions=[
+            'wait-ext acme/lsp running', 'wait 300', 'debug-start Run', 'wait 500', 'print-dialog'])
+        self.assertFalse(any('is not installed' in l for l in out), out)
+
+    def test_a_missing_program_is_only_the_pages_when_the_debugger_has_no_needs(self):
+        # no needs: the program is the adapter (dlv), and the page installs it
+        exts = self.debugger('[debugger.fakepy]\ntitle = Fake\nprogram = no-such-adapter-program\nadapter = delve\n')
+        out = self.run_editor(exts=exts, drop_waits=True, actions=[
+            'wait-ext acme/lsp running', 'wait 300', 'debug-start Run', 'wait 500', 'print-dialog', 'dialog yes', 'wait 300'])
+        self.assertIn('dialog=Fake (no-such-adapter-program) is not installed.', out)
+        self.assertIn('0 dap-action install delve\n', self.ext_log())
+        # with needs, a missing program (node, python) is not what the page installs: said, not asked
+        exts = self.debugger('[debugger.fakepy]\ntitle = Fake\nprogram = no-such-adapter-program\nneeds = ${adapters}/x\n'
+                             'adapter = js-debug\n')
+        out = self.run_editor(exts=exts, drop_waits=True, actions=[
+            'wait-ext acme/lsp running', 'wait 300', 'debug-start Run', 'wait 500', 'print-dialog'])
+        self.assertIn('dialog=none', out)
+        # an extension that lists no adapters is not asked to install one
+        exts = self.debugger('[debugger.fakepy]\ntitle = Fake\nprogram = no-such-adapter-program\nadapter = delve\n',
+                             hello='hello 1 lsp-servers')
+        out = self.run_editor(exts=exts, drop_waits=True, actions=[
+            'wait-ext acme/lsp running', 'wait 300', 'debug-start Run', 'wait 500', 'print-dialog'])
+        self.assertIn('dialog=none', out)
+
     def test_debug_adapters_need_their_feature_and_provides(self):
         self.run_editor(exts=self.extension(dap=True), actions=['wait-ext acme/lsp running', 'wait 300'])
         self.assertIn('unknown no such request', self.ext_log())

@@ -856,6 +856,47 @@ FN lspsrv_action_all
     EPILOGUE
 
 # FN lspsrv_action_cstr(LSR*, action cstr) -> eax as lspsrv_action
+# FN lspsrv_action_id(ext, LSK_*, action cstr, id cstr) -> eax 1 when "0 lsp-action ACTION ID" (or the
+#   kind's own event) went to the extension, which agreed the kind's feature: an action for something
+#   that has no row (an adapter that is not installed and whose catalog has not come)
+FN lspsrv_action_id
+    PROLOGUE
+    mov rbx, rdi
+    mov r12, rsi
+    mov r13, rdx
+    mov r14, rcx
+    lea rcx, [rip + kind_feature]
+    mov esi, [rcx + r12*4]
+    call ext_feature
+    test eax, eax
+    jz 8f
+    lea rdi, [rip + ls_line]
+    call sb_clear
+    lea rcx, [rip + kind_event]
+    mov rsi, [rcx + r12*8]
+    lea rdi, [rip + ls_line]
+    call sb_push_cstr
+    lea rdi, [rip + ls_line]
+    mov rsi, r13
+    call sb_push_cstr
+    lea rdi, [rip + ls_line]
+    mov esi, ' '
+    call sb_push_byte
+    lea rdi, [rip + ls_line]
+    mov rsi, r14
+    call sb_push_cstr
+    lea rdi, [rip + ls_line]
+    mov esi, 10
+    call sb_push_byte
+    mov rdi, rbx
+    mov rsi, [rip + ls_line + SB_ptr]
+    mov rdx, [rip + ls_line + SB_len]
+    call ext_send
+    mov eax, 1
+    EPILOGUE
+8:  xor eax, eax
+    EPILOGUE
+
 FN lspsrv_action_cstr
     PROLOGUE
     mov rbx, rdi
