@@ -214,7 +214,23 @@ tx_flush:
     mov r8d, ecx
     mov ecx, [rip + g_lh]
     call gfx_fill
-3:  lea rdi, [rip + g_face_code]
+3:  # bold is the font's own bold when it has one (as the terminal's, termview.s)
+    test dword ptr [rip + tx_attr], TA_BOLD
+    jz 31f
+    lea rdi, [rip + g_face_code]
+    call face_bold
+    test rax, rax
+    jz 31f
+    mov rdi, rax
+    mov esi, r15d
+    mov edx, r14d
+    add edx, [rip + g_base]
+    mov rcx, r12
+    mov r8, r13
+    mov r9d, ebx
+    call text_draw
+    jmp 4f
+31: lea rdi, [rip + g_face_code]
     mov esi, r15d
     mov edx, r14d
     add edx, [rip + g_base]

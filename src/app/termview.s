@@ -5073,7 +5073,17 @@ draw_char:
     call powerline
     jmp 9f
 3:  lea rdi, [rip + g_face_term]
-    mov esi, ebx
+    test r15d, A_BOLD
+    jz 31f
+    # bold is the font's own bold (its weight axis, or the family's Bold file) when it has one; only
+    # a font with neither is drawn twice, below
+    call face_bold
+    lea rdi, [rip + g_face_term]
+    test rax, rax
+    jz 31f
+    mov rdi, rax
+    and r15d, ~A_BOLD
+31: mov esi, ebx
     call face_glyph
     mov rbx, rax
     mov rdx, [rbx + GL_bits]
