@@ -1913,6 +1913,7 @@ flt_pass:
 # dc_append(i): console line i into the log, in its category's color ("> " before an input)
 dc_append:
     PROLOGUE
+    mov r15, rdi
     call dcon_get
     mov r12, rax
     mov r13, rdx
@@ -1975,7 +1976,13 @@ dc_append:
     lea rdi, [rip + dc_line]
     lea rsi, [rip + .Lgt]
     call sb_push_cstr
-3:  lea rdi, [rip + dc_line]
+3:  cmp r14d, DCON_CONSOLE      # the program's output: with the colors it asked for
+    ja 31f
+    mov rdi, r15
+    call dcon_styled
+    mov r12, rax
+    mov r13, rdx
+31: lea rdi, [rip + dc_line]
     mov rsi, r12
     mov rdx, r13
     call sb_push
