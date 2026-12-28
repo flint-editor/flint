@@ -31,6 +31,20 @@ class View(debughost.DebugHost):
         return self.run_editor(['bp %s %d' % (self.src, line), *self.start(), 'wait-debug paused', *extra],
                                mode=mode, files=files)
 
+    def test_a_debug_sessions_tab_is_not_in_runs_strip(self):
+        # a task started while the Debugger tab shows a debug session: the strip is Run's, with the
+        # task's tab alone; the session's tab is under Debug
+        self.toolwindow()
+        (self.proj / '.flint').mkdir(exist_ok=True)
+        (self.proj / '.flint/tasks.ini').write_text('[gen]\ncmd = sleep 5\ngroup = build\ndefault = yes\n')
+        out = self.paused(['wait 300', 'print-debug-toolbar', 'echo --', 'cmd run_build_task', 'wait 300',
+                           'dialog yes', 'wait 800', 'print-debug-toolbar'])
+        first, second = out[:out.index('--')], out[out.index('--') + 1:]
+        self.assertTrue(self.pbar(first)['debug'][1], first)
+        self.assertEqual(len(self.chips(first)), 1, first)
+        self.assertTrue(self.pbar(second)['run'][1], second)
+        self.assertEqual(self.chips(second), [], second)
+
     def rows(self, out, prefix='row '):
         return [l for l in out if l.startswith(prefix)]
 
