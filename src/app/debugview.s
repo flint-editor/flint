@@ -6099,7 +6099,7 @@ FN dview_strip_chips_width
 #   away: its bug (green while it lives), its name, x; those past right are left out. measure 1
 #   draws nothing and counts them all
 tw_chips:
-    PROLOGUE 48
+    PROLOGUE 64
     mov [rsp], edi
     mov [rsp + 4], esi
     mov [rsp + 8], edx
@@ -6107,13 +6107,17 @@ tw_chips:
     mov [rsp + 36], r8d         # measure
     mov dword ptr [rsp + 40], 0 # chips
     mov r14d, edi
+    cmp dword ptr [rip + cfg_tab_cards], 0
+    jne 0f                      # [ui] tab_cards: tabs as the terminals', from the strip's edge
     add r14d, [rip + g_mt + 4*MI_4]
-    M eax, MI_24
+0:  M eax, MI_24
     mov ecx, [rsp + 12]
     sub ecx, eax
     sar ecx, 1
     add ecx, [rsp + 4]
     mov [rsp + 24], ecx         # a chip's top
+    call pb_strip_run
+    mov [rsp + 48], eax         # the runs' chips (1) or the debug sessions' (0)
     mov dword ptr [rip + tw_nruns], 0
     xor ebx, ebx
 1:  cmp ebx, DS_MAX
@@ -6130,7 +6134,7 @@ tw_chips:
     xor eax, eax                # Run's or Debug's, as the tab shows (panelbar.s)
     cmp dword ptr [r12 + DS_nodebug], 0
     setne al
-    cmp eax, [rip + g_tw_run]
+    cmp eax, [rsp + 48]
     jne 6f
     mov edi, [r12 + DS_id]      # a launcher (js-debug's) with a live child: the child's chip is its
     xor esi, esi
@@ -6201,7 +6205,15 @@ tw_chips:
     cmp eax, [rip + g_dv_places + 20]
     jne 21f
     mov dword ptr [rsp + 44], 1
-    mov edi, r14d               # the chosen one: a card on the editor's ground
+    cmp dword ptr [rip + cfg_tab_cards], 0
+    je 210f
+    mov edi, r14d               # [ui] tab_cards: the chosen one as the terminals' chosen tab, its cell
+    mov esi, [rsp + 4]          #   on the editor's ground and open below (ui_tab_flat)
+    mov edx, r13d
+    mov ecx, [rsp + 12]
+    call ui_tab_flat
+    jmp 23f
+210: mov edi, r14d               # the chosen one: a card on the editor's ground
     mov esi, [rsp + 24]
     mov edx, r13d
     M ecx, MI_24
@@ -6209,7 +6221,18 @@ tw_chips:
     jmp 23f
 21: test dword ptr [rsp + 28], UB_HOVER
     jz 22f
-    mov edi, r14d
+    cmp dword ptr [rip + cfg_tab_cards], 0
+    je 211f
+    mov edi, r14d               # under the pointer: the hover shade between the strip's two lines
+    mov esi, [rsp + 4]
+    add esi, [rip + g_mt + 4*MI_1]
+    mov edx, r13d
+    mov ecx, [rsp + 12]
+    sub ecx, [rip + g_mt + 4*MI_2]
+    COLOR r8d, T_HOVER
+    call gfx_fill
+    jmp 23f
+211: mov edi, r14d
     mov esi, [rsp + 24]
     mov edx, r13d
     M ecx, MI_24
@@ -6217,7 +6240,14 @@ tw_chips:
     COLOR r9d, T_HOVER
     call gfx_round_rect
     jmp 23f
-22: lea edi, [r14 + r13]        # another: a line after it
+22: cmp dword ptr [rip + cfg_tab_cards], 0
+    je 221f
+    lea edi, [r14 + r13]        # another: the terminals' line after it, the strip's height
+    mov esi, [rsp + 4]
+    mov edx, [rsp + 12]
+    call ui_tab_sep
+    jmp 23f
+221: lea edi, [r14 + r13]        # another: a line after it
     add edi, [rip + g_mt + 4*MI_4]
     mov esi, [rsp + 24]
     M edx, MI_24
@@ -6313,8 +6343,10 @@ tw_chips:
     mov [rcx + rax + 8], edx
     mov [rcx + rax + 12], r13d
 5:  add r14d, r13d
+    cmp dword ptr [rip + cfg_tab_cards], 0
+    jne 51f                     # tabs side by side, as the terminals'
     add r14d, [rip + g_mt + 4*MI_8]
-    inc dword ptr [rsp + 40]
+51: inc dword ptr [rsp + 40]
 6:  inc ebx
     jmp 1b
 7:  mov eax, r14d

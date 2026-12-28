@@ -3756,8 +3756,10 @@ header_draw:
     mov dword ptr [rip + g_block], 1
 9:
     mov r12d, [rbp + 16]
+    cmp dword ptr [rip + cfg_tab_cards], 0
+    jne 90f                     # [ui] tab_cards: the first tab at the strip's edge, as the editor's
     add r12d, [rip + g_mt + 4*MI_8]
-    # Tabs share the strip down to the narrowest that still shows a label and a close button;
+90: # Tabs share the strip down to the narrowest that still shows a label and a close button;
     # past that the strip scrolls just enough to keep the current tab in view.
     mov edi, 32                 # about five characters of a title
     call sc

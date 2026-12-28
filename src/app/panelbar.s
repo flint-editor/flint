@@ -106,6 +106,18 @@ FN pb_group
 3:  mov eax, PB_TERM
     EPILOGUE
 
+# pb_strip_run() -> eax 1 when the strip's session tabs are the runs without the debugger, 0 the debug
+#   sessions: as the entry chosen says. Under Run that is so whatever the Debugger tab last showed (a
+#   task's tab chosen while it showed a debug session: that session is Debug's, not listed with the task)
+FN pb_strip_run
+    PROLOGUE
+    call pb_group
+    cmp eax, PB_RUN
+    ja 1f
+    EPILOGUE                    # PB_DEBUG 0, PB_RUN 1
+1:  mov eax, [rip + g_tw_run]
+    EPILOGUE
+
 # pb_kind_shown(kind) -> eax 1 when a terminal tab of that kind is in the strip now
 FN pb_kind_shown
     PROLOGUE
