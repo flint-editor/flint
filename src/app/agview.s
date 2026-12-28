@@ -23,7 +23,9 @@
 #   agview_center(x, y, w, h)        the editor column's place: the active conversation tab
 #   agview_changes(x, y, w, h)       the agents panel's place: what the viewed conversation's agent changed
 #   agview_switch(x, y, h) -> eax    the titlebar's switcher, its width
-#   agview_dump(sb)                  print-agview: "agview on|off tab=N changes=N sel=N"
+#   agview_pane(n)                   the right pane's tab: 0 Changes, 1 Files (the project's tree)
+#   agview_dump(sb)                  print-agview: "agview on|off agenttab=N changes=N sel=N side=N hosting=N
+#                                    files=N thread=W" (files: the pane shows the files; thread: its width)
 .include "flint.inc"
 
 .equ ID_AV, 0x7e0000          # (0x7a0000 is ID_SP's)
@@ -34,6 +36,8 @@
 .equ ID_AV_ROW, ID_AV + 0x100   # + change
 .equ ID_AV_LINE, ID_AV + 0x1000 # + diff line (& 0xfff)
 .equ ID_AV_SEND, ID_AV + 5
+.equ ID_AV_TAB_CH, ID_AV + 6    # the pane's two tabs
+.equ ID_AV_TAB_FILES, ID_AV + 7
 .equ ROWS_MAX, 10               # file rows the pane lists at most (then "N more")
 .equ REBUILD_MS, 1000           # the chosen file's diff is read again at most this often
 
@@ -43,6 +47,7 @@ g_agview: .long 0
 av_started: .long 0             # the first frame applied [ui] agents_view
 av_side: .long 0                # g_show_side and g_show_agents before the view, put back after it
 av_agents: .long 0
+av_files: .long 0               # the right pane shows the project's files (1), not the changes
 av_fail: .long 0                # no conversation tab could be opened: not asked again until the view is
 .p2align 3
 av_made: .quad 0                # the TAB_flags of the conversation tab the view opened itself (closed when it
@@ -390,6 +395,68 @@ build:
     mov qword ptr [rip + av_key_as], 0
 9:  EPILOGUE
 
+# FN agview_pane(n): the right pane's tab: 0 Changes, 1 Files
+FN agview_pane
+    xor eax, eax
+    test edi, edi
+    setnz al
+    mov [rip + av_files], eax
+    mov dword ptr [rip + g_dirty], 1
+    ret
+
+# htab(id, x, y, h, label, chosen) -> eax its right edge, edx 1 when it was clicked: a word of the pane's
+#   header that is a tab: the chosen one in the text's colour with the accent's line under it, the other muted
+htab:
+    PROLOGUE 48
+    mov [rsp], edi
+    mov [rsp + 4], esi
+    mov [rsp + 8], edx
+    mov [rsp + 12], ecx
+    mov rbx, r8
+    mov [rsp + 16], r9d
+    mov rdi, rbx
+    call strlen
+    mov rdx, rax
+    lea rdi, [rip + g_face_ui]
+    mov rsi, rbx
+    call text_width
+    mov [rsp + 20], eax
+    mov edi, [rsp]
+    mov esi, [rsp + 4]
+    mov edx, [rsp + 8]
+    mov ecx, [rsp + 20]
+    mov r8d, [rsp + 12]
+    call ui_btn
+    mov [rsp + 24], eax
+    COLOR r9d, T_FG
+    cmp dword ptr [rsp + 16], 0
+    jne 2f
+    test dword ptr [rsp + 24], UB_HOVER
+    jnz 2f
+    COLOR r9d, T_MUTED
+2:  lea rdi, [rip + g_face_ui]
+    mov esi, [rsp + 4]
+    mov edx, [rsp + 8]
+    mov ecx, [rsp + 12]
+    mov r8, rbx
+    call ui_text_c
+    cmp dword ptr [rsp + 16], 0
+    je 3f
+    mov edi, [rsp + 4]
+    mov esi, [rsp + 8]
+    add esi, [rsp + 12]
+    sub esi, [rip + g_mt + 4*MI_2]
+    mov edx, [rsp + 20]
+    M ecx, MI_2
+    COLOR r8d, T_ACCENT
+    call gfx_fill
+3:  mov eax, [rsp + 4]
+    add eax, [rsp + 20]
+    xor edx, edx
+    test dword ptr [rsp + 24], UB_CLICK
+    setnz dl
+    EPILOGUE
+
 # btn(id, x, y, w, h, label, filled) -> eax UB bits: a rounded button, the accent's when filled
 btn:
     PROLOGUE 32
@@ -550,29 +617,69 @@ FN agview_changes
     mov r14, rax
 1:  M eax, MI_48
     mov [rsp + 16], eax
-    # header: "Changes", the count, Review
-    lea rdi, [rip + g_face_ui]
+    # header: the pane's tabs, "Changes" with the count and "Files"; Review
+    mov edi, ID_AV_TAB_CH
     mov esi, [rsp]
     add esi, [rip + g_mt + 4*MI_16]
     mov edx, [rsp + 4]
     mov ecx, [rsp + 16]
     lea r8, [rip + .Ltitle]
-    COLOR r9d, T_FG
-    call ui_text_c
+    xor r9d, r9d
+    cmp dword ptr [rip + av_files], 0
+    sete r9b
+    call htab
     mov [rsp + 48], eax
-    test r14, r14
-    jz 2f
+    test edx, edx
+    jz 81f
+    xor edi, edi
+    call agview_pane
+81: test r14, r14
+    jz 82f
     xor edi, edi
     mov rsi, r14
     call num
     mov r8, rax
     lea rdi, [rip + g_face_small]
     mov esi, [rsp + 48]
-    add esi, [rip + g_mt + 4*MI_8]
+    add esi, [rip + g_mt + 4*MI_6]
     mov edx, [rsp + 4]
     mov ecx, [rsp + 16]
     COLOR r9d, T_MUTED
     call ui_text_c
+    mov [rsp + 48], eax
+82: mov edi, ID_AV_TAB_FILES
+    mov esi, [rsp + 48]
+    add esi, [rip + g_mt + 4*MI_20]
+    mov edx, [rsp + 4]
+    mov ecx, [rsp + 16]
+    lea r8, [rip + .Lfiles]
+    mov r9d, [rip + av_files]
+    call htab
+    test edx, edx
+    jz 83f
+    mov edi, 1
+    call agview_pane
+83: cmp dword ptr [rip + av_files], 0
+    je 84f
+    mov edi, [rsp]              # Files: the project's tree under the header (a file opens in the IDE view)
+    mov esi, [rsp + 4]
+    add esi, [rsp + 16]
+    sub esi, [rip + g_mt + 4*MI_1]
+    mov edx, [rsp + 8]
+    M ecx, MI_1
+    COLOR r8d, T_BORDER
+    call gfx_fill
+    xor edi, edi
+    mov esi, [rsp]
+    mov edx, [rsp + 4]
+    add edx, [rsp + 16]
+    mov ecx, [rsp + 8]
+    mov r8d, [rsp + 12]
+    sub r8d, [rsp + 16]
+    call explorer_body_draw
+    jmp 99f
+84: test r14, r14
+    jz 2f
     lea rdi, [rip + .Lreview]   # Review: the Git Changes (or Agent changes) tab, in the IDE view
     call strlen
     mov rdx, rax
@@ -1352,6 +1459,18 @@ FN agview_dump
     mov esi, eax
     call sb_push_u64
     mov rdi, rbx
+    lea rsi, [rip + .Ld_files]
+    call sb_push_cstr
+    mov rdi, rbx
+    mov esi, [rip + av_files]
+    call sb_push_u64
+    mov rdi, rbx
+    lea rsi, [rip + .Ld_thread]
+    call sb_push_cstr
+    mov rdi, rbx
+    mov esi, [rip + g_agtab_w]
+    call sb_push_u64
+    mov rdi, rbx
     mov esi, 10
     call sb_push_byte
     EPILOGUE
@@ -1384,3 +1503,6 @@ FN agview_dump
 .Ld_sel: .asciz " sel="
 .Ld_side: .asciz " side="
 .Ld_hosting: .asciz " hosting="
+.Ld_files: .asciz " files="
+.Ld_thread: .asciz " thread="
+.Lfiles: .asciz "Files"

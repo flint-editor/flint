@@ -1,5 +1,7 @@
 # debug console: the output of debug sessions as lines with a category (the program's stdout and
-# stderr, the adapter's messages, flint's own notes), at most [debug] console_lines of them
+# stderr, the adapter's messages, flint's own notes), at most [debug] console_lines of them. A line
+# is kept twice: its text alone (find, the filter, Format Logs, copies), and the text with the colors
+# the program asked for, as the SGR sequences the log draws (30-37, 90-97, 39, 0)
 .include "flint.inc"
 
 STRUCT
@@ -8,7 +10,8 @@ F CL_len, 4
 F CL_cat, 2
 F CL_open, 2            # 1: the text did not end with a newline; more may join it
 F CL_sid, 4
-F CL_pad, 4
+F CL_slen, 4            # the text with its colors, in stext
+F CL_soff, 8
 ENDSTRUCT CL_SIZE
 
 .bss
@@ -16,6 +19,8 @@ ENDSTRUCT CL_SIZE
 clines: .zero VEC_SIZE
 ctext: .zero SB_SIZE
 clean: .zero SB_SIZE
+stext: .zero SB_SIZE
+styled: .zero SB_SIZE
 .globl g_dcon_max, g_dcon_gen, g_dcon_reset
 g_dcon_gen: .long 0             # bumped on every change (drawing)
 g_dcon_reset: .long 0           # bumped when lines go (Clear, the cap): their indexes change
@@ -131,6 +136,11 @@ add_piece:
     lea rdi, [rip + ctext]
     mov rsi, [rip + clean + SB_ptr]
     call sb_push
+    mov rdx, [rip + styled + SB_len]
+    add [rbx + CL_slen], edx
+    lea rdi, [rip + stext]
+    mov rsi, [rip + styled + SB_ptr]
+    call sb_push
 1:  mov eax, [rsp + 8]
     mov [rbx + CL_open], ax
     jmp 9f
@@ -155,6 +165,13 @@ add_piece:
     lea rdi, [rip + ctext]
     mov rsi, [rip + clean + SB_ptr]
     call sb_push
+    mov rax, [rip + stext + SB_len]
+    mov [rbx + CL_soff], rax
+    mov rdx, [rip + styled + SB_len]
+    mov [rbx + CL_slen], edx
+    lea rdi, [rip + stext]
+    mov rsi, [rip + styled + SB_ptr]
+    call sb_push
 9:  EPILOGUE
 
 # trim_lines(): at the cap, the oldest half goes
@@ -169,6 +186,13 @@ trim_lines:
     imul rcx, rbx, CL_SIZE
     add rcx, [rip + clines + VEC_ptr]
     mov r12, [rcx + CL_off]     # text dropped
+    mov r14, [rcx + CL_soff]
+    mov rdx, [rip + stext + SB_len]
+    sub rdx, r14
+    mov [rip + stext + SB_len], rdx
+    mov rdi, [rip + stext + SB_ptr]
+    lea rsi, [rdi + r14]
+    call memmove
     # text
     mov rdx, [rip + ctext + SB_len]
     sub rdx, r12
@@ -190,18 +214,21 @@ trim_lines:
 1:  cmp rcx, r13
     jae 9f
     sub [rdi + CL_off], r12
+    sub [rdi + CL_soff], r14
     add rdi, CL_SIZE
     inc rcx
     jmp 1b
 9:  EPILOGUE
 
 # sanitize(ptr, len): into clean: ANSI escape sequences dropped, control bytes but tab as U+FFFD,
-#   cut at the line cap
+#   cut at the line cap; into styled the same with the colors of its SGR sequences kept (sgr_norm)
 sanitize:
     PROLOGUE
     mov r12, rdi
     lea r13, [rdi + rsi]
     lea rdi, [rip + clean]
+    call sb_clear
+    lea rdi, [rip + styled]
     call sb_clear
 1:  cmp r12, r13
     jae 9f
@@ -216,12 +243,20 @@ sanitize:
     jb 4f
     cmp eax, 0x7f
     je 4f
-2:  lea rdi, [rip + clean]
+2:  mov ebx, eax
+    lea rdi, [rip + clean]
     mov esi, eax
+    call sb_push_byte
+    lea rdi, [rip + styled]
+    mov esi, ebx
     call sb_push_byte
     inc r12
     jmp 1b
 4:  lea rdi, [rip + clean]
+    lea rsi, [rip + .Lfffd]
+    mov edx, 3
+    call sb_push
+    lea rdi, [rip + styled]
     lea rsi, [rip + .Lfffd]
     mov edx, 3
     call sb_push
@@ -249,21 +284,147 @@ sanitize:
     jae 9f
     inc r12
     jmp 1b
-5:  cmp r12, r13
+5:  mov rbx, r12                # its parameters
+50: cmp r12, r13
     jae 9f
     movzx eax, byte ptr [r12]
     inc r12
-    sub eax, 0x40
-    cmp eax, 0x3e
-    ja 5b
+    lea ecx, [rax - 0x40]
+    cmp ecx, 0x3e
+    ja 50b
+    cmp eax, 'm'
+    jne 1b
+    mov rdi, rbx
+    lea rsi, [r12 - 1]
+    call sgr_norm
     jmp 1b
 9:  EPILOGUE
+
+# sgr_norm(ptr, end): the parameters of an SGR sequence, as the sequences the log draws, onto styled:
+#   0 and 39, the 16 colors (30-37, 90-97, and 38;5;N below 16), dim as bright black (2 -> 90, 22 ->
+#   39); the rest (bold, backgrounds, the 256 colors, RGB) is left out
+sgr_norm:
+    PROLOGUE
+    mov r12, rdi
+    mov r13, rsi
+    xor r14d, r14d              # 0, 1 after 38, 2 after 38;5, 3 skipping r15d more, 4 after 48
+    xor r15d, r15d
+1:  xor ebx, ebx
+2:  cmp r12, r13
+    jae 3f
+    movzx eax, byte ptr [r12]
+    inc r12
+    cmp eax, ';'
+    je 4f
+    cmp eax, ':'
+    je 4f
+    sub eax, '0'
+    cmp eax, 9
+    ja 2b
+    imul ebx, ebx, 10
+    add ebx, eax
+    jmp 2b
+3:  call sn_one
+    EPILOGUE
+4:  call sn_one
+    jmp 1b
+
+# sn_one: sgr_norm's parameter ebx (its state in r14d, r15d)
+sn_one:
+    sub rsp, 8
+    cmp r14d, 1
+    je .Lsn_1
+    cmp r14d, 2
+    je .Lsn_2
+    cmp r14d, 3
+    je .Lsn_3
+    cmp r14d, 4
+    je .Lsn_4
+    mov edi, ebx
+    test ebx, ebx
+    jz .Lsn_emit
+    cmp ebx, 39
+    je .Lsn_emit
+    cmp ebx, 2
+    jne 1f
+    mov edi, 90
+    jmp .Lsn_emit
+1:  cmp ebx, 22
+    jne 1f
+    mov edi, 39
+    jmp .Lsn_emit
+1:  cmp ebx, 38
+    jne 1f
+    mov r14d, 1
+    jmp .Lsn_ret
+1:  cmp ebx, 48
+    jne 1f
+    mov r14d, 4
+    jmp .Lsn_ret
+1:  cmp ebx, 30
+    jb .Lsn_ret
+    cmp ebx, 37
+    jbe .Lsn_emit
+    cmp ebx, 90
+    jb .Lsn_ret
+    cmp ebx, 97
+    jbe .Lsn_emit
+    jmp .Lsn_ret
+.Lsn_1:
+    mov r14d, 2
+    cmp ebx, 5
+    je .Lsn_ret
+    mov r14d, 3
+    mov r15d, 3
+    cmp ebx, 2
+    je .Lsn_ret
+    xor r14d, r14d
+    jmp .Lsn_ret
+.Lsn_2:
+    xor r14d, r14d
+    lea edi, [rbx + 30]
+    cmp ebx, 8
+    jb .Lsn_emit
+    lea edi, [rbx + 82]
+    cmp ebx, 16
+    jb .Lsn_emit
+    jmp .Lsn_ret
+.Lsn_3:
+    dec r15d
+    jnz .Lsn_ret
+    xor r14d, r14d
+    jmp .Lsn_ret
+.Lsn_4:
+    mov r14d, 3
+    mov r15d, 1
+    cmp ebx, 5
+    je .Lsn_ret
+    mov r15d, 3
+    cmp ebx, 2
+    je .Lsn_ret
+    xor r14d, r14d
+    jmp .Lsn_ret
+.Lsn_emit:
+    mov [rsp], edi
+    lea rdi, [rip + styled]
+    lea rsi, [rip + .Lcsi]
+    call sb_push_cstr
+    lea rdi, [rip + styled]
+    mov esi, [rsp]
+    call sb_push_u64
+    lea rdi, [rip + styled]
+    mov esi, 'm'
+    call sb_push_byte
+.Lsn_ret:
+    add rsp, 8
+    ret
 
 # dcon_clear(): an empty console
 FN dcon_clear
     inc dword ptr [rip + g_dcon_reset]
     mov qword ptr [rip + clines + VEC_len], 0
     mov qword ptr [rip + ctext + SB_len], 0
+    mov qword ptr [rip + stext + SB_len], 0
     inc dword ptr [rip + g_dcon_gen]
     mov dword ptr [rip + g_dirty], 1
     ret
@@ -283,6 +444,16 @@ FN dcon_get
     mov edx, [rax + CL_len]
     mov rax, [rax + CL_off]
     add rax, [rip + ctext + SB_ptr]
+    ret
+
+# dcon_styled(i) -> rax ptr, rdx len: line i's text with its colors (SGR sequences)
+FN dcon_styled
+    mov rax, rdi
+    imul rax, rax, CL_SIZE
+    add rax, [rip + clines + VEC_ptr]
+    mov edx, [rax + CL_slen]
+    mov rax, [rax + CL_soff]
+    add rax, [rip + stext + SB_ptr]
     ret
 
 # dcon_cat_name(category) -> cstr
@@ -357,6 +528,7 @@ FN dcon_find
 
 .section .rodata
 .Lfffd: .byte 0xef, 0xbf, 0xbd
+.Lcsi: .byte 27, '[', 0
 .Lc_stdout: .asciz "stdout"
 .Lc_stderr: .asciz "stderr"
 .Lc_console: .asciz "console"

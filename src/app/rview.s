@@ -117,6 +117,7 @@ F OV_pad, 4
 ENDSTRUCT OV_SIZE
 
 .bss
+rv_slines: .long 0              # the lines an instance's state text took (rv_instance_draw)
 .p2align 3
 vdecls: .zero VEC_SIZE          # VD
 rv_slots: .zero RV_SIZE * RV_MAX
@@ -2720,6 +2721,7 @@ rv_instance_draw:
     call ui_text_c
     jmp 9f
 .Lid_state:
+    mov dword ptr [rip + rv_slines], 1
     mov r8, [r14 + RV_stext]
     test r8, r8
     jz 6f
@@ -2736,13 +2738,20 @@ rv_instance_draw:
     COLOR eax, T_ERROR
 51: push rax
     push rax
-    call ui_text_center
+    call ui_text_center_wrap    # a text wider than the view: on lines, its buttons under the last
     add rsp, 16
+    mov [rip + rv_slines], eax
 6:  # its keys as buttons, centered under the text: "action REV KEY 0" each
     mov r12, [r14 + RV_skeys]
     test r12, r12
     jz 9f
-    mov eax, [rsp + 4]
+    mov eax, [rip + rv_slines]
+    dec eax
+    mov ecx, [rip + g_face_small + FACE_ascent]
+    add ecx, [rip + g_face_small + FACE_descent]
+    add ecx, [rip + g_mt + 4*MI_4]
+    imul eax, ecx
+    add eax, [rsp + 4]
     add eax, [rip + g_mt + 4*MI_48]
     mov [rsp + 20], eax         # y
     mov eax, [rsp]

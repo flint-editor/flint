@@ -1082,6 +1082,52 @@ class PickerTest(AcpCase):
 
 
 
+class AgentsViewLayoutTest(AcpCase):
+    """The Agents view's thread has the whole width while the list is hidden; its right pane has a Files tab;
+    the Skills page wraps what a skill is for."""
+    def state(self):
+        return dict(kv.split('=') for kv in self.command('print-agview').split()[2:])
+
+    def shot(self, name):
+        d = os.environ.get('SHOTS')
+        if d:
+            self.command(f'shot {d}/{name}.ppm')
+
+    def test_the_thread_widens_without_the_list_and_the_pane_shows_files(self):
+        (self.project / 'src').mkdir()
+        (self.project / 'src/main.py').write_text('print(1)\n', encoding='utf-8')
+        d = self.work / '.claude/skills/pre-push-report'
+        d.mkdir(parents=True)
+        (d / 'SKILL.md').write_text('---\nname: pre-push-report\ndescription: Test-coverage check, risk assessment and a '
+                                    'summary of what changed, written before a push so a reviewer knows where to look\n---\n',
+                                    encoding='utf-8')
+        self.start()
+        self.command('agview on')
+        self.command('wait 150')
+        st = self.state()
+        self.assertEqual((st['side'], st['files']), ('1', '0'))
+        with_list = int(st['thread'])
+        self.command('agview skills')
+        self.command('wait 150')
+        self.shot('skills')
+        self.command('agview threads')
+        self.command('agview files')
+        self.command('wait 150')
+        self.assertEqual(self.state()['files'], '1')
+        self.shot('files')
+        for _ in range(2):          # the list hidden (the first toggle turns the setting on where it was off)
+            if self.state()['side'] == '1':
+                self.command('cmd toggle_sidebar')
+                self.command('wait 150')
+        st = self.state()
+        self.assertEqual(st['side'], '0')
+        self.shot('nolist')
+        # 1280 wide: without the list the thread is the window less the pane, wider than the 800 px column
+        self.assertGreater(int(st['thread']), max(with_list, 800))
+        self.command('agview changes')
+        self.assertEqual(self.state()['files'], '0')
+
+
 class SkillsTest(AcpCase):
     def skills(self):
         for base, name in ((self.work, 'alpha'), (self.project, 'beta'), (self.work, 'gamma')):
