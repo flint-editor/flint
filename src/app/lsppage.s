@@ -2113,7 +2113,10 @@ draw_detail:
     call sb_clear
     lea rdi, [rip + lp_sb]
     lea rsi, [rip + .Lb_update_to]
-    call sb_push_cstr
+    cmp qword ptr [rbx + LSR_state], LSS_MISSING    # nothing is here to update
+    jne 41f
+    lea rsi, [rip + .Lb_install_v]
+41: call sb_push_cstr
     FIELD rbx, LSF_LATEST
     lea rdi, [rip + lp_sb]
     mov rsi, rax
@@ -2897,7 +2900,7 @@ draw_updates:
     add [rip + lp_y], eax
 9:  EPILOGUE
 
-# draw_update_row(index, LSR*): VERSION → LATEST and Open
+# draw_update_row(index, LSR*): VERSION → LATEST, Update and Open
 draw_update_row:
     PROLOGUE 32
     mov r12d, edi
@@ -2916,7 +2919,12 @@ draw_update_row:
     add r13d, [rip + lp_w]
     sub r13d, [rip + g_mt + 4*MI_16]
     sub r13d, eax
-    mov [rsp + 8], r13d
+    mov [rsp + 8], r13d         # Open's x; Update is at its left
+    lea rdi, [rip + .Lb_update]
+    call label_w
+    sub r13d, eax
+    sub r13d, [rip + g_mt + 4*MI_8]
+    mov [rsp + 16], r13d
     mov edi, [rip + lp_x]
     mov esi, [rsp + 4]
     mov rdx, rbx
@@ -2960,7 +2968,14 @@ draw_update_row:
     pop rsi
     lea rdi, [rip + lp_sb]
     call sb_push
-1:  call sbz
+1:  mov edi, [rsp + 12]         # the line ends before the buttons
+    mov esi, [rsp + 4]
+    mov edx, [rsp + 16]
+    sub edx, [rip + g_mt + 4*MI_8]
+    sub edx, edi
+    M ecx, MI_64
+    call gfx_clip_push
+    call sbz
     mov r8, rax
     lea rdi, [rip + g_face_small]
     mov esi, [rsp + 12]
@@ -2970,13 +2985,28 @@ draw_update_row:
     M ecx, MI_20
     COLOR r9d, T_MUTED
     call text_cs
+    call gfx_clip_pop
     mov edx, [rsp + 4]
     M eax, MI_64
     sub eax, [rip + g_mt + 4*MI_32]
     sar eax, 1
     add edx, eax
-    lea edi, [r12 + ID_LP + 0x7000]
+    mov [rsp + 20], edx
+    cmp qword ptr [rbx + LSR_state], LSS_INSTALLING     # on its way: no Update
+    je 15f
+    lea edi, [r12 + ID_LP + 0xc000]
+    mov esi, [rsp + 16]
+    lea rcx, [rip + .Lb_update]
+    mov r8d, 1
+    call btn
+    test eax, UB_CLICK
+    jz 15f
+    mov rdi, rbx
+    lea rsi, [rip + .La_update]
+    call lspsrv_action_cstr
+15: lea edi, [r12 + ID_LP + 0x7000]
     mov esi, [rsp + 8]
+    mov edx, [rsp + 20]
     lea rcx, [rip + .Lb_open]
     xor r8d, r8d
     call btn
@@ -3333,6 +3363,8 @@ c_print:
 .Lb_install: .asciz "Install"
 .Lb_open: .asciz "Open"
 .Lb_update_to: .asciz "Update to "
+.Lb_install_v: .asciz "Install "
+.Lb_update: .asciz "Update"
 .Lb_update_all: .asciz "Update all"
 .Lb_restart: .asciz "Restart"
 .Lb_log: .asciz "Show log"

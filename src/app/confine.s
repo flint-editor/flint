@@ -122,6 +122,61 @@ confine_builds:
 8:  xor eax, eax
     EPILOGUE
 
+# The folders in flint's home where the extension installs what it lists (lspsrv_shared: language
+# servers, debug adapters, formatters and linters): it writes there and starts what it put there.
+.ifdef MACOS
+shared_profile:
+    PROLOGUE
+    mov rbx, rdi
+    xor r12d, r12d
+1:  mov rdi, rbx
+    mov rsi, r12
+    call lspsrv_shared
+    test rax, rax
+    jz 2f
+    mov r13, rax
+    mov rdi, rax
+    lea rsi, [rip + .Lsb_rw]
+    call profile_path
+    mov rdi, rbx
+    mov rsi, r12
+    call lspsrv_shared          # (profile_path may use the same scratch)
+    mov rdi, rax
+    lea rsi, [rip + .Lsb_exec_sub]
+    call profile_path
+2:  inc r12
+    cmp r12, LSK_COUNT
+    jb 1b
+    EPILOGUE
+shared_rules:
+    ret
+.else
+shared_profile:
+    ret
+.ifdef WINDOWS
+shared_rules:
+    ret
+.else
+shared_rules:
+    PROLOGUE
+    mov rbx, rdi
+    xor r12d, r12d
+1:  mov rdi, rbx
+    mov rsi, r12
+    call lspsrv_shared
+    test rax, rax
+    jz 2f
+    mov rdi, rax
+    mov rsi, LL_RW
+    or rsi, LL_EXECUTE
+    call add_rule
+2:  inc r12
+    cmp r12, LSK_COUNT
+    jb 1b
+    EPILOGUE
+.endif
+.endif
+
 # ---------------- the probe ----------------
 
 # confine_probe(): once: the Landlock ABI and whether a user namespace can be made (Linux)
@@ -432,7 +487,9 @@ rules_build:
     jnz 31f
     lea rax, [rip + .Lr_state]
     jmp 9f
-31: # the project: every workspace folder (resources group, workspace.s)
+31: mov rdi, rbx
+    call shared_rules
+    # the project: every workspace folder (resources group, workspace.s)
     test dword ptr [rbx + EXT_needs], NEEDS_PROJECT_READ | NEEDS_PROJECT_WRITE
     jz 4f
     xor r12d, r12d
@@ -837,6 +894,8 @@ profile_build:
 1:  mov rdi, [rbx + EXT_state]
     lea rsi, [rip + .Lsb_rw]
     call profile_path
+    mov rdi, rbx
+    call shared_profile
     mov rdi, rbx
     call confine_builds
     test eax, eax

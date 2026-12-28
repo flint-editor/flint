@@ -1907,7 +1907,18 @@ subst_one:
     mov rdi, rbx
     call sb_push_cstr
     jmp .Lso_ok
-31: lea rdi, [rip + .Lvar_state]
+31: lea rdi, [rip + .Lvar_adapters]  # flint's home's folder of debug adapters (lspsrv_shared)
+    call var_is
+    jz 311f
+    mov edi, LSK_ADAPTERS
+    call lspsrv_shared_dir
+    test rax, rax
+    jz .Lso_unknown
+    mov rsi, rax
+    mov rdi, rbx
+    call sb_push_cstr
+    jmp .Lso_ok
+311: lea rdi, [rip + .Lvar_state]
     call var_is
     jz 32f
     mov edi, [rip + g_lc_dbg]
@@ -4166,6 +4177,7 @@ argw: .zero SB_SIZE
 .Lvar_port: .asciz "port"
 .Lvar_extension: .asciz "extension"
 .Lvar_state: .asciz "state"
+.Lvar_adapters: .asciz "adapters"
 .Lvar_config: .asciz "config:"
 .Lvar_file: .asciz "file"
 .Lvar_filedir: .asciz "fileDir"
