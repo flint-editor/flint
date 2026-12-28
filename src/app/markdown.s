@@ -137,6 +137,9 @@ F MD_lead, 4             # hundredths of a line's height added between lines (md
 F MD_datafn, 8          # md_set_data_images: fn(link ptr, len) -> a picture's id (agentimg.s), or 0
 F MD_tparse, 8          # MD_text's length once parsed: a layout's own text (list numbers) goes after it
 F MD_font, 8             # its text's font (md_set_font), 0 the interface's
+F MD_words, VEC_SIZE    # MDW: words in its code that are links (md_word_link)
+F MD_plain, 4           # 1: code blocks without their header row and the empty line under them (md_set_plain_code)
+F MD_pad2, 4
 ENDSTRUCT MD_SIZE
 
 # a footnote definition (MD_fns)
@@ -208,6 +211,16 @@ F MDF_labellen, 4
 F MDF_url, 4
 F MDF_urllen, 4
 ENDSTRUCT MDF_SIZE
+
+# a word of its code that is a link (md_word_link)
+STRUCT
+F MDW_off, 4            # the word, in MD_text
+F MDW_len, 4
+F MDW_k, 4              # which of that word, from 1, in its code blocks
+F MDW_link, 4
+F MDW_count, 4          # that word seen so far in this layout
+F MDW_pad, 4
+ENDSTRUCT MDW_SIZE
 
 # a layout item
 STRUCT
@@ -424,6 +437,8 @@ FN md_free
     call vec_free
     lea rdi, [rbx + MD_items]
     call vec_free
+    lea rdi, [rbx + MD_words]
+    call vec_free
     xor r12d, r12d              # decoded files
 1:  cmp r12, [rbx + MD_imgs + VEC_len]
     jae 2f
@@ -462,6 +477,172 @@ FN md_link
     mov rax, [rdi + MD_text + SB_ptr]
     add rax, rcx
 9:  ret
+
+# md_word_link(m, name, len, k, target, tlen) -> eax the link's index, -1 without room: the k-th
+#   (from 1) whole word `name` in the document's code blocks is a link to target, a run of its own
+#   in the layout (the hover card's types). Words are letters, digits, "_" and bytes over 127.
+FN md_word_link
+    PROLOGUE 16
+    mov rbx, rdi
+    mov [rsp], rsi
+    mov [rsp + 8], edx
+    mov [rsp + 12], ecx
+    mov [rip + pm], rdi
+    mov rdi, r8
+    mov rsi, r9
+    call add_link
+    test eax, eax
+    js 9f
+    mov r12d, eax
+    lea rdi, [rbx + MD_words]
+    mov esi, MDW_SIZE
+    call vec_push
+    mov r13, rax
+    mov rcx, [rbx + MD_text + SB_len]
+    mov [r13 + MDW_off], ecx
+    mov ecx, [rsp + 8]
+    mov [r13 + MDW_len], ecx
+    mov ecx, [rsp + 12]
+    mov [r13 + MDW_k], ecx
+    mov [r13 + MDW_link], r12d
+    mov dword ptr [r13 + MDW_count], 0
+    lea rdi, [rbx + MD_text]
+    mov rsi, [rsp]
+    mov edx, [rsp + 8]
+    call sb_push
+    mov rax, [rbx + MD_text + SB_len]
+    mov [rbx + MD_tparse], rax
+    mov dword ptr [rbx + MD_width], -1
+    mov eax, r12d
+9:  EPILOGUE
+
+# wl_wordc(c) -> eax 1 for a byte of a word
+wl_wordc:
+    mov eax, 1
+    cmp edi, 127
+    ja 9f
+    cmp edi, '_'
+    je 9f
+    mov ecx, edi
+    or ecx, 0x20
+    sub ecx, 'a'
+    cmp ecx, 25
+    jbe 9f
+    mov ecx, edi
+    sub ecx, '0'
+    cmp ecx, 9
+    jbe 9f
+    xor eax, eax
+9:  ret
+
+# wl_find(ptr, len, commit) -> eax the link of this occurrence of the word, -1 none. commit 1
+#   counts the occurrence; 0 only says what the next one would be
+wl_find:
+    PROLOGUE 16
+    mov r12, rdi
+    mov r13d, esi
+    mov [rsp], edx
+    mov rbx, [rip + pm]
+    mov dword ptr [rsp + 4], -1
+    xor r14d, r14d
+1:  cmp r14, [rbx + MD_words + VEC_len]
+    jae 8f
+    imul r15, r14, MDW_SIZE
+    add r15, [rbx + MD_words + VEC_ptr]
+    inc r14
+    cmp [r15 + MDW_len], r13d
+    jne 1b
+    mov rdi, [rbx + MD_text + SB_ptr]
+    mov eax, [r15 + MDW_off]
+    add rdi, rax
+    xor ecx, ecx
+11: cmp ecx, r13d
+    jae 12f
+    movzx eax, byte ptr [rdi + rcx]
+    cmp al, [r12 + rcx]
+    jne 1b
+    inc ecx
+    jmp 11b
+12:
+    mov eax, [r15 + MDW_count]
+    inc eax
+    cmp dword ptr [rsp], 0
+    je 2f
+    mov [r15 + MDW_count], eax
+2:  cmp eax, [r15 + MDW_k]
+    jne 1b
+    mov eax, [r15 + MDW_link]
+    mov [rsp + 4], eax
+    jmp 1b
+8:  mov eax, [rsp + 4]
+    EPILOGUE
+
+# wl_cut(line, from, to) -> eax the run's end (at most to), edx its link (-1): with word links a
+#   run of code ends before a linked word, and a linked word is a run of its own; the words the
+#   run passes are counted
+wl_cut:
+    PROLOGUE 16
+    mov rbx, rdi
+    mov r12d, esi
+    mov r13d, edx
+    mov rax, [rip + pm]
+    cmp qword ptr [rax + MD_words + VEC_len], 0
+    je 8f
+    mov r14d, r12d
+1:  cmp r14d, r13d
+    jae 8f
+    movzx edi, byte ptr [rbx + r14]
+    call wl_wordc
+    test eax, eax
+    jz 2f
+    test r14d, r14d
+    jz 3f
+    movzx edi, byte ptr [rbx + r14 - 1]
+    call wl_wordc
+    test eax, eax
+    jz 3f
+2:  inc r14d
+    jmp 1b
+3:  mov r15d, r14d              # a word starts here: its end, inside the run
+4:  inc r15d
+    cmp r15d, r13d
+    jae 5f
+    movzx edi, byte ptr [rbx + r15]
+    call wl_wordc
+    test eax, eax
+    jnz 4b
+5:  cmp r14d, r12d
+    jne 6f
+    lea rdi, [rbx + r14]        # at the run's start: counted; a link is the run
+    mov esi, r15d
+    sub esi, r14d
+    mov edx, 1
+    call wl_find
+    test eax, eax
+    js 7f
+    mov edx, eax
+    mov eax, r15d
+    EPILOGUE
+6:  lea rdi, [rbx + r14]        # further in: the run ends before a link
+    mov esi, r15d
+    sub esi, r14d
+    xor edx, edx
+    call wl_find
+    test eax, eax
+    js 61f
+    mov eax, r14d
+    mov edx, -1
+    EPILOGUE
+61: lea rdi, [rbx + r14]
+    mov esi, r15d
+    sub esi, r14d
+    mov edx, 1
+    call wl_find
+7:  mov r14d, r15d
+    jmp 1b
+8:  mov eax, r13d
+    mov edx, -1
+    EPILOGUE
 
 # md_is_copy(m, i) -> eax 1 when link i is a code block's Copy action (md_open_link copies the code)
 FN md_is_copy
@@ -1934,6 +2115,25 @@ FN md_set_flat
     mov dword ptr [rdi + MD_flat], 1
     mov dword ptr [rdi + MD_width], -1
 1:  ret
+
+# md_set_plain_code(m): its code blocks are their lines alone: no header row (the language, Copy)
+#   and no empty line under them (the hover card, whose code is what it says)
+FN md_set_plain_code
+    test rdi, rdi
+    jz 3f
+    mov dword ptr [rdi + MD_plain], 1
+    mov dword ptr [rdi + MD_width], -1
+    xor ecx, ecx
+1:  cmp rcx, [rdi + MD_blocks + VEC_len]
+    jae 3f
+    imul rax, rcx, MDB_SIZE
+    add rax, [rdi + MD_blocks + VEC_ptr]
+    inc rcx
+    cmp dword ptr [rax + MDB_type], MDB_CODE
+    jne 1b
+    mov dword ptr [rax + MDB_copy], -1
+    jmp 1b
+3:  ret
 
 # md_set_size(m, px): its text at px and every other face in proportion (headings, the small face,
 #   code at the text's size, not the editor's); 0 is the interface's faces, as without it. Only one
@@ -5590,7 +5790,15 @@ FN md_layout
     mov [rbx + MD_text + SB_len], rax
 3:  mov dword ptr [rbx + MD_maxw], 0
     mov dword ptr [rip + lay_y], 0
-    xor r12d, r12d              # block
+    xor ecx, ecx                # its word links count from the start
+31: cmp rcx, [rbx + MD_words + VEC_len]
+    jae 32f
+    imul rax, rcx, MDW_SIZE
+    add rax, [rbx + MD_words + VEC_ptr]
+    mov dword ptr [rax + MDW_count], 0
+    inc rcx
+    jmp 31b
+32: xor r12d, r12d              # block
 .Lml_block:
     cmp r12, [rbx + MD_blocks + VEC_len]
     jae .Lml_done
@@ -6300,6 +6508,16 @@ flow_newline:
     ret
 
 # code_items(block): a code block's lines over a tint, colored by the grammar its info names
+# code_x0() -> eax where a code block's lines start: a little inside its ground, or at the text's
+#   left where it has none of its own (md_set_plain_code). Only rax changes.
+code_x0:
+    mov rax, [rip + pm]
+    cmp dword ptr [rax + MD_plain], 0
+    mov eax, [rip + lay_x0]
+    jne 1f
+    add eax, [rip + g_mt + 4*MI_8]
+1:  ret
+
 code_items:
     PROLOGUE 96
     mov rbx, rdi
@@ -6379,8 +6597,10 @@ code_items:
     dec edx
 32: imul edx, [rsp + 56]
     add edx, [rip + g_mt + 4*MI_8]
+    cmp dword ptr [r15 + MD_plain], 0
+    jne 321f
     add edx, [rsp + 56]         # under the last line an empty one, with the bar of a block scrolled
-    add edx, [rip + g_mt + 4*MI_4]      #   sideways at its foot: the bar is not on the code
+321:add edx, [rip + g_mt + 4*MI_4]      #   sideways at its foot: the bar is not on the code
     mov dword ptr [rsp + 60], 0 # Copy button's header height
     cmp dword ptr [rbx + MDB_copy], -1
     je 41f
@@ -6534,8 +6754,7 @@ code_items:
     mov [rsp + 20], eax
 6:  # segments of one class
     xor r13d, r13d              # from
-    mov eax, [rip + lay_x0]
-    add eax, [rip + g_mt + 4*MI_8]
+    call code_x0
     mov [rsp + 32], eax         # x
     mov [rsp + 72], eax         # and where its row starts
 .Lci_seg:
@@ -6608,8 +6827,9 @@ code_items:
     mov rax, [rsp + 48]
     mov eax, [rax + FACE_cellw]
     shl eax, 2
-    add eax, [rip + lay_x0]
-    add eax, [rip + g_mt + 4*MI_8]
+    mov ecx, eax
+    call code_x0
+    add eax, ecx
     mov ecx, [rip + lay_right]  # a narrow layout: no indent
     sub ecx, [rip + g_mt + 4*MI_4]
     sub ecx, eax
@@ -6618,8 +6838,7 @@ code_items:
     shl edx, 3
     cmp ecx, edx
     jge 634f
-    mov eax, [rip + lay_x0]
-    add eax, [rip + g_mt + 4*MI_8]
+    call code_x0
 634:mov [rsp + 32], eax
     mov [rsp + 72], eax
     jmp 631b
@@ -6638,7 +6857,19 @@ code_items:
     jae 639f
     lea r12d, [r13 + rdx]
     mov dword ptr [rsp + 88], 1 # the row ends with this run
-639:mov rdi, [rsp + 48]
+639:mov rdi, [rsp]              # a word that is a link is a run of its own
+    mov eax, [rsp + 16]
+    add rdi, rax
+    mov esi, r13d
+    mov edx, r12d
+    call wl_cut
+    mov [rsp + 92], edx
+    cmp eax, r12d
+    jae 6391f
+    mov r12d, eax
+    mov dword ptr [rsp + 88], 0
+6391:
+    mov rdi, [rsp + 48]
     mov rsi, [rsp]
     mov eax, [rsp + 16]
     add rsi, rax
@@ -6676,6 +6907,8 @@ code_items:
     mov ecx, r12d
     sub ecx, r13d
     mov [rax + MDI_len], ecx
+    mov ecx, [rsp + 92]
+    mov [rax + MDI_link], ecx
     mov eax, [rsp + 36]
     add [rsp + 32], eax
     mov eax, [rsp + 32]
@@ -6698,8 +6931,9 @@ code_items:
     mov rax, [rsp + 48]
     mov eax, [rax + FACE_cellw]
     shl eax, 2
-    add eax, [rip + lay_x0]
-    add eax, [rip + g_mt + 4*MI_8]
+    mov ecx, eax
+    call code_x0
+    add eax, ecx
     mov ecx, [rip + lay_right]
     sub ecx, [rip + g_mt + 4*MI_4]
     sub ecx, eax
@@ -6708,8 +6942,7 @@ code_items:
     shl edx, 3
     cmp ecx, edx
     jge 66f
-    mov eax, [rip + lay_x0]
-    add eax, [rip + g_mt + 4*MI_8]
+    call code_x0
 66: mov [rsp + 32], eax
     mov [rsp + 72], eax
     jmp .Lci_seg
@@ -6722,7 +6955,10 @@ code_items:
     jmp .Lci_line
 .Lci_done:
     mov eax, [rsp + 56]
-    add eax, [rip + g_mt + 4*MI_4]
+    cmp dword ptr [r15 + MD_plain], 0
+    je 661f
+    xor eax, eax
+661:add eax, [rip + g_mt + 4*MI_4]
     add [rip + lay_y], eax
     mov rax, [r15 + MD_items + VEC_len]
     mov [rbx + MDB_it1], eax

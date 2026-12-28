@@ -11,6 +11,7 @@ library only. spec.json next to the running program says what it does:
              "match": {request body: answer} (a bodied request answered by what it carries)}
   run        per command name: requests to send when it runs: [[verb_and_args, body], ...]
   hover_text a v1 hover subscriber's answer to "0 hover" (sent as a hover request)
+  cards      per token: the body of the hover-card request that answers "0 hover-follow TOKEN"
 
 Bodies may hold {path} (the asked document's path), {project}, {doc}, {version}, {line1}.
 Every line flint sends, and every reply to this program's own requests, is logged to
@@ -185,6 +186,9 @@ def main():
             # a v1 hover subscriber's answer: "ID hover DOC LINE COL LEN" + the text
             b = SPEC['hover_text'].encode()
             request(f'hover {fields[2]} {fields[3]} {fields[4]} {len(b)}', b)
+        elif event == 'hover-follow' and fields[2] in SPEC.get('cards', {}):
+            b = SPEC['cards'][fields[2]].replace('{project}', PROJECT[0]).encode()
+            request(f'hover-card {fields[2]} {len(b)}', b)
         elif event == 'run':
             name = fields[2].split('.', 1)[1]
             for verb_and_args, body in SPEC.get('run', {}).get(name, []):

@@ -1865,6 +1865,7 @@ ENDSTRUCT TF_SIZE
     FEATURE FEAT_PROVIDER_DEFAULT, "provider-default", 0  # flint-personal: provider-default, a formatter extension made the language's default (extproviders.s)
     FEATURE FEAT_CODE_TOOL_LANGS, "code-tool-languages", 0    # flint-personal: code-tools rows may be languages (state "language"), the page's By language table (lsppage.s)
     FEATURE FEAT_FORM_TABS, "form-tabs", 0        # flint-personal: a form's field type tabs, a strip of its options (rform.s)
+    FEATURE FEAT_HOVER_LINKS, "hover-links", 0    # flint-personal: a hover answer names words of its code that open another card; hover-follow (hovercard.s)
     FEATURE FEAT_PICTURE_MARKDOWN, "picture-markdown", 0  # flint-personal: vmd, vmdh, unmd and a picture's markdown shape, drawn by markdown.s (viewmd.s)
 .endm
 # extproto.s sets FEATURE_NAMES and expands the list again as its name table
