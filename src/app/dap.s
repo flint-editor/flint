@@ -6,6 +6,9 @@
 
 .bss
 .p2align 3
+ao_id: .zero 64                 # the adapter a Download dialog asks about
+ao_title: .zero 256             # and its question
+.p2align 3
 .globl g_dsess, g_dfocus, g_dmsg
 g_dsess: .zero DS_SIZE * DS_MAX
 .data
@@ -596,7 +599,19 @@ FN dap_start
     lea rdi, [rip + .Lm_full]
     jmp .Lst_msg
 .Lst_cfgfail:
-    lea rdi, [rip + g_dcfg_err]
+    # the adapter is not installed and the Debug Adapters page can install it: ask, not just say
+    cmp dword ptr [rip + g_dcfg_missing], 0
+    je 1f
+    mov edi, [rip + g_dcfg_missing]
+    mov dword ptr [rip + g_dcfg_missing], 0
+    call adapter_offer
+    test eax, eax
+    jz 1f
+    lea rax, [rip + g_dcfg_err]
+    mov [rip + g_dstart_msg], rax
+    xor eax, eax
+    EPILOGUE
+1:  lea rdi, [rip + g_dcfg_err]
 .Lst_msg:
     mov [rip + g_dstart_msg], rdi
     call dap_error
@@ -724,6 +739,98 @@ sb_set_cq:
     pop r12
     pop rbx
     ret
+
+# adapter_offer(g_dcfg_missing) -> eax 1 when a dialog asks to download the adapter of the debugger g_lc_dbg (its
+#   manifest names it, adapter = ID, its extension lists debug adapters, and no dialog is open):
+#   g_dcfg_err is the question, Download sends the page's install for ID to the extension. The
+#   failure is in the console too.
+adapter_offer:
+    PROLOGUE
+    mov r13d, edi
+    mov edi, [rip + g_lc_dbg]
+    call dbg_row
+    mov rbx, rax
+    mov r12, [rbx + DBG_adapter]
+    test r12, r12
+    jz 8f
+    # a debugger with needs: only what needs names is the page's to install (its program, node or
+    # python, is not)
+    cmp r13d, 2
+    je 1f
+    cmp qword ptr [rbx + DBG_needs], 0
+    jne 8f
+1:  mov rdi, [rbx + DBG_ext]
+    mov esi, FEAT_DAP_ADAPTERS
+    call ext_feature
+    test eax, eax
+    jz 8f
+    call app_dialog_open
+    test eax, eax
+    jnz 8f
+    mov rdi, r12
+    call strlen
+    cmp rax, 63
+    ja 8f
+    lea rdi, [rip + ao_id]
+    mov rsi, r12
+    call cstr_copy
+    lea rdi, [rip + g_dcfg_err]
+    call strlen
+    cmp rax, 255
+    ja 8f
+    lea rdi, [rip + ao_title]
+    lea rsi, [rip + g_dcfg_err]
+    call cstr_copy
+    lea rdi, [rip + g_dcfg_err]
+    call strlen
+    xor edi, edi
+    mov esi, DCON_ERROR
+    lea rdx, [rip + g_dcfg_err]
+    mov rcx, rax
+    call dcon_line
+    lea rdi, [rip + ao_title]
+    lea rsi, [rip + .Lao_line]
+    lea rdx, [rip + .Lao_button]
+    lea rcx, [rip + adapter_download]
+    call app_confirm
+    mov eax, 1
+    EPILOGUE
+8:  xor eax, eax
+    EPILOGUE
+
+# adapter_download: the dialog's Download: "0 dap-action install ID" to the extension that was asked
+#   about, when it is still loaded
+adapter_download:
+    PROLOGUE
+    # the debugger that names the adapter, as the list is now (its extension may have gone)
+    xor ebx, ebx
+1:  cmp ebx, [rip + g_ndebuggers]
+    jae 9f
+    mov edi, ebx
+    call dbg_row
+    inc ebx
+    mov r12, rax
+    mov rdi, [r12 + DBG_adapter]
+    test rdi, rdi
+    jz 1b
+    lea rsi, [rip + ao_id]
+    call strcmp_eq
+    test eax, eax
+    jz 1b
+    mov rdi, [r12 + DBG_ext]
+    mov esi, LSK_ADAPTERS
+    lea rdx, [rip + .Lao_install]
+    lea rcx, [rip + ao_id]
+    call lspsrv_action_id
+    test eax, eax
+    jz 9f
+    lea rdi, [rip + .Lao_started]
+    call app_toast
+9:  EPILOGUE
+.Lao_line: .asciz "Download it into flint's home folder? Start the run again when it is installed."
+.Lao_button: .asciz "Download"
+.Lao_install: .asciz "install"
+.Lao_started: .asciz "Downloading the debug adapter\342\200\246"
 
 # dap_error(cstr): a failure to start or run, in the console and as a toast
 FN dap_error

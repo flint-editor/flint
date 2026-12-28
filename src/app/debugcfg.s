@@ -35,6 +35,9 @@ cstrs: .zero SB_SIZE               # its names and values
 cn_leaves: .long 0
 cur_line: .long 0               # launch.ini line of the value being read (for messages), 0 none
 g_dcfg_err: .zero 1024          # why the last step failed
+.globl g_dcfg_missing
+g_dcfg_missing: .long 0         # why dcfg_adapter failed: 1 its program was not found, 2 its needs
+.p2align 3
 g_dcfg_code: .long 0            # dcfg_from_leaves: DCE_*
 lvn: .long 0                    # dcfg_leaves: the leaves so far
 .p2align 3
@@ -3752,6 +3755,7 @@ word_listed:
 FN dcfg_adapter
     PROLOGUE 16
     mov dword ptr [rip + cur_line], 0
+    mov dword ptr [rip + g_dcfg_missing], 0
     lea rdi, [rip + g_lc_args]
     call sb_clear
     mov dword ptr [rip + g_lc_nargs], 0
@@ -3846,7 +3850,35 @@ FN dcfg_adapter
     inc dword ptr [rip + g_lc_nargs]
     lea r15, [r15 + r14 + 1]
     jmp 4b
-7:  call make_cmd
+7:  # needs = PATH: what the adapter's install leaves there (debugpy's folder, which python is given)
+    mov r12, [rbx + DBG_needs]
+    test r12, r12
+    jz 71f
+    mov rdi, r12
+    call strlen
+    mov rdi, r12
+    mov rsi, rax
+    lea rdx, [rip + valb]
+    mov ecx, 1
+    call dcfg_subst_keep
+    test eax, eax
+    jz .Lda_fail
+    mov rdi, [rip + valb + SB_ptr]
+    call file_mtime
+    test rax, rax
+    jnz 71f
+    mov dword ptr [rip + g_dcfg_missing], 2
+    lea rdi, [rip + g_dcfg_err]
+    mov rsi, [rbx + DBG_title]
+    test rsi, rsi
+    jnz 72f
+    mov rsi, [rbx + DBG_type]
+72: call cstr_copy
+    mov rdi, rax
+    lea rsi, [rip + .Lm_needs]
+    call cstr_copy
+    jmp .Lda_fail
+71: call make_cmd
     mov eax, 1
     EPILOGUE
 .Lda_noprog:
@@ -3858,6 +3890,7 @@ FN dcfg_adapter
     call err_set
     jmp .Lda_fail
 .Lda_missing:
+    mov dword ptr [rip + g_dcfg_missing], 1
     # "Delve (dlv) is not installed."
     lea rdi, [rip + g_dcfg_err]
     mov rsi, [rbx + DBG_title]
@@ -4130,6 +4163,9 @@ argw: .zero SB_SIZE
 .Lk_requests: .asciz "requests"
 .Lk_templates: .asciz "templates"
 .Lk_install: .asciz "install"
+.Lk_needs: .asciz "needs"
+.Lk_adapter: .asciz "adapter"
+.Lm_needs: .asciz " is not installed."
 .Lk_type: .asciz "type"
 .Lk_request: .asciz "request"
 .Lk_name: .asciz "name"
@@ -4192,7 +4228,8 @@ argw: .zero SB_SIZE
 dbg_keys:
     .quad .Lk_title, DBG_title, .Lk_languages, DBG_languages, .Lk_program, DBG_program
     .quad .Lk_paths, DBG_paths, .Lk_args, DBG_args, .Lk_requests, DBG_requests
-    .quad .Lk_templates, DBG_templates, .Lk_install, DBG_install, 0, 0
+    .quad .Lk_templates, DBG_templates, .Lk_install, DBG_install
+    .quad .Lk_needs, DBG_needs, .Lk_adapter, DBG_adapter, 0, 0
 kept_keys:
     .quad .Lk_before, g_lc_before, .Lk_after, g_lc_after, .Lk_server, g_lc_server
     .quad .Lk_compound, g_lc_compound, .Lk_envFile, g_lc_envfile, .Lk_beforeFails, g_lc_bfails

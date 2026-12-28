@@ -108,7 +108,26 @@ ICONS.append(('EDIT', [('W', 10)] + line([(22, 106), (30, 80), (88, 22), (106, 4
 ICONS.append(('TRASH', [('W', 10), ('M', 18, 32), ('L', 110, 32)] + line([(48, 32), (52, 16), (76, 16), (80, 32)])
                        + line([(30, 32), (38, 112), (90, 112), (98, 32)])
                        + [('M', 54, 52), ('L', 56, 92), ('M', 74, 52), ('L', 72, 92)]))
-ICONS.append(('EYE', [('W', 10)] + line(arc(64, 118, 76, 225, 315, 12) + arc(64, 10, 76, 45, 135, 12)) + [('D', 64, 64, 15)]))
+# an eye as Tabler draws it: a lens of four curves with pointed corners and the iris a ring, not a
+# filled pupil (24-unit grid: the lens M21 12 c-2.4 4 -5.4 6 -9 6 c-3.6 0 -6.6 -2 -9 -6 c2.4 -4 5.4 -6 9 -6
+# c3.6 0 6.6 2 9 6, the iris a circle of radius 2 at 12 12 made a little larger to read at 16 px)
+def _eye():
+    def cubic(p0, c1, c2, p1, n=8):
+        out = []
+        for i in range(1, n + 1):
+            t = i / n
+            u = 1 - t
+            out.append(tuple(round((u*u*u*p0[k] + 3*u*u*t*c1[k] + 3*u*t*t*c2[k] + t*t*t*p1[k]) * 128 / 24) for k in (0, 1)))
+        return out
+    pts = [(112, 64)]
+    cur = (21, 12)
+    for d1, d2, d in (((-2.4, 4), (-5.4, 6), (-9, 6)), ((-3.6, 0), (-6.6, -2), (-9, -6)),
+                      ((2.4, -4), (5.4, -6), (9, -6)), ((3.6, 0), (6.6, 2), (9, 6))):
+        end = (cur[0] + d[0], cur[1] + d[1])
+        pts += cubic(cur, (cur[0] + d1[0], cur[1] + d1[1]), (cur[0] + d2[0], cur[1] + d2[1]), end)
+        cur = end
+    return [('W', 10)] + line(pts) + [('O', 64, 64, 13)]
+ICONS.append(('EYE', _eye()))
 ICONS.append(('LOCK', [('W', 10)] + line([(40, 58), (40, 40)] + arc(64, 40, 24, 180, 360, 10) + [(88, 58)])
                       + line([(24, 58), (104, 58), (104, 114), (24, 114), (24, 58)]) + [('D', 64, 86, 9)]))
 ICONS.append(('COPY', [('W', 10)] + line([(44, 44), (110, 44), (110, 112), (44, 112), (44, 44)])
