@@ -2061,7 +2061,7 @@ head_draw:
     mov rdx, r14
     call text_width
     mov r15d, eax
-    COLOR eax, T_FG
+    COLOR eax, T_ACCENT         # the shown card's own name stands out
     mov [rsp + 28], eax
     cmp ebx, [rip + hc_depth]
     jae 6f
