@@ -1390,12 +1390,36 @@ c_print_agview:
     xor eax, eax
     EPILOGUE
 
-# agview on|off: into or out of the Agents view
+# agview on|off: into or out of the Agents view; agview files|changes: its right pane's tab; agview
+#   skills|threads: the list's tab
 c_agview:
     PROLOGUE
     call ai_set
     call ai_arg
+    test rdx, rdx
+    jz 0f
+    mov edi, 1
+    cmp byte ptr [rax], 'f'
+    je 2f
+    cmp byte ptr [rax], 's'     # agview skills | threads: the list's tab
+    jne 4f
+    mov edi, 2
+    call acp_tabs_set
+    xor eax, eax
+    jmp 3f
+4:  cmp byte ptr [rax], 't'
+    jne 5f
     xor edi, edi
+    call acp_tabs_set
+    xor eax, eax
+    jmp 3f
+5:  xor edi, edi
+    cmp byte ptr [rax], 'c'
+    jne 0f
+2:  call agview_pane
+    xor eax, eax
+    jmp 3f
+0:  xor edi, edi
     cmp rdx, 2
     jb 1f
     cmp byte ptr [rax + 1], 'n'
@@ -1403,6 +1427,7 @@ c_agview:
     mov edi, 1
 1:  call agview_set
     xor eax, eax
+3:
     EPILOGUE
 
 # print-acp-pick: the agent picker's state (acp_pick.s)

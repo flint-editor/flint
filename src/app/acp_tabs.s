@@ -263,7 +263,9 @@ row:
     mov [rsp + 20], ecx
     mov [rsp + 24], r8d
     mov dword ptr [rsp + 28], 0 # the answer
-    PM r15d, MI_48              # its height
+    PM r15d, MI_20              # the band of its name, which the switch is centred in
+    add r15d, [rip + g_pmt + 4*MI_8]
+    add r15d, [rip + g_pmt + 4*MI_8]
     mov r12d, [rip + pg_x]
     add r12d, [rip + pg_w]
     sub r12d, [rip + g_pmt + 4*MI_16]   # the right edge of what is drawn
@@ -321,55 +323,123 @@ row:
     mov esi, [rip + pg_x]
     add esi, [rip + g_pmt + 4*MI_16]
     mov edx, [rip + pg_y]
-    add edx, [rip + g_pmt + 4*MI_5]
+    add edx, [rip + g_pmt + 4*MI_8]
     PM ecx, MI_20
     mov r8, [rsp + 16]
     call ui_text_v_fit
     add rsp, 16
-    mov rdi, [rsp + 8]          # the line under it
+    PM r13d, MI_8               # the row's height: the name, the lines under it, room below
+    add r13d, [rip + g_pmt + 4*MI_20]
+    mov rdi, [rsp + 8]          # what it is for, under the name: wrapped to the room, four lines at most
     test rdi, rdi
     jz 4f
-    call strlen
-    mov r9, rax
-    test rax, rax
-    jz 4f
-    COLOR r10d, T_MUTED
-    push r12
-    push r10
+    cmp byte ptr [rdi], 0
+    je 4f
     mov rdi, [rip + ag_fsmall]
+    mov eax, [rdi + FACE_lineh]
+    add eax, [rip + g_pmt + 4*MI_3]
+    mov [rsp + 32], eax
+    push rax
+    push rax
     mov esi, [rip + pg_x]
     add esi, [rip + g_pmt + 4*MI_16]
     mov edx, [rip + pg_y]
-    add edx, [rip + g_pmt + 4*MI_24]
-    PM ecx, MI_20
+    add edx, r13d
+    add edx, [rip + g_pmt + 4*MI_2]
+    mov ecx, r12d
     mov r8, [rsp + 16 + 8]
-    call ui_text_v_fit
+    COLOR r9d, T_MUTED
+    call para
     add rsp, 16
-4:  add [rip + pg_y], r15d
+    imul eax, [rsp + 32]
+    add r13d, eax
+    add r13d, [rip + g_pmt + 4*MI_2]
+4:  add r13d, [rip + g_pmt + 4*MI_10]
+    add [rip + pg_y], r13d
     mov eax, [rsp + 28]
     EPILOGUE
 
-# line(cstr): a small muted line at pg_y, cut to the page's width; pg_y moves down by it
+# line(cstr): small muted text at pg_y, wrapped to the page's width; pg_y moves down by it
 line:
-    PROLOGUE
+    PROLOGUE 16
     mov rbx, rdi
-    call strlen
-    mov r9, rax
-    mov eax, [rip + pg_w]
-    sub eax, [rip + g_pmt + 4*MI_32]
-    COLOR r10d, T_MUTED
-    push rax
-    push r10
+    mov eax, [rip + g_pmt + 4*MI_6]
+    add [rip + pg_y], eax
     mov rdi, [rip + ag_fsmall]
+    mov eax, [rdi + FACE_lineh]
+    add eax, [rip + g_pmt + 4*MI_3]
+    mov [rsp], eax
+    push rax
+    push rax
     mov esi, [rip + pg_x]
     add esi, [rip + g_pmt + 4*MI_16]
     mov edx, [rip + pg_y]
-    PM ecx, MI_24
+    mov ecx, [rip + pg_w]
+    sub ecx, [rip + g_pmt + 4*MI_32]
     mov r8, rbx
+    COLOR r9d, T_MUTED
+    call para
+    add rsp, 16
+    imul eax, [rsp]
+    add eax, [rip + g_pmt + 4*MI_8]
+    add [rip + pg_y], eax
+    EPILOGUE
+
+# para(face, x, y, w, cstr, argb, line height) -> eax its lines (0 without text): the text at x, y broken
+#   after words into lines that far apart, four at most (the fourth is cut with "…")
+para:
+    PROLOGUE 48
+    mov rbx, rdi
+    mov r12d, esi
+    mov r13d, edx
+    mov r14d, ecx
+    mov r15, r8
+    mov [rsp], r9d
+    mov eax, [rbp + 16]
+    mov [rsp + 4], eax
+    mov dword ptr [rsp + 8], 0
+    cmp r14d, 1
+    jge 0f
+    mov r14d, 1
+0:  mov rdi, r15
+    call strlen
+    mov [rsp + 16], rax         # bytes left
+1:  cmp qword ptr [rsp + 16], 0
+    je 9f
+    inc dword ptr [rsp + 8]
+    mov rax, [rsp + 16]         # the last line allowed takes the rest
+    mov [rsp + 24], rax
+    mov [rsp + 32], rax
+    cmp dword ptr [rsp + 8], 4
+    jae 2f
+    mov rdi, rbx
+    mov rsi, r15
+    mov rdx, [rsp + 16]
+    mov ecx, r14d
+    call wrap_one
+    mov [rsp + 24], rax
+    mov [rsp + 32], rdx
+2:  mov r9, [rsp + 24]
+    mov ecx, [rsp + 4]
+    mov eax, [rsp]
+    push r14
+    push rax
+    mov rdi, rbx
+    mov esi, r12d
+    mov edx, r13d
+    mov r8, r15
     call ui_text_v_fit
     add rsp, 16
-    mov eax, [rip + g_pmt + 4*MI_24]
-    add [rip + pg_y], eax
+    mov rax, [rsp + 32]
+    test rax, rax
+    jz 9f
+    cmp rax, [rsp + 16]
+    jae 9f
+    add r15, rax
+    sub [rsp + 16], rax
+    add r13d, [rsp + 4]
+    jmp 1b
+9:  mov eax, [rsp + 8]
     EPILOGUE
 
 FN acp_tabs_page
