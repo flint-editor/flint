@@ -6118,6 +6118,14 @@ tw_chips:
     mov [rsp + 24], ecx         # a chip's top
     call pb_strip_run
     mov [rsp + 48], eax         # the runs' chips (1) or the debug sessions' (0)
+    mov dword ptr [rsp + 52], -1    # the run the tab shows: the focused session's (a launcher's tab is
+    call dap_focused                #   its child's too: js-debug's node process is the one focused)
+    test rax, rax
+    jz 0f
+    mov rdi, rax
+    call tw_root_id
+    mov [rsp + 52], eax
+0:
     mov dword ptr [rip + tw_nruns], 0
     xor ebx, ebx
 1:  cmp ebx, DS_MAX
@@ -6199,7 +6207,8 @@ tw_chips:
     call ui_btn
     mov [rsp + 28], eax
     mov dword ptr [rsp + 44], 0 # 1: the session the tab shows, while the panel shows the tab
-    cmp ebx, [rip + g_dfocus]
+    mov eax, [rsp + 32]
+    cmp eax, [rsp + 52]
     jne 21f
     mov eax, [rip + g_panel_cur]
     cmp eax, [rip + g_dv_places + 20]
