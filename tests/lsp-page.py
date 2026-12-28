@@ -94,6 +94,11 @@ class LspPage(servers.LspServers):
         self.assertIn('0 lsp-action update gopls\n', log)
         self.assertNotIn('0 lsp-action update tsls\n', log)
 
+    def test_an_update_rows_own_button_updates_it(self):
+        out = self.page(['lsp-page-tab updates', 'wait 200', 'print-lsp-page'])
+        self.page(['lsp-page-tab updates', 'wait 200', f'click {self.where(out, "button Update")}', 'wait 300'])
+        self.assertIn('0 lsp-action update gopls\n', self.ext_log())
+
     def test_updates_leave_out_what_is_not_installed_and_what_installs(self):
         out = self.page(['cmd acme/lsp.installing', 'wait 400', 'lsp-page-tab updates', 'wait 200', 'print-lsp-page'])
         names = [AT.match(l).group(1) for l in out if AT.match(l)]

@@ -18,6 +18,7 @@ g_ext_dir: .quad 0              # --extensions DIR, or 0 for the config folder
 ext_manifest_cmds: .quad 0      # g_ext_cmds entries from manifests; runtime commands follow them
 ext_reuse: .quad 0              # extension management: the removed record the next ext_load fills
 ext_root: .zero SB_SIZE         # the folder the extensions are read from
+ext_old: .zero SB_SIZE          # the folder they were in before (ext_home_root)
 ext_state_root: .zero SB_SIZE   # ~/.local/state/flint/extensions
 ext_startup_done: .long 0       # on = startup extensions have been started
 ext_project_done: .long 0       # on = project extensions have been started for this project
@@ -1659,6 +1660,75 @@ dup_cstr_r14:
 
 # ---------------- discovery ----------------
 
+.ifndef WINDOWS
+# ext_home_root() -> eax 1 with ext_root "$HOME/.flint/extensions": where extensions are kept, beside
+#   the agents, servers, adapters and tools flint downloads. The folder they were in before,
+#   ~/.config/flint/extensions, is moved there the first time. 0 (ext_root empty) when there is no
+#   home, when XDG_CONFIG_HOME names a config folder of the user's own (the extensions stay in it), or
+#   when the old folder cannot be moved.
+ext_home_root:
+    PROLOGUE
+    lea rdi, [rip + .Lhr_xdg]
+    call getenv
+    test rax, rax
+    jz 1f
+    cmp byte ptr [rax], 0
+    jne 8f
+1:  lea rdi, [rip + .Le_home_name]
+    call getenv
+    test rax, rax
+    jz 8f
+    cmp byte ptr [rax], 0
+    je 8f
+    mov rbx, rax
+    lea rdi, [rip + ext_root]
+    mov rsi, rbx
+    call sb_push_cstr
+    lea rdi, [rip + ext_root]
+    lea rsi, [rip + .Lhr_dir]
+    call sb_push_cstr
+    lea rdi, [rip + ext_root]
+    xor esi, esi
+    call sb_push_byte
+    dec qword ptr [rip + ext_root + SB_len]
+    mov rdi, [rip + ext_root + SB_ptr]
+    xor esi, esi                # F_OK
+    SYS SYS_access
+    test rax, rax
+    jz 7f                       # there already
+    # the old folder, when there is one, moves
+    lea rdi, [rip + ext_old]
+    call sb_clear
+    call config_dir
+    lea rdi, [rip + ext_old]
+    mov rsi, rax
+    call sb_push_cstr
+    lea rdi, [rip + ext_old]
+    lea rsi, [rip + .Lsub_extensions]
+    call sb_push_cstr
+    lea rdi, [rip + ext_old]
+    xor esi, esi
+    call sb_push_byte
+    mov rdi, [rip + ext_old + SB_ptr]
+    xor esi, esi
+    SYS SYS_access
+    test rax, rax
+    jnz 7f                      # none: a new home
+    mov rdi, [rip + ext_root + SB_ptr]
+    call mkdir_parent
+    mov rdi, [rip + ext_old + SB_ptr]
+    mov rsi, [rip + ext_root + SB_ptr]
+    SYS SYS_rename
+    test rax, rax
+    jz 7f
+    lea rdi, [rip + ext_root]
+    call sb_clear
+8:  xor eax, eax
+    EPILOGUE
+7:  mov eax, 1
+    EPILOGUE
+.endif
+
 # ext_init(): read every OWNER/NAME/extension.ini under the extensions folder
 FN ext_init
     PROLOGUE
@@ -1698,7 +1768,13 @@ FN ext_init
     mov rsi, [rip + g_ext_dir]
     call sb_push_cstr
     jmp 2f
-1:  call config_dir
+1:
+.ifndef WINDOWS
+    call ext_home_root          # ~/.flint/extensions, flint's own folder in the home directory
+    test eax, eax
+    jnz 2f
+.endif
+    call config_dir
     lea rdi, [rip + ext_root]
     mov rsi, rax
     call sb_push_cstr
@@ -3755,6 +3831,22 @@ build_env:
     js .Lenv_scratch_error
 42:
 .endif
+    # where it installs what it lists, in flint's home (lspsrv_shared)
+    xor r12d, r12d
+43: mov rdi, rbx
+    mov rsi, r12
+    call lspsrv_shared
+    test rax, rax
+    jz 44f
+    mov rsi, rax
+    lea rcx, [rip + shared_env]
+    mov rdi, [rcx + r12*8]
+    call env_add
+    test rax, rax
+    js .Lenv_scratch_error
+44: inc r12
+    cmp r12, LSK_COUNT
+    jb 43b
     mov rsi, [rip + g_project]
     test rsi, rsi
     jz 5f
@@ -5341,6 +5433,8 @@ ext_target: .asciz "linux-x86_64"
 .endif
 .endif
 .Lsub_extensions: .asciz "/extensions"
+.Lhr_xdg: .asciz "XDG_CONFIG_HOME"
+.Lhr_dir: .asciz "/.flint/extensions"
 .Lsub_tmp: .asciz "/tmp"
 .Lsub_cache: .asciz "/cache"
 .Lsub_gocache: .asciz "/gocache"
@@ -5545,6 +5639,11 @@ ext_target: .asciz "linux-x86_64"
 .Le_target_eq: .asciz "FLINT_TARGET="
 .Le_state_eq: .asciz "FLINT_STATE="
 .Le_flint_home_eq: .asciz "FLINT_HOME="
+.Le_servers_eq: .asciz "FLINT_SERVERS="
+.Le_adapters_eq: .asciz "FLINT_ADAPTERS="
+.Le_tools_eq: .asciz "FLINT_TOOLS="
+.p2align 3
+shared_env: .quad .Le_servers_eq, .Le_adapters_eq, .Le_tools_eq
 .Le_home_name: .asciz "HOME"
 .Le_project_eq: .asciz "FLINT_PROJECT="
 .Lr_no_manifest: .asciz "no extension.ini"

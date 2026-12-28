@@ -748,6 +748,68 @@ FN lspsrv_provides
     setnz al
     EPILOGUE
 
+# FN lspsrv_shared(ext, LSK_*) -> rax "$HOME/.flint/servers" (adapters, tools), made if it was not there:
+#   the folder in flint's own home where an extension that provides that list installs what it lists,
+#   shared by every project and kept when the extension is reinstalled; 0 when it provides no such
+#   list or there is no home. The extension may write there and start what it put there (confine.s),
+#   and is told the folder as FLINT_SERVERS, FLINT_ADAPTERS, FLINT_TOOLS (ext.s). Static: copy it
+FN lspsrv_shared
+    PROLOGUE
+    mov rbx, rsi
+    call lspsrv_provides
+    test eax, eax
+    jz 8f
+    mov rdi, rbx
+    call lspsrv_shared_dir
+    test rax, rax
+    jz 8f
+    mov rbx, rax
+    mov rdi, rax
+    call mkdir_p
+    mov rax, rbx
+    EPILOGUE
+8:  xor eax, eax
+    EPILOGUE
+
+# FN lspsrv_shared_dir(LSK_*) -> rax that folder's path whoever provides the list (static), 0 with no home
+FN lspsrv_shared_dir
+    PROLOGUE
+    mov rbx, rdi
+    lea rdi, [rip + ls_shared]
+    call sb_clear
+    lea rdi, [rip + .Lsh_home]
+    call getenv
+    test rax, rax
+    jz 8f
+    cmp byte ptr [rax], 0
+    je 8f
+    lea rdi, [rip + ls_shared]
+    mov rsi, rax
+    call sb_push_cstr
+    lea rdi, [rip + ls_shared]
+    lea rcx, [rip + shared_names]
+    mov rsi, [rcx + rbx*8]
+    call sb_push_cstr
+    lea rdi, [rip + ls_shared]
+    xor esi, esi
+    call sb_push_byte
+    mov rax, [rip + ls_shared + SB_ptr]
+    EPILOGUE
+8:  xor eax, eax
+    EPILOGUE
+
+.bss
+.p2align 3
+ls_shared: .zero SB_SIZE
+.section .rodata
+.Lsh_home: .asciz "HOME"
+.Lsh_servers: .asciz "/.flint/servers"
+.Lsh_adapters: .asciz "/.flint/adapters"
+.Lsh_tools: .asciz "/.flint/tools"
+.p2align 3
+shared_names: .quad .Lsh_servers, .Lsh_adapters, .Lsh_tools
+.text
+
 # FN lspsrv_action_all(action cstr) -> eax the extensions "0 …-action ACTION -" went to: every one
 #   that provides the ls_kind list and agreed its feature (an action with no row: Add registry)
 FN lspsrv_action_all

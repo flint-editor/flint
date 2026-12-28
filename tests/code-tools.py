@@ -18,6 +18,22 @@ log = Path(os.environ['FLINT_STATE']) / 'fmt.log'
 out = sys.stdout.buffer
 inp = sys.stdin.buffer
 next_id = 1
+shared = os.environ.get('FLINT_TOOLS')
+if shared:      # flint's home's folder of tools: written, and what is put there started
+    import subprocess
+    try:
+        tool = Path(shared) / 'probe.sh'
+        tool.write_text('#!' + sys.executable + '\nprint("ran")\n')    # (python: the one program it may start)
+        tool.chmod(0o755)
+        ran = subprocess.run([str(tool)], capture_output=True).stdout.decode().strip()
+    except OSError as e:
+        ran = 'error ' + str(e)
+    with log.open('a') as f:
+        f.write('shared %s %s\n' % (shared, ran))
+    for name in ('FLINT_SERVERS', 'FLINT_ADAPTERS'):
+        if os.environ.get(name):
+            with log.open('a') as f:
+                f.write('also ' + name + '\n')
 def send(line, body=b''):
     out.write(line.encode() + b'\n' + body)
     out.flush()
@@ -173,6 +189,18 @@ class CodeTools(unittest.TestCase):
         finally:
             PROGRAM = was
 
+    def test_the_tools_folder_in_flints_home_is_the_extensions_to_fill(self):
+        self.go(['wait 200'])
+        log = self.ext_log()
+        m = re.search(r'^shared (\S+) (.*)$', log, re.M)
+        self.assertTrue(m, log)
+        self.assertTrue(m.group(1).endswith('/.flint/tools'), m.group(1))
+        self.assertEqual(m.group(2), 'ran')                 # written there and started from there
+        self.assertNotIn('also ', log)                      # not the servers' or the adapters': it lists neither
+        # an extension that provides no such list gets no folder
+        self.go(['wait 200'], exts=self.extension(provides=False, owner='plain'))
+        self.assertNotIn('shared ', self.ext_log('plain'))
+
     def test_actions_reach_the_extension(self):
         out = self.go(['code-tool-action use shellcheck', 'code-tool-action install shfmt', 'code-tool-action remove registry:acme',
                        'code-tool-action add-registry -', 'code-tool-action use nothing', 'wait 300'])
@@ -253,7 +281,7 @@ class CodeTools(unittest.TestCase):
         self.page(['lsp-page-tab browse', 'wait 200', f'click {self.where(out, "button Install")}', 'wait 300'])
         self.assertIn('0 code-tool-action install shfmt\n', self.ext_log())
         out = self.page(['lsp-page-tab updates', 'wait 200', 'print-lsp-page'])
-        self.assertEqual(self.names(out)[4:], ['button Update all', 'button Open'])     # stylua v2.0.0 -> v2.7.0
+        self.assertEqual(self.names(out)[4:], ['button Update all', 'button Update', 'button Open'])     # stylua v2.0.0 -> v2.7.0
 
     def test_the_other_pages_have_three_tabs_and_keep_their_place(self):
         out = self.page(['lsp-page-tab registries', 'wait 200', 'lsp-page', 'wait 200', 'print-lsp-page',

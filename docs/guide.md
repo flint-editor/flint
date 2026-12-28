@@ -1582,7 +1582,14 @@ release for your system, checks its checksums, shows what the extension may do (
 the files you have open, read your project, use the network, run named programs) and asks. The
 **Extensions** page turns each one on or off, pins its badge to the title bar, shows its
 settings and its log, and removes it. Installed extensions live in
-`~/.config/flint/extensions/OWNER/NAME/` (`%APPDATA%\flint\extensions` on Windows).
+`~/.flint/extensions/OWNER/NAME/` (`%APPDATA%\flint\extensions` on Windows).
+
+Everything flint and its extensions download lives in one folder in your home directory, `~/.flint`:
+`extensions` (the extensions), `agents` (ACP agents), `servers` (language servers), `adapters`
+(debug adapters) and `tools` (formatters and linters). What is installed there is shared by every
+project and stays when an extension is installed again. The folder extensions were in before,
+`~/.config/flint/extensions`, moves to `~/.flint/extensions` the first time flint starts; when
+`XDG_CONFIG_HOME` names a config folder of your own, the extensions stay in it.
 
 Each extension's page also shows what it costs: how long it has run and how long it took to
 start, its CPU time and use now, the memory and processes of the program and whatever it started,
@@ -1651,7 +1658,7 @@ extensions index. Archives that unpack to more than 64 MB, or hold links, device
 outside themselves, are refused.
 
 flint keeps the version an install or update replaces in
-`~/.config/flint/extensions/.previous/OWNER/NAME/`, one per extension. **Roll back to 0.1.0** on
+`~/.flint/extensions/.previous/OWNER/NAME/`, one per extension. **Roll back to 0.1.0** on
 its page (or `ext-rollback` in a script) swaps the two, so rolling back twice returns to the
 newer one; when the older version may do more than the newer, flint asks first. A new version
 that fails its first start (it cannot start, says no `hello` within 5 seconds, or exits before
