@@ -730,7 +730,7 @@ FN agtab_turn_end
 9:  EPILOGUE
 
 # FN agtab_draw(tab index, x, y, w, h): the view when its tab hosts it (the text column at most 800 px wide,
-#   centred; the whole width in the Agents view while its list is hidden), else a line that says why not.
+#   centred; three quarters of the room in the Agents view while its list is hidden, where that is wider), else a line that says why not.
 #   g_agtab_w is the width it drew the thread at. Locals: [rsp] x, +4 y, +8 w, +12 h
 .data
 .globl g_agtab_w
@@ -801,10 +801,14 @@ FN agtab_draw
     call sc
     mov ecx, [rsp + 8]
     mov edx, [rsp]
-    cmp dword ptr [rip + g_agview], 0   # the Agents view with its list hidden: the thread has the whole
-    je 58f                              #   width, not a column in the middle of it
+    cmp dword ptr [rip + g_agview], 0   # the Agents view with its list hidden: the column is three quarters
+    je 58f                              #   of the room where that is wider, still in the middle
     cmp dword ptr [rip + g_show_side], 0
-    je 6f
+    jne 58f
+    lea r8d, [rcx + rcx*2]
+    shr r8d, 2
+    cmp r8d, eax
+    cmovg eax, r8d
 58: cmp ecx, eax
     jle 6f
     sub ecx, eax

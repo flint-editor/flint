@@ -17,9 +17,10 @@
 #                                    that is not a conversation's becoming active ends the view (a file opened
 #                                    from the thread shows in the IDE view), the hosting tab closed brings
 #                                    another conversation or a draft
-#   agview_page() -> eax             1 while the active tab is a page of text (a Markdown tab: Show log's, a
-#                                    plan): the view stays and its centre shows the page under the tab
-#                                    strip, the thread a click away; closed, the conversation is back
+#   agview_page() -> eax             1 while a tab that is not a conversation's is open (a file opened from
+#                                    the thread or the Files pane, Show log's page, a plan): the view stays
+#                                    and its centre shows the tabs under their strip, the thread one of them;
+#                                    the last of them closed, the conversation alone is back
 #   agview_center(x, y, w, h)        the editor column's place: the active conversation tab
 #   agview_changes(x, y, w, h)       the agents panel's place: what the viewed conversation's agent changed
 #   agview_switch(x, y, h) -> eax    the titlebar's switcher, its width
@@ -112,19 +113,20 @@ cur_agent:
     mov eax, 1
 9:  ret
 
-# FN agview_page() -> eax 1 when the active tab is a Markdown page (keeps rdi, rsi, rdx, rcx)
+# FN agview_page() -> eax 1 when a tab that is not a conversation's is open (a file, the log, a page): the
+#   centre then shows the tabs with their strip, the thread one of them (keeps rdi, rsi, rdx, rcx)
 FN agview_page
     xor eax, eax
-    mov r8, [rip + g_tab_cur]
-    test r8, r8
-    js 9f
-    cmp r8, [rip + g_tabs + VEC_len]
-    jae 9f
-    imul r8, r8, TAB_SIZE
-    add r8, [rip + g_tabs + VEC_ptr]
-    cmp qword ptr [r8 + TAB_kind], TAB_MDDOC
-    jne 9f
-    mov eax, 1
+    mov r8, [rip + g_tabs + VEC_ptr]
+    mov r9, [rip + g_tabs + VEC_len]
+1:  test r9, r9
+    jz 9f
+    cmp qword ptr [r8 + TAB_kind], TAB_AGENT
+    jne 2f
+    add r8, TAB_SIZE
+    dec r9
+    jmp 1b
+2:  mov eax, 1
 9:  ret
 
 # host(): a conversation tab hosts: the active one, else the last in the strip, else the panel's
@@ -263,7 +265,7 @@ FN agview_frame
     call cur_agent
     test eax, eax
     jnz 8f
-    call agview_page            # a page of text (the log) shows in the view's centre
+    call agview_page            # a file, the log, a page: a tab in the view's centre
     test eax, eax
     jnz 8f
     mov rax, [rip + g_tabs + VEC_len]
