@@ -368,6 +368,11 @@ FN grammar_fill
     call .Lgp_flag
     test eax, eax
     jnz .Lgp_next
+    lea rsi, [rip + .Lk_name_first]
+    mov r8d, GF_NAMEFIRST
+    call .Lgp_flag
+    test eax, eax
+    jnz .Lgp_next
     lea rsi, [rip + .Lk_markup]
     mov r8d, GF_MARKUP
     call .Lgp_flag
@@ -1471,6 +1476,43 @@ FN tokenize
     jmp .Ltk_wmark
 14: test qword ptr [rbx + GR_flags], GF_CAPTYPES
     jz 16f
+    # name_first (Go: "Addr string", "TLS *TLSOptions"): the line's first word, blanks, then a
+    # type's start, is the name of a field or variable and not a type
+    test qword ptr [rbx + GR_flags], GF_NAMEFIRST
+    jz 140f
+    mov rax, [rip + tk_i]
+    cmp rax, [rip + tk_bol]
+    jne 140f
+    mov rcx, [rip + tk_b]
+    cmp rcx, r13
+    jae 140f
+    movzx edx, byte ptr [r12 + rcx]
+    cmp edx, ' '
+    je 141f
+    cmp edx, 9
+    jne 140f
+141:inc rcx
+    cmp rcx, r13
+    jae 140f
+    movzx edx, byte ptr [r12 + rcx]
+    cmp edx, ' '
+    je 141b
+    cmp edx, 9
+    je 141b
+    cmp edx, '*'
+    je 16f
+    cmp edx, '['
+    je 16f
+    cmp edx, '_'
+    je 16f
+    cmp edx, 0x80
+    jae 16f
+    mov eax, edx
+    or eax, 0x20
+    sub eax, 'a'
+    cmp eax, 25
+    jbe 16f
+140:
     mov rax, [rip + tk_i]
     movzx ecx, byte ptr [r12 + rax]
     sub ecx, 'A'
@@ -1763,6 +1805,7 @@ class_names:
 .Lk_case: .asciz "case"
 .Lk_functions: .asciz "functions"
 .Lk_captypes: .asciz "captypes"
+.Lk_name_first: .asciz "name_first"
 .Lk_markup: .asciz "markup"
 .Lk_labels: .asciz "labels"
 .Lk_numbers: .asciz "numbers"

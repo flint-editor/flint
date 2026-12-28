@@ -2066,6 +2066,7 @@ ENDSTRUCT GR_SIZE
 .equ GF_USER, 256           # from ~/.config/flint/syntax: its language keys win over extensions'
 .equ GF_COLON_SET, 512      # colon_indent is in the file (yes or no)
 .equ GF_IDENT_SET, 1024     # ident is in the file
+.equ GF_NAMEFIRST, 2048     # name_first: a declaration is NAME TYPE, so a line's first word before a type is a name
 
 # lc_type's plan for a typed character (langconf.s)
 STRUCT

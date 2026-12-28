@@ -1236,6 +1236,7 @@ builtins = print
 prefix = $v @a #p
 ident = -
 captypes = yes
+name_first = yes
 case = insensitive
 ```
 
