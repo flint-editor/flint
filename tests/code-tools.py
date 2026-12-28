@@ -151,6 +151,28 @@ class CodeTools(unittest.TestCase):
         self.assertRegex(log, r'error \d+ syntax the language servers cannot be read')
         self.assertRegex(log, r'error \d+ syntax the formatters and linters cannot be read')
 
+    def test_a_language_row_is_the_by_language_table(self):
+        global PROGRAM
+        was = PROGRAM
+        PROGRAM = PROGRAM.replace("(b'5\\n' + row('running', 'gofmt'",
+                                  "(b'6\\n' + row('language', 'lang:Go', 'Go', 'Go', 'gofmt', 'vet', '*gofmt,gofumpt', '*vet', '')"
+                                  " + row('running', 'gofmt'")
+        self.assertNotEqual(PROGRAM, was)
+        try:
+            out = self.go(['print-code-tools'])
+            self.assertIn('lang:Go language lang=Go name=Go version=gofmt latest=vet source=*gofmt,gofumpt path=*vet error=-', out)
+            page = self.page(['print-lsp-page'])
+            names = self.names(page)
+            self.assertIn('button Installed 2', names)       # not a tool
+            self.assertIn('button gofmt \u25be', names)        # its formatter and its linters, a menu each
+            self.assertIn('button vet \u25be', names)
+            out = self.page([f'click {self.where(page, "button gofmt \u25be")}', 'wait 200', 'print-menu', 'menu-pick gofumpt',
+                             'wait 300'])
+            self.assertEqual([l.strip() for l in out[:3]], ['None', 'gofmt', 'gofumpt'])
+            self.assertIn('0 code-tool-action format-2 lang:Go\n', self.ext_log())
+        finally:
+            PROGRAM = was
+
     def test_actions_reach_the_extension(self):
         out = self.go(['code-tool-action use shellcheck', 'code-tool-action install shfmt', 'code-tool-action remove registry:acme',
                        'code-tool-action add-registry -', 'code-tool-action use nothing', 'wait 300'])

@@ -1863,6 +1863,7 @@ ENDSTRUCT TF_SIZE
     FEATURE FEAT_PICTURE_BOLD, "picture-bold", 0  # flint-personal: a picture's text sizes small-bold, normal-bold, large-bold, mono-bold (extview.s)
     FEATURE FEAT_CODE_TOOLS, "code-tools", 0      # flint-personal: code-tools, code-tools-catalog; flint sends 0 code-tool-action (lspsrv.s)
     FEATURE FEAT_PROVIDER_DEFAULT, "provider-default", 0  # flint-personal: provider-default, a formatter extension made the language's default (extproviders.s)
+    FEATURE FEAT_CODE_TOOL_LANGS, "code-tool-languages", 0    # flint-personal: code-tools rows may be languages (state "language"), the page's By language table (lsppage.s)
     FEATURE FEAT_PICTURE_MARKDOWN, "picture-markdown", 0  # flint-personal: vmd, vmdh, unmd and a picture's markdown shape, drawn by markdown.s (viewmd.s)
 .endm
 # extproto.s sets FEATURE_NAMES and expands the list again as its name table
@@ -4608,6 +4609,9 @@ ENDSTRUCT AX_SIZE
 .equ LSS_INSTALLING, 7          # being installed or updated (sent with lsp-processes)
 .equ LSS_REGISTRY, 8            # code-tools only: not a tool but a registry tools install from (the
                                 #   Registries tab; a row with a path is the user's, and can be removed)
+.equ LSS_LANGUAGE, 9            # code-tools only: a language and what formats and lints it (the By
+                                #   language table: version the formatter, latest the linters, source
+                                #   and path what could be, comma separated, a chosen one after "*")
 .equ LSF_ID, 0                  # the row's strings, (ptr, len) pairs at LSR_str + 16 * LSF_*
 .equ LSF_LANG, 1
 .equ LSF_NAME, 2

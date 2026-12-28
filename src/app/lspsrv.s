@@ -1027,6 +1027,7 @@ c_tool_action:
 .Ls_event_tool: .asciz "0 code-tool-action "
 .Ls_no_id: .asciz " -\n"
 .Ls_registry: .asciz "registry"
+.Ls_language: .asciz "language"
 .Lc_print_tool: .asciz "print-code-tools"
 .Lc_print_tool_catalog: .asciz "print-code-tools-catalog"
 .Lc_tool_action: .asciz "code-tool-action"
@@ -1080,7 +1081,7 @@ lspsrv_state_names: .quad .Ls_running, .Ls_idle, .Ls_starting, .Ls_off, .Ls_fail
     .quad .Ls_installing, 0
 .globl lspsrv_tool_state_names
 lspsrv_tool_state_names: .quad .Ls_running, .Ls_idle, .Ls_starting, .Ls_off, .Ls_failed, .Ls_missing, .Ls_found
-    .quad .Ls_installing, .Ls_registry, 0
+    .quad .Ls_installing, .Ls_registry, .Ls_language, 0
 kind_event: .quad .Ls_event, .Ls_event_dap, .Ls_event_tool
 kind_feature: .long FEAT_LSP_SERVERS, FEAT_DAP_ADAPTERS, FEAT_CODE_TOOLS, 0
 .globl lspsrv_cat_state_names
