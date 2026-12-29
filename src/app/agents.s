@@ -7791,7 +7791,18 @@ thread_draw:
     jns 40f
     xor eax, eax                # a panel shorter than its header: no area (nothing drawn outside it)
 40: mov [rsp + 24], eax         # area h
-    mov dword ptr [rsp + 160], 0
+    mov rdi, rbx                # a terminal thread: its terminal under the header, nothing else (acp_term.s)
+    call acp_is_term
+    test eax, eax
+    jz 43f
+    mov rdi, rbx
+    mov esi, [rsp]
+    mov edx, [rsp + 20]
+    mov ecx, [rsp + 8]
+    mov r8d, [rsp + 24]
+    call acp_term_draw
+    jmp .Ltd_ret
+43: mov dword ptr [rsp + 160], 0
     mov rdi, rbx                # p8: a source that keeps its state has its card and box (agent_drv.s)
     call agent_src_flags
     test eax, SRCF_STATE

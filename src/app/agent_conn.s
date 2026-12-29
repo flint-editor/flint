@@ -683,7 +683,14 @@ FN conn_write
     mov r13, rdx
     cmp dword ptr [rbx + CN_state], CN_UP
     jne 8f
-    cmp dword ptr [rbx + CN_fd_in], 0
+    test dword ptr [rbx + CN_flags], CNF_LOCAL  # flint's own agent takes the message here (acp_local.s)
+    jz 0f
+    mov rdi, rbx
+    mov rsi, r12
+    mov rdx, r13
+    call acplocal_write
+    EPILOGUE
+0:  cmp dword ptr [rbx + CN_fd_in], 0
     jl 8f
     mov rax, [rbx + CN_wbuf + SB_len]
     sub rax, [rbx + CN_wpos]
@@ -716,6 +723,8 @@ FN conn_end_input
     mov rbx, rdi
     cmp dword ptr [rbx + CN_state], CN_UP
     jne 9f
+    test dword ptr [rbx + CN_flags], CNF_LOCAL
+    jnz local_stop
     mov dword ptr [rbx + CN_state], CN_STOPPING
     or dword ptr [rbx + CN_flags], CNF_ENDIN
     call time_ms
@@ -737,6 +746,8 @@ FN conn_stop
     call live
     test eax, eax
     jz 9f
+    test dword ptr [rbx + CN_flags], CNF_LOCAL
+    jnz local_stop
     mov dword ptr [rbx + CN_state], CN_STOPPING
     or dword ptr [rbx + CN_flags], CNF_ENDIN
     call time_ms
@@ -747,6 +758,47 @@ FN conn_stop
     mov [rbx + CN_stop_at], rax
 1:  mov rdi, rbx
     call close_input
+9:  EPILOGUE
+
+# local_stop: conn_end_input's and conn_stop's end for a connection of flint's own agent (in their frame, rbx
+#   the connection): it is stopping; on_close(CN_E_EXIT) comes at the next tick (acplocal_tick)
+local_stop:
+    mov dword ptr [rbx + CN_state], CN_STOPPING
+    mov rdi, rbx
+    call acplocal_stop
+    EPILOGUE
+
+# conn_open_local(conn) -> eax 1, or 0 with CN_err CN_E_GUARD: a connection without a child, to flint's own
+#   agent (acp_local.s): what is written to it goes to acplocal_write, and its answers come as lines through
+#   CN_on_line at the tick, as a program's would. The caller sets CN_on_line, CN_on_close and CN_ctx before.
+#   It is not among the open connections (no pipes to watch, nothing to reap, not counted by the cap).
+FN conn_open_local
+    PROLOGUE
+    mov rbx, rdi
+    cmp dword ptr [rbx + CN_state], CN_IDLE
+    je 1f
+    mov rdi, rbx
+    call conn_close
+1:  mov dword ptr [rbx + CN_err], CN_E_GUARD
+    mov rdi, rbx
+    call acplocal_open
+    test eax, eax
+    jz 9f
+    mov dword ptr [rbx + CN_pid], 0
+    mov dword ptr [rbx + CN_fd_in], -1
+    mov dword ptr [rbx + CN_fd_out], -1
+    mov dword ptr [rbx + CN_fd_err], -1
+    mov dword ptr [rbx + CN_exit], -1
+    mov dword ptr [rbx + CN_err], CN_E_NONE
+    mov dword ptr [rbx + CN_flags], CNF_LOCAL
+    xor eax, eax
+    mov [rbx + CN_scanned], rax
+    mov [rbx + CN_wpos], rax
+    mov [rbx + CN_stop_at], rax
+    mov [rbx + CN_eof_at], rax
+    inc dword ptr [rbx + CN_gen]
+    mov dword ptr [rbx + CN_state], CN_UP
+    mov eax, 1
 9:  EPILOGUE
 
 # ---------------- the end ----------------
@@ -797,7 +849,12 @@ FN conn_break
     jz 9f
     mov [rbx + CN_err], r12d
     mov dword ptr [rbx + CN_state], CN_DEAD
+    test dword ptr [rbx + CN_flags], CNF_LOCAL
+    jz 0f
     mov rdi, rbx
+    call acplocal_gone
+    jmp 1f
+0:  mov rdi, rbx
     call drain_err              # the last of stderr explains the end; drain_err calls no one
     mov rdi, rbx
     call unwatch_close
@@ -823,7 +880,12 @@ FN conn_close
     mov rbx, rdi
     cmp dword ptr [rbx + CN_state], CN_IDLE
     je 9f
+    test dword ptr [rbx + CN_flags], CNF_LOCAL  # flint's own agent: its record goes, there is no child
+    jz 0f
     mov rdi, rbx
+    call acplocal_gone
+    jmp 1f
+0:  mov rdi, rbx
     call live
     test eax, eax
     jz 1f

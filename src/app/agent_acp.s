@@ -624,7 +624,20 @@ acp_start:
     test rax, rax
     jz .Ls_noagent
     mov [rsp + 288], rax
-    lea rdi, [rip + asb]        # the command line, split at blanks; "..." keeps them
+    mov rcx, [rax + ACA_cmd]    # flint's own agent for a local model (":local", acp_local.s): no program
+    cmp byte ptr [rcx], ':'
+    jne 0f
+    lea rax, [rip + acp_line]
+    mov [rbx + AL_cn + CN_on_line], rax
+    lea rax, [rip + acp_close]
+    mov [rbx + AL_cn + CN_on_close], rax
+    mov [rbx + AL_cn + CN_ctx], rbx
+    lea rdi, [rbx + AL_cn]
+    call conn_open_local
+    test eax, eax
+    jz .Ls_spawn
+    jmp .Ls_opened
+0:  lea rdi, [rip + asb]        # the command line, split at blanks; "..." keeps them
     call sb_clear
     mov rax, [rsp + 288]
     lea rdi, [rip + asb]
@@ -700,6 +713,7 @@ acp_start:
     call mem_free
     test r14d, r14d
     jz .Ls_spawn
+.Ls_opened:
     mov qword ptr [rbx + AL_turns], 0
     mov qword ptr [rbx + AL_out + VEC_len], 0
     mov qword ptr [rbx + AL_next], 1

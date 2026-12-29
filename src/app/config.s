@@ -177,6 +177,11 @@ cfg_file_icons: .quad .Lempty   # [ui] file_icons: flint (empty), none or OWNER/
 cfg_exclude: .quad .Ldef_exclude
 cfg_term_shell: .quad .Lempty
 cfg_term_font: .quad .Lempty
+.globl cfg_agents_term_cmd, cfg_local_url, cfg_local_model, cfg_local_key
+cfg_agents_term_cmd: .quad .Lempty  # [agents] terminal_command: typed into a terminal thread's shell (acp_term.s)
+cfg_local_url: .quad .Lempty    # [agents] local_url, local_model, local_key: a model behind an OpenAI-compatible
+cfg_local_model: .quad .Lempty  #   API (Ollama, LM Studio, llama.cpp, vLLM): the agent "local" (acp_local.s)
+cfg_local_key: .quad .Lempty
 .globl cfg_agents_font
 cfg_agents_font: .quad .Lempty  # [agents] font: the agents panel's text (agentfont.s)
 cfg_debug_font: .quad .Lempty   # [debug] font: the Debug tab's and the debug sections' text
@@ -1079,6 +1084,10 @@ g_settings:
     SETTING .Ls_agents, font, ST_STR, cfg_agents_font, 0, 0, 0, 0, "Font", "Font of the agents panel's text: an installed font or a font file's path. Empty: the interface's."
     SETTING .Ls_agents, line_height, ST_INT, cfg_agents_line_height, 100, 250, 5, 1, "Line height", "Multiple of the panel font's own line height, for the agents' replies."
     SETTING .Ls_agents, auto_ask, ST_STR, cfg_auto_ask, 0, 0, 0, 0, "Auto still asks for", "Commands holding one of these (comma-separated) are asked about even in Auto, as are files outside the project."
+    SETTING .Ls_agents, terminal_command, ST_STR, cfg_agents_term_cmd, 0, 0, 0, 0, "Terminal thread command", "Typed into a new terminal thread's shell, such as claude or codex. Empty: just the shell."
+    SETTING .Ls_agents, local_url, ST_STR, cfg_local_url, 0, 0, 0, 0, "Local model: base URL", "An OpenAI-compatible API, such as http://localhost:11434/v1 (Ollama) or http://localhost:1234/v1 (LM Studio). With a model it adds Local model to the New thread menu."
+    SETTING .Ls_agents, local_model, ST_STR, cfg_local_model, 0, 0, 0, 0, "Local model: model", "The model's name as the server knows it, such as qwen2.5-coder."
+    SETTING .Ls_agents, local_key, ST_STR, cfg_local_key, 0, 0, 0, 0, "Local model: API key", "Sent as a Bearer token when the server wants one. Empty: none."
     SETTING .Ls_agents, notify_end, ST_BOOL, cfg_notify_end, 0, 1, 1, 0, "Notify when a turn ends", "A system banner with the conversation's title and what changed; a turn that failed says so."
     SETTING .Ls_agents, notify_waiting, ST_BOOL, cfg_notify_waiting, 0, 1, 1, 0, "Notify when an agent waits for you", "A permission request or a question: a banner, with Allow once for a permission."
     SETTING .Ls_agents, notify_background_only, ST_BOOL, cfg_notify_bg, 0, 1, 1, 0, "Only while flint is in the background", "Off: banners also while flint is in front."

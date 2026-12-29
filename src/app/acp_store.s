@@ -133,6 +133,9 @@ FN acp_cfg_save
     jae 9f
     imul r13, rbx, ACA_SIZE
     add r13, [rip + acp_agents + VEC_ptr]
+    mov rax, [r13 + ACA_cmd]    # (flint's own agent is not the config's to name: local_sync)
+    cmp byte ptr [rax], ':'
+    je 2f
     mov rdi, r12
     lea rsi, [rip + .Lacp_dot]
     call sb_push_cstr
@@ -148,7 +151,7 @@ FN acp_cfg_save
     mov rdi, r12
     mov esi, 10
     call sb_push_byte
-    inc rbx
+2:  inc rbx
     jmp 1b
 9:  mov rdi, r12
     call acp_mcp_cfg_save
@@ -158,8 +161,94 @@ FN acp_cfg_save
 
 # FN acp_agent_count() -> rax
 FN acp_agent_count
+    sub rsp, 8
+    call local_sync
+    add rsp, 8
     mov rax, [rip + acp_agents + VEC_len]
     ret
+
+# FN acp_local_on() -> eax 1 when the config names a local model: [agents] local_url and local_model
+FN acp_local_on
+    xor eax, eax
+    mov rcx, [rip + cfg_local_url]
+    cmp byte ptr [rcx], 0
+    je 1f
+    mov rcx, [rip + cfg_local_model]
+    cmp byte ptr [rcx], 0
+    je 1f
+    mov eax, 1
+1:  ret
+
+# local_sync(): the agent "local" (command ":local": flint's own, acp_local.s) is among the agents while the
+#   config names a local model, after the ones it names, and not when an acp.local of the user's is there; it
+#   is never written to the config (acp_cfg_save)
+local_sync:
+    PROLOGUE
+    mov r12, -1                 # where it is
+    xor r13d, r13d              # 1: the user's own acp.local
+    xor ebx, ebx
+1:  cmp rbx, [rip + acp_agents + VEC_len]
+    jae 3f
+    imul r14, rbx, ACA_SIZE
+    add r14, [rip + acp_agents + VEC_ptr]
+    mov rax, [r14 + ACA_cmd]
+    cmp byte ptr [rax], ':'
+    jne 2f
+    mov r12, rbx
+    jmp 21f
+2:  mov rdi, [r14 + ACA_name]
+    lea rsi, [rip + acp_local_name]
+    call strcmp_eq
+    or r13d, eax
+21: inc rbx
+    jmp 1b
+3:  call acp_local_on
+    test r13d, r13d
+    jz 4f
+    xor eax, eax
+4:  test eax, eax
+    jz 6f
+    test r12, r12               # wanted
+    jns 9f
+    cmp qword ptr [rip + acp_agents + VEC_len], 32
+    jae 9f
+    lea rdi, [rip + acp_agents]
+    mov esi, ACA_SIZE
+    call vec_push
+    mov r14, rax
+    lea rdi, [rip + acp_local_name]
+    mov esi, 5
+    call mem_dup
+    mov [r14 + ACA_name], rax
+    lea rdi, [rip + .Llocal_cmd]
+    mov esi, 6
+    call mem_dup
+    mov [r14 + ACA_cmd], rax
+    jmp 9f
+6:  test r12, r12               # not wanted
+    js 9f
+    imul r14, r12, ACA_SIZE
+    add r14, [rip + acp_agents + VEC_ptr]
+    mov rdi, [r14 + ACA_name]
+    call mem_free
+    mov rdi, [r14 + ACA_cmd]
+    call mem_free
+    mov rdx, [rip + acp_agents + VEC_len]
+    dec rdx
+    mov [rip + acp_agents + VEC_len], rdx
+    sub rdx, r12
+    imul rdx, rdx, ACA_SIZE
+    mov rdi, r14
+    lea rsi, [r14 + ACA_SIZE]
+    call memmove
+    mov rax, [rip + acp_pick]   # the picked one keeps its place
+    cmp rax, r12
+    jb 9f
+    ja 7f
+    mov qword ptr [rip + acp_pick], 0
+    jmp 9f
+7:  dec qword ptr [rip + acp_pick]
+9:  EPILOGUE
 
 # FN acp_agents_stamp() -> rax a number of the agents' command lines, never 0: the lists an agent gave (its
 #   models, its commands) are kept with it, and go when the commands that start the agents change (agentcfg.s)
@@ -200,6 +289,9 @@ FN acp_agent_at
 # FN acp_agent_named(cstr) -> rax ACA* or 0
 FN acp_agent_named
     PROLOGUE
+    mov rbx, rdi
+    call local_sync
+    mov rdi, rbx
     mov r12, rdi
     xor ebx, ebx
 1:  xor eax, eax
@@ -329,6 +421,7 @@ path_set:
 FN acp_session_gone
     PROLOGUE
     mov rbx, rdi
+    call term_agent_close       # a terminal thread's shell ends with it (termview.s)
     mov r12, [rbx + AS_acp]
     test r12, r12
     jz 9f
@@ -697,6 +790,81 @@ FN acp_new
     EPILOGUE
 8:  xor eax, eax
     EPILOGUE
+
+# FN acp_term_new() -> rax AS*: a terminal thread: a thread whose agent is "terminal" (no ACP agent: acp_is_term),
+#   a UUID its id, titled with [agents] terminal_command or "Terminal"; listed at once (it needs no prompt),
+#   opened, its terminal with the keyboard. Its shell starts when it is first drawn (acp_term.s, termview.s).
+#   Locals: [rsp] the id (40 bytes)
+FN acp_term_new
+    PROLOGUE 64
+    lea rdi, [rsp]
+    call agent_uuid
+    mov r14, [rip + cfg_agents_term_cmd]
+    cmp byte ptr [r14], 0
+    jne 1f
+    lea r14, [rip + .Lterm_title]
+1:  mov rdi, r14
+    call strlen
+    mov r15, rax
+    cmp r15, 40
+    jbe 2f
+    mov r15, 40
+2:  call time_now
+    mov r9, rax
+    lea rdi, [rip + acp_term_name]
+    lea rsi, [rsp]
+    mov edx, 36
+    mov rcx, r14
+    mov r8, r15
+    call as_new
+    mov rbx, rax
+    mov rax, [rbx + AS_acp]
+    or dword ptr [rax + ACS_flags], ACSF_READ | ACSF_LISTED
+    mov dword ptr [rbx + AS_loaded], 1
+    call acp_list_save
+    call agents_ext_rows
+    mov rdi, rbx
+    call agtab_new_made
+    call cmd_focus_agents
+    mov rdi, rbx
+    call agents_index_of
+    test rax, rax
+    js 3f
+    mov rdi, rax
+    call agents_open
+3:  mov dword ptr [rip + g_focus], FOCUS_AGENT_TERM
+    mov dword ptr [rip + g_dirty], 1
+    mov rax, rbx
+    EPILOGUE
+
+# FN acp_is_term(AS*) -> eax 1 when it is a terminal thread
+FN acp_is_term
+    xor eax, eax
+    test rdi, rdi
+    jz 9f
+    cmp dword ptr [rdi + AS_kind], AG_ACP
+    jne 9f
+    mov rdi, [rdi + AS_acp]
+    test rdi, rdi
+    jz 9f
+    mov rdi, [rdi + ACS_agent]
+    test rdi, rdi
+    jz 9f
+    lea rsi, [rip + acp_term_name]
+    jmp strcmp_eq
+9:  ret
+
+# FN acp_term_ended(AS*): a terminal thread's shell exited: the thread goes, as Delete thread takes it
+FN acp_term_ended
+    push rbx
+    mov rbx, rdi
+    call acp_is_term
+    mov rdi, rbx
+    pop rbx
+    test eax, eax
+    jz 9f
+    jmp acp_delete
+9:  ret
 
 # FN acp_import(agent cstr, sid ptr, len, title ptr, len) -> rax AS* or 0: a session its agent knows and flint does
 #   not (session/list, acp_list.s): listed, opened, and its program started, which loads it (session/load or
@@ -1300,5 +1468,10 @@ FN acp_sessions_dump
 .Lv_cancelled: .asciz "cancelled"
 .Lv_error: .asciz "error"
 .Linterrupted: .asciz "Interrupted"
+.Lterm_title: .asciz "Terminal"
+.Llocal_cmd: .asciz ":local"
+.globl acp_term_name, acp_local_name
+acp_term_name: .asciz "terminal"
+acp_local_name: .asciz "local"
 .Ld_agent: .asciz "agent "
 .Ld_session: .asciz "session "

@@ -987,14 +987,16 @@ class PickerTest(AcpCase):
         self.assertEqual(self.command('print-acp-pick').splitlines()[0], 'agents=0 pick=-')
         self.command('acp-pick menu')
         menu = self.menu()
-        self.assertEqual(menu, ['ADD AN AGENT', 'Gemini CLI', 'Goose', 'More agents\u2026', 'Custom command\u2026', '-',
-                                'Agent settings'])
+        self.assertEqual(menu, ['START A THREAD WITH', 'Terminal', '-',     # (a terminal thread needs no agent)
+                                'ADD AN AGENT', 'Gemini CLI', 'Goose', 'Local model\u2026', 'More agents\u2026',
+                                'Custom command\u2026', '-', 'Agent settings'])
         self.command('key Escape')
 
     def test_no_agent_here_offers_more_agents_alone(self):
         self.start(agents='', env={'PATH': '/usr/bin:/bin'})
         self.command('acp-pick menu')
-        self.assertEqual(self.menu(), ['More agents\u2026', 'Custom command\u2026', '-', 'Agent settings'])
+        self.assertEqual(self.menu(), ['START A THREAD WITH', 'Terminal', '-', 'Local model\u2026',
+                                       'More agents\u2026', 'Custom command\u2026', '-', 'Agent settings'])
         self.command('key Escape')
         self.command('key Escape')
         self.command('acp-pick preset opencode')        # into the config, picked, a thread of it opens
