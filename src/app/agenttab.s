@@ -1165,6 +1165,11 @@ at_any_waiting:
 #   min x (a narrow bar keeps its room for the cursor's label). Locals: [rsp] x, +4 y, +8 h, +12 w, +16 the text's
 #   width, +20 UB bits, +24 the dot, +28 min x
 FN agents_status_item
+    cmp dword ptr [rip + cfg_ai], 0     # [ai] enabled off: no item
+    jne 77f
+    mov eax, edi
+    ret
+77:
     PROLOGUE 48
     mov [rsp], edi
     mov [rsp + 4], esi

@@ -208,6 +208,11 @@ leave:
 FN agview_set
     PROLOGUE
     mov eax, edi
+    test eax, eax
+    jz 77f
+    cmp dword ptr [rip + cfg_ai], 0     # [ai] enabled off: no Agents view
+    je 9f
+77:
     cmp eax, [rip + g_agview]
     je 9f
     test eax, eax
@@ -238,9 +243,32 @@ FN agview_set
 8:  mov dword ptr [rip + g_dirty], 1
 9:  EPILOGUE
 
+# ai_off_tabs(): the conversation tabs close
+ai_off_tabs:
+    PROLOGUE
+    mov rbx, [rip + g_tabs + VEC_len]
+1:  test rbx, rbx
+    jz 9f
+    dec rbx
+    imul rax, rbx, TAB_SIZE
+    add rax, [rip + g_tabs + VEC_ptr]
+    cmp qword ptr [rax + TAB_kind], TAB_AGENT
+    jne 1b
+    mov rdi, rbx
+    call app_close_tab_now
+    jmp 1b
+9:  EPILOGUE
+
 # FN agview_frame()
 FN agview_frame
     PROLOGUE
+    cmp dword ptr [rip + cfg_ai], 0     # [ai] enabled off: the view and the conversation tabs go
+    jne 77f
+    xor edi, edi
+    call agview_set
+    call ai_off_tabs
+    EPILOGUE
+77:
     cmp dword ptr [rip + av_started], 0
     jne 1f
     mov dword ptr [rip + av_started], 1

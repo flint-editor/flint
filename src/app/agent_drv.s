@@ -123,6 +123,8 @@ g_drv_hold_ms: .long HOLD_MS
 # FN agent_drv_for_kind(kind) -> rax the built-in driver of that kind when it is available, or 0
 FN agent_drv_for_kind
     xor eax, eax
+    cmp dword ptr [rip + cfg_ai], 0     # [ai] enabled off: no driver, so no conversation starts or goes on
+    je 1f
     cmp edi, AG_ACP             # an ACP agent's: when the config names one ([agents] acp.NAME, acp_store.s)
     jne 2f
     push rbx
@@ -165,6 +167,8 @@ FN agent_drv_of
     xor eax, eax
     test rdi, rdi
     jz 9f
+    cmp dword ptr [rip + cfg_ai], 0
+    je 9f
     mov ecx, [rdi + AS_kind]
     cmp ecx, AS_KIND_EXT
     jne 1f

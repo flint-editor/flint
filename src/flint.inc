@@ -570,6 +570,17 @@ ENDSTRUCT INI_SIZE
 .endm
 
 # ---- settings schema ----
+.equ AI_AGENT, 1                # [git] commit_ai: the default agent writes the commit message (commit_ai.s)
+.equ AI_EXT, 2                  # and from here an extension (scmext.s)
+# acp_once.s: a request to the default agent with no thread
+.equ ONS_COMMIT, 0              # the commit message's draft
+.equ ONS_GHOST, 1               # the editor's inline suggestion
+.equ ONS_COUNT, 2
+.equ OS_IDLE, 0
+.equ OS_DOWNLOAD, 1             # the agent's program is being downloaded
+.equ OS_RUN, 2
+.equ OS_DONE, 3
+.equ OS_FAILED, 4
 .equ ST_BOOL, 0
 .equ ST_INT, 1
 .equ ST_STR, 2

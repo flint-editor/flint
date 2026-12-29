@@ -852,29 +852,20 @@ It stays quick on large repositories: the Linux kernel's history (1.5M commits, 
 
 Git support is on by default; `enabled = false` under `[git]` in the config, or the Git switch in Settings, turns it off.
 
-#### Commit message AI
+#### Commit message drafts
 
-In Settings under Git, choose one **Commit message AI** provider: **Off** (the default), **Claude Code**, **Codex**, or **Local (Ollama)**. With a provider enabled, the work tree's commit controls include a sparkle **Generate** button. Click it to draft a message, edit the result, then commit as usual. Click **Cancel** beside the message input to stop. Generation never commits or stages files. If your draft, repository, selected provider, or changes move while it runs, flint keeps your draft.
+The work tree's commit controls include a sparkle **Draft** button. Click it to draft a message from the changes, edit the result, then commit as usual; the button is **Stop** while the draft is written. Drafting never commits or stages files. Staged changes take priority; with nothing staged, the draft covers the tracked and untracked changes that **Commit All** would take. The diff is bounded to 16000 bytes.
 
-Claude Code and Codex use their installed CLI and saved subscription sign-in. Install the relevant CLI and run `claude auth login` or `codex login` in the terminal first. flint checks the authentication mode and rejects API-key sign-in. It uses `claude -p` or `codex exec`, with tools restricted, in a temporary directory. Recent CLI versions are required. These requests use your subscription allowance and are subject to its limits; they are not unlimited free calls. The diff is sent to the selected provider only when you request generation. There is no automatic fallback to another provider.
+The message is written by the **default agent**: the agent `default_agent` names under `[ai]` (`claude` as shipped), one of the agents of the agents panel (`[agents] acp.NAME`). flint asks it in a session of its own that is no thread of the panel, with the diff and an instruction to answer with the message alone and to use no tools. An agent whose program is not on this machine is downloaded first, as a new thread would; one that is not signed in says so under the message, with **Open Agents** beside it to sign in there.
 
-For local generation, select **Local (Ollama)** and click **Download** beside **Local model files**. flint finds existing Ollama installations and reuses local model files. When needed, it downloads a private Ollama runtime and the default `qwen2.5-coder:1.5b` model (about 1 GB). No administrator access or separate harness installation is needed. Setup requires an internet connection, enough free disk space for the runtime and model, and sufficient memory to run the model. The status shows the selected model, runtime bytes received, and model-file download percentages and MiB. Verification is shown separately. Click **Cancel** to stop; retry **Download** to reuse completed model files. Once the model is installed, the same button becomes **Delete**. It asks for confirmation naming the model, then removes it through Ollama and returns to **Download**. This can affect other apps using that model; Ollama and other models remain installed. A different local Ollama model can be entered in **Local model**, then prepared using the same button.
-
-The bundled helper runs an owned Ollama server for each model check, download, deletion, or generation, bound to loopback with remote models blocked. It stops that server afterward and leaves an existing Ollama service alone. Model files remain available for later runs. Runtime downloads come from the official Ollama release, pinned to `v0.13.5` for portable gzip/ZIP archives, and are checked against its SHA-256 manifest. Private runtimes live under `$XDG_DATA_HOME/flint/ai` (or `~/.local/share/flint/ai`) on Linux/macOS, and `%LOCALAPPDATA%\flint\ai` on Windows. The harness is embedded in flint on all three platforms.
-
-Detection, setup and generation run in background processes. Opening Settings or changing the provider or model refreshes the cached status automatically. **Git: Check AI Provider** in the command palette can also refresh it. Errors and cancellation preserve the current message. Staged changes take priority; with nothing staged, generation includes the tracked and untracked changes that **Commit All** would include. A temporary index leaves the real staging area unchanged. Binary contents are omitted, and the diff sent to the model is bounded, so large changes may need a manual summary. Temporary prompts and responses are removed when the helper exits normally or is cancelled gracefully.
+The line under the message says how the draft is going, then who drafted it with **Undo**, which puts back what the field held before. A draft never replaces a message you edited while it was written. Errors and Stop keep the current message.
 
 ```ini
 [git]
-commit_ai = off
-commit_model = qwen2.5-coder:1.5b
+commit_ai = agent
 ```
 
-An installed extension that writes commit messages is listed after these, by its name. Generate then starts it if needed and sends it the same bounded diff (staged changes, or what **Commit All** would take) and the branch; its answer fills the message box under the same rules, and **Cancel** withdraws the request. The extension needs no access to your files for this: flint sends the diff only when you click Generate.
-
-`commit_ai` accepts `off`, `claude`, `codex`, `ollama`, or `ext:OWNER/NAME` for an extension. **Git: Generate Commit Message**, **Git: Check AI Provider**, **Git: Download Local Model**, **Git: Delete Local Model**, and **Git: Cancel AI Operation** are also available in the command palette.
-
-CLI references: [Codex noninteractive mode](https://learn.chatgpt.com/docs/non-interactive-mode), [Codex authentication](https://learn.chatgpt.com/docs/auth), [Claude Code CLI](https://code.claude.com/docs/en/cli-reference), and [Ollama](https://docs.ollama.com/quickstart).
+`commit_ai` accepts `agent` (the default), `off`, or `ext:OWNER/NAME` for an installed extension that writes commit messages, listed in Settings by its name. Draft then starts the extension if needed and sends it the same bounded diff and the branch; its answer fills the message box under the same rules. The extension needs no access to your files for this: flint sends the diff only when you click Draft. **Git: Generate Commit Message**, **Git: Cancel Commit Message Draft** and **Git: Undo Commit Message Draft** are also in the command palette.
 
 ### Remote hosts
 
@@ -1062,14 +1053,65 @@ resting on a hint shows its tooltip; a click on a part that has a command runs i
 definition it names; a double click writes the hint into the text when it offers that (a type, for
 example). `inlay_hints = false` under `[editor]` (**Inlay hints** in Settings) turns them off.
 
+### Autocomplete
+
+The completion list opens by itself in two ways. In a file a language server (or another completion
+extension) serves, it opens only after a trigger: `.` as shipped. Typing a word opens nothing there,
+and the list shows the server's items alone; typing on after the trigger narrows it. In a file
+nothing serves, the list opens as you type a word, with the words of the file. Ctrl+Space opens it
+at any time.
+
+```ini
+[editor]
+autocomplete = true
+complete_triggers = .
+complete_language_triggers = Rust: . ::, C++: . -> ::
+```
+
+`complete_triggers` is a space separated list of the texts that open the list; the word `server`
+in it brings back the server's own triggers and the list as a word is typed.
+`complete_language_triggers` gives a language its own list. `autocomplete = false`
+(**Autocomplete** in Settings) stops the list, and the parameter help, from opening by themselves
+anywhere, with a server or without, and Ctrl+Space does nothing; Ctrl+Shift+Space still shows the
+parameter help.
+
 ### Inline suggestions
 
-An extension (an AI assistant or a language server) can suggest what comes next as you type: the
-suggestion appears after the cursor in a muted color, its further lines below. Tab takes it,
-Ctrl+Right takes its next word, Escape or moving the cursor dismisses it, and typing what it shows
-keeps the rest. Alt+\ (Trigger Inline Completion) asks for one now. `inline_complete = false`
-under `[editor]` (**Inline suggestions** in Settings) stops asking as you type;
+A suggestion of what comes next appears after the cursor in a muted color, its further lines below.
+Tab takes it, Ctrl+Right takes its next word, Escape or moving the cursor dismisses it, and typing
+what it shows keeps the rest. Alt+\ (Trigger Inline Completion) asks for one now.
+
+An extension (an AI assistant or a language server) can suggest as you type: `inline_complete =
+false` under `[editor]` (**Inline suggestions** in Settings) stops asking it as you type;
 `inline_complete_delay` is the pause after typing, in milliseconds.
+
+Where no extension suggests, the default agent can (see [AI](#ai)). It is off as shipped:
+`inline_suggestions = true` under `[ai]` turns it on. After a typing pause (`suggest_delay`, 400 ms)
+flint sends the agent the text around the cursor and shows its answer; `suggest = asked` asks only
+with Alt+\. Typing on or moving the cursor withdraws the request, so an answer never lands on other
+text, and nothing is asked or shown while the completion list is open. The status bar says
+"is suggesting..." while the agent is asked. Each suggestion is a request to the agent: it takes a
+second or more and counts against your plan with that agent.
+
+### AI
+
+```ini
+[ai]
+enabled = true
+default_agent = claude
+inline_suggestions = false
+suggest = pause
+suggest_delay = 400
+```
+
+`default_agent` names the agent that drafts commit messages and suggests code: a name of the agents
+panel (`acp.NAME` under `[agents]`); when no agent has that name, the first one is used.
+
+`enabled = false` (**Enable AI** in Settings) takes everything AI out of flint: the agents panel,
+the Agents view and its switcher, their buttons and status item, every Agents command (in the
+palette and on its keys), commit message drafts, inline suggestions from the agent, and every AI
+setting but this switch. No agent's program starts, and the ones running end when it is turned off.
+Autocomplete and an extension's inline suggestions are not AI features of flint and stay.
 
 ### Colors
 
@@ -1419,7 +1461,7 @@ some lines, a file at an older commit, and flint's diff view of two commits. fli
 so a folder opened from a `flint://` link stays paused for them too until you trust it. An
 extension can also give the base the gutter marks compare a file with, for files outside git
 (another version control system, or "compare with" modes), and write commit messages (see
-Commit message AI).
+Commit message drafts).
 
 An extension for another version control system (the first-party Mercurial extension, for
 example) adds its own section to the sidebar: a status line such as the branch, a message box

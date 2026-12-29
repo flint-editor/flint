@@ -3142,6 +3142,7 @@ timeout_fns:
     .quad save_timeout
     .quad uproc_timeout
     .quad agent_conn_timeout    # agents: connections to their programs (agent_conn.s)
+    .quad acp_once_timeout      # a request to the default agent with no thread (acp_once.s)
     .quad agent_drv_timeout     # agents: sessions flint drives (agent_drv.s)
     .quad filelist_timeout      # phase 4 task 7: the mention menu's file list and query (filelist.s)
     .quad termproto_timeout     # tasks: terminal output waiting for its budget (termproto.s)
@@ -3207,6 +3208,7 @@ FN app_tick
     call agimg_tick             # agents: a picture to open, thumbnails to make (agentimg.s)
     call uproc_tick
     call agent_conn_tick        # agents: connections to their programs (agent_conn.s)
+    call acp_once_tick          # a request to the default agent with no thread (acp_once.s)
     call agent_drv_tick         # agents: sessions flint drives: starts that waited (agent_drv.s)
     call filelist_tick          # phase 4 task 7: the mention menu's file list and query (filelist.s)
     call term_tick
@@ -4387,6 +4389,8 @@ FN titlebar_draw
     add esi, [rsp + 12]
     call project_menu_open
 44: # the view's switcher, right of the project's name: Agents | IDE (agview.s), when it has room
+    cmp dword ptr [rip + cfg_ai], 0
+    je 45f
     mov edi, 120
     call sc
     mov ecx, [rsp + 36]
@@ -4521,6 +4525,8 @@ FN titlebar_draw
     mov ecx, [rsp + 48]
     call extbar_buttons
     mov r12d, eax
+    cmp dword ptr [rip + cfg_ai], 0     # [ai] enabled off: no agents button
+    je 81f
     sub r12d, r13d
     sub r12d, [rsp + 48]
     mov edi, ID_TOG_AGENTS
@@ -5758,6 +5764,10 @@ FN statusbar_draw
     mov edi, eax
     mov esi, [rsp + 4]
     mov edx, [rsp + 12]
+    call ghost_status_item      # "Claude Agent is suggesting..." while the agent is asked (ghost.s)
+    mov edi, eax
+    mov esi, [rsp + 4]
+    mov edx, [rsp + 12]
     mov ecx, [rsp + 8]
     call ext_status_draw        # the extensions' status items, left of that
     mov [rsp + 20], eax
@@ -6258,6 +6268,12 @@ FN welcome_draw
 1:  mov r13, [rbx]
     test r13, r13
     jz 9f
+    lea rax, [rip + cmd_toggle_agents]  # the last row, the agents panel's: not with [ai] enabled off
+    cmp [rbx + 16], rax
+    jne 10f
+    cmp dword ptr [rip + cfg_ai], 0
+    je 9f
+10:
     M r14d, MI_32
     # row: label right-aligned to the center, keys left-aligned after it
     mov eax, [rsp + 8]
@@ -7672,7 +7688,10 @@ FN app_sync_panels
     test dword ptr [rip + panels_hidden], 2
     jz 2f
     xor eax, eax
-2:  mov [rip + g_show_agents], eax
+2:  cmp dword ptr [rip + cfg_ai], 0     # [ai] enabled off: no agents panel
+    jne 21f
+    xor eax, eax
+21: mov [rip + g_show_agents], eax
     mov dword ptr [rip + g_dirty], 1
     ret
 
@@ -7757,9 +7776,6 @@ FN cmd_settings
     call app_activate_tab
 4:  mov dword ptr [rip + g_focus], FOCUS_SETTINGS
     call settings_focus
-    cmp dword ptr [rip + cfg_commit_ai], 0
-    je 5f
-    call cmd_ai_detect
 5:  EPILOGUE
 
 FN cmd_open_config

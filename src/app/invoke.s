@@ -49,6 +49,50 @@ co_opts: .zero EXT_CAP * VEC_SIZE
 
 .text
 
+# FN cmd_ai_only(CMD*) -> eax 1 for a built-in command of the agents or of another AI feature: with
+#   [ai] enabled off the palette leaves it out and it does nothing
+FN cmd_ai_only
+    PROLOGUE
+    xor eax, eax
+    lea rcx, [rip + g_commands]
+    cmp rdi, rcx
+    jb 9f
+    lea rcx, [rip + g_commands_end]
+    cmp rdi, rcx
+    jae 9f
+    mov rbx, [rdi + CMD_name]
+    lea r12, [rip + ai_cmds]
+1:  mov rsi, [r12]
+    test rsi, rsi
+    jz 8f
+    mov rdi, rbx
+2:  mov al, [rsi]
+    test al, al
+    jz 7f
+    cmp al, [rdi]
+    jne 3f
+    inc rsi
+    inc rdi
+    jmp 2b
+3:  add r12, 8
+    jmp 1b
+7:  mov eax, 1
+    EPILOGUE
+8:  xor eax, eax
+9:  EPILOGUE
+
+.section .rodata
+.p2align 3
+ai_cmds: .quad .Lai1, .Lai2, .Lai3, .Lai4, .Lai5, .Lai6, .Lai7, 0     # the starts of their names
+.Lai1: .asciz "agents_"
+.Lai2: .asciz "toggle_agents"
+.Lai3: .asciz "focus_agents"
+.Lai4: .asciz "acp_registry"
+.Lai5: .asciz "ai_cancel"
+.Lai6: .asciz "git_generate_message"
+.Lai7: .asciz "git_undo_draft"
+.text
+
 # FN cmd_invoke(cmd*, from, body, len, doc id): run the command as invoked from INV_* with that
 # body (ARGS of a key binding, TARGET and args of a menu item, a reference's ARGS) about that
 # document (0: the active one). Built-in commands ignore what they do not use.
@@ -57,6 +101,20 @@ FN cmd_invoke
     cmp rcx, INV_BODY_MAX       # a body no extension may be given: nothing runs
     ja 9f
     mov rbx, rdi
+    cmp dword ptr [rip + cfg_ai], 0     # [ai] enabled off: a command of the agents or of another AI feature
+    jne 77f                             #   does nothing
+    mov r12d, esi
+    mov r13, rdx
+    mov r14, rcx
+    mov r15, r8
+    call cmd_ai_only
+    test eax, eax
+    jnz 9f
+    mov esi, r12d
+    mov rdx, r13
+    mov rcx, r14
+    mov r8, r15
+77:
     mov [rip + g_invoke + INV_from], esi
     mov [rip + g_invoke + INV_body], rdx
     mov [rip + g_invoke + INV_len], rcx

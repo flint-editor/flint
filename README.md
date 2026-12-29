@@ -62,8 +62,7 @@ Every version tag (`vX.Y.Z`) publishes a release, and installs update to the lat
 - **Built-in terminal:** 24-bit color, mouse, scrollback and full-screen programs; Cmd/Ctrl+click opens
   links and files. Opening another folder moves idle shells there.
 - **Git:** changed lines in the gutter, status in tabs and the explorer, diffs, a graph of every branch's
-  history, stage / commit / pull / push, and optional commit messages drafted by Claude, Codex or a local
-  Ollama model.
+  history, stage / commit / pull / push, and commit messages drafted by your default agent.
 - **Agents panel:** talk to any coding agent that speaks the Agent Client Protocol (Claude Code, Codex,
   OpenCode, …): Markdown replies, permission cards, comments from the editor, one diff of everything the
   agent changed, and MCP servers from your config. Sessions of agents you run in the terminal show up too.

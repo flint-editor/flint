@@ -229,7 +229,36 @@ FN setting_applied
 # setting_shown(SET*) -> 1 if its row is on the page: Theme without Follow system dark mode, the dark
 # and light mode's themes with it
 setting_shown:
+    cmp dword ptr [rip + cfg_ai], 0     # [ai] enabled off: of everything AI only that switch shows
+    jne 77f
     mov rax, [rdi + SET_ptr]
+    mov rdx, [rdi + SET_sec]
+    cmp dword ptr [rdx], 0x6e656761     # "agen": [agents]
+    je 76f
+    cmp dword ptr [rdx], 0x75616c63     # "clau": [claude]
+    je 76f
+    lea rcx, [rip + cfg_commit_ai]
+    cmp rax, rcx
+    je 76f
+    lea rcx, [rip + cfg_agents]         # [ui] agents_panel
+    cmp rax, rcx
+    je 76f
+    lea rcx, [rip + cfg_agview]         # [ui] agents_view
+    cmp rax, rcx
+    je 76f
+    lea rcx, [rip + cfg_agents_w]       # [ui] agents_width
+    cmp rax, rcx
+    je 76f
+    cmp word ptr [rdx], 0x6961          # "ai"
+    jne 77f
+    cmp byte ptr [rdx + 2], 0
+    jne 77f
+    lea rcx, [rip + cfg_ai]
+    cmp rax, rcx
+    je 77f
+76: xor eax, eax
+    ret
+77: mov rax, [rdi + SET_ptr]
     mov ecx, [rip + cfg_follow_system]
     lea rdx, [rip + cfg_theme]
     cmp rax, rdx
@@ -449,7 +478,12 @@ FN settings_key
 
 # section_title(sec cstr) -> display name
 section_title:
-    lea rax, [rip + .Lt_updates]
+    lea rax, [rip + .Lt_ai]
+    cmp word ptr [rdi], 0x6961          # "ai"
+    jne 0f
+    cmp byte ptr [rdi + 2], 0
+    je 1f
+0:  lea rax, [rip + .Lt_updates]
     cmp word ptr [rdi], 0x7075          # "up"
     je 1f
     lea rax, [rip + .Lt_appearance]
@@ -1643,26 +1677,7 @@ settings_link:
 # action_label(setting): cached state only; no detection during drawing.
 action_label:
     lea rax, [rip + .Lcheck_now]
-    lea rcx, [rip + cmd_ai_model_files]
-    cmp [rdi + SET_ptr], rcx
-    jne 1f
-    lea rax, [rip + .Lsetup_now]
-    cmp dword ptr [rip + cfg_commit_ai], 3
-    jne 1f
-    lea rax, [rip + .Lcancel_ai]
-    cmp dword ptr [rip + g_ai_kind], 2
-    je 1f
-    lea rax, [rip + .Ldeleting_model]
-    cmp dword ptr [rip + g_ai_kind], 4
-    je 1f
-    lea rax, [rip + .Lchecking_model]
-    cmp dword ptr [rip + g_ai_kind], 1
-    je 1f
-    lea rax, [rip + .Ldelete_model]
-    cmp dword ptr [rip + g_ai_model_ready], 1
-    je 1f
-    lea rax, [rip + .Lsetup_now]
-1:  ret
+    ret
 
 # font_row(setting) -> eax 1 for a font setting: its row has the installed fonts' button (fontpick.s)
 font_row:
@@ -1777,6 +1792,7 @@ FN ui_text_v_fit
 .Lt_editor: .asciz "Editor"
 .Lt_files: .asciz "Files"
 .Lt_agents: .asciz "Agents"
+.Lt_ai: .asciz "AI"
 .Lt_terminal: .asciz "Terminal"
 .Lt_testing: .asciz "Testing"
 .Lt_git: .asciz "Git"
@@ -1793,8 +1809,3 @@ FN ui_text_v_fit
 .data
 set_edit: .long -1
 
-.Lsetup_now: .asciz "Download"
-.Ldelete_model: .asciz "Delete"
-.Ldeleting_model: .asciz "Deleting..."
-.Lchecking_model: .asciz "Checking..."
-.Lcancel_ai: .asciz "Cancel"

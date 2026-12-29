@@ -11,6 +11,7 @@
 .equ ID_SCM_AI, ID_SCM + 6
 .equ ID_SCM_RESET, ID_SCM + 7
 .equ ID_SCM_TITLE, ID_SCM + 8           # extensions' header buttons (menu_scm_title_buttons): 8 .. 12
+.equ ID_SCM_NOTE, ID_SCM + 13           # the link of the line under the message (Undo, Open Agents)
 .equ ID_SCM_GROUP, ID_SCM + 0x10        # + group * 4 + button
 .equ ID_SCM_FILE, ID_SCM + 0x100        # + file * 4 + button
 .equ MAX_LINES, 10                      # of the message shown at once
@@ -57,6 +58,8 @@
 .bss
 .p2align 3
 ai_draft: .zero SB_SIZE
+ai_result: .zero SB_SIZE                # the message as it was drafted: its line shows while the field holds it
+ai_by: .zero 96                         # "Drafted by Claude Agent"
 tf_msg: .zero TF_SIZE                   # the commit message
 list: .zero VEC_SIZE                    # GF of the status by group
 xlist: .zero VEC_SIZE                   # expand_folders builds the list in it, then they swap
@@ -451,7 +454,7 @@ FN cmd_git_generate_message
     jz 1f
     call ai_cancel_generation
     jmp 9f
-1:  cmp dword ptr [rip + cfg_commit_ai], 0
+1:  cmp dword ptr [rip + g_ai_commit], 0
     jne 2f
     lea rdi, [rip + .Lai_off]
     call app_toast
@@ -486,10 +489,208 @@ FN scm_ai_result
     mov rsi, r12
     mov rdx, r13
     call tf_set
+    lea rdi, [rip + ai_result]
+    call sb_clear
+    lea rdi, [rip + ai_result]
+    mov rsi, r12
+    mov rdx, r13
+    call sb_push
+    # who drafted it: the default agent by its title, or an extension
+    lea rsi, [rip + .Lai_by_ext]
+    cmp dword ptr [rip + cfg_commit_ai], AI_EXT
+    jae 2f
+    call acp_once_title
+    mov rsi, rax
+2:  lea rdi, [rip + ai_by]
+    lea rdx, [rip + .Lai_by]
+3:  mov al, [rdx]
+    test al, al
+    jz 4f
+    mov [rdi], al
+    inc rdi
+    inc rdx
+    jmp 3b
+4:  mov ecx, 80
+5:  mov al, [rsi]
+    test al, al
+    jz 6f
+    mov [rdi], al
+    inc rdi
+    inc rsi
+    dec ecx
+    jnz 5b
+6:  mov byte ptr [rdi], 0
+    mov dword ptr [rip + g_ai_note], 2
     mov dword ptr [rip + g_dirty], 1
     jmp 9f
-1:  lea rdi, [rip + .Lai_edited]
+1:  mov dword ptr [rip + g_ai_note], 0
+    lea rdi, [rip + .Lai_edited]
     call app_toast
+9:  EPILOGUE
+
+# ai_note() -> rax cstr or 0, edx its link (0 none, 1 Undo, 2 Open Agents), ecx 1 for an error: the
+#   line under the message: how the draft is going, who drafted what the field holds, or why not
+ai_note:
+    push rbx
+    cmp dword ptr [rip + g_ai_commit], 0
+    je 8f
+    call ai_generating
+    test eax, eax
+    jz 1f
+    lea rax, [rip + g_ai_desc]
+    xor edx, edx
+    xor ecx, ecx
+    pop rbx
+    ret
+1:  mov ebx, [rip + g_ai_note]
+    cmp ebx, 2
+    jne 2f
+    lea rdi, [rip + tf_msg]
+    call tf_text
+    mov rdi, rax
+    mov rsi, rdx
+    mov rdx, [rip + ai_result + SB_ptr]
+    mov rcx, [rip + ai_result + SB_len]
+    call str_eq
+    test eax, eax
+    jz 8f
+    lea rax, [rip + ai_by]
+    mov edx, 1
+    xor ecx, ecx
+    pop rbx
+    ret
+2:  cmp ebx, 3
+    jb 8f
+    xor edx, edx
+    cmp ebx, 3
+    jne 3f
+    mov edx, 2
+3:  lea rax, [rip + g_ai_desc]
+    mov ecx, 1
+    pop rbx
+    ret
+8:  xor eax, eax
+    xor edx, edx
+    xor ecx, ecx
+    pop rbx
+    ret
+
+# note_link(kind) -> rax cstr
+note_link:
+    lea rax, [rip + .Lai_undo]
+    cmp edi, 1
+    je 1f
+    lea rax, [rip + .Lai_agents]
+1:  ret
+
+# draw_ai_note(y) -> eax the height it took (0 without a line): the line of ai_note, its link after it
+draw_ai_note:
+    PROLOGUE 48
+    mov r13d, edi
+    call ai_note
+    test rax, rax
+    jz 9f
+    mov r12, rax
+    mov [rsp], edx
+    mov [rsp + 4], ecx
+    xor r15d, r15d              # the link's width
+    test edx, edx
+    jz 1f
+    mov edi, edx
+    call note_link
+    mov rbx, rax
+    mov rdi, rbx
+    call strlen
+    mov r14, rax
+    lea rdi, [rip + g_face_small]
+    mov rsi, rbx
+    mov rdx, r14
+    call text_width
+    mov r15d, eax
+    add r15d, [rip + g_mt + 4*MI_8]
+1:  mov rdi, r12
+    call strlen
+    lea rdi, [rip + g_face_small]
+    mov rsi, r12
+    mov rdx, rax
+    mov ecx, [rip + in_w]
+    sub ecx, r15d
+    call text_fit
+    mov [rsp + 8], rax
+    lea rdi, [rip + g_face_small]
+    mov rsi, r12
+    mov rdx, rax
+    call text_width
+    mov [rsp + 16], eax
+    COLOR eax, T_MUTED
+    cmp dword ptr [rsp + 4], 0
+    je 2f
+    COLOR eax, T_ERROR
+2:  mov r9, [rsp + 8]
+    push rax
+    push rax
+    lea rdi, [rip + g_face_small]
+    mov esi, [rip + in_x]
+    mov edx, r13d
+    M ecx, MI_20
+    mov r8, r12
+    call ui_text_v
+    add rsp, 16
+    cmp dword ptr [rsp], 0
+    je 8f
+    mov eax, [rip + in_x]
+    add eax, [rsp + 16]
+    add eax, [rip + g_mt + 4*MI_8]
+    mov [rsp + 20], eax
+    mov edi, ID_SCM_NOTE
+    mov esi, eax
+    mov edx, r13d
+    mov ecx, r15d
+    M r8d, MI_20
+    call ui_btn
+    mov [rsp + 24], eax
+    test eax, UB_HOVER
+    jz 3f
+    call ui_hand
+3:  COLOR eax, T_ACCENT
+    push rax
+    push rax
+    lea rdi, [rip + g_face_small]
+    mov esi, [rsp + 20 + 16]
+    mov edx, r13d
+    M ecx, MI_20
+    mov r8, rbx
+    mov r9, r14
+    call ui_text_v
+    add rsp, 16
+    test dword ptr [rsp + 24], UB_CLICK
+    jz 8f
+    cmp dword ptr [rsp], 1
+    jne 4f
+    lea rdi, [rip + tf_msg]     # Undo: what the field held before the draft
+    mov rsi, [rip + ai_draft + SB_ptr]
+    mov rdx, [rip + ai_draft + SB_len]
+    call tf_set
+    mov dword ptr [rip + g_ai_note], 0
+    mov dword ptr [rip + g_dirty], 1
+    jmp 8f
+4:  call cmd_focus_agents
+8:  mov eax, [rip + g_mt + 4*MI_20]
+    add eax, [rip + g_mt + 4*MI_4]
+9:  EPILOGUE
+
+# FN scm_ai_undo(): the draft's Undo, for the keys and tests
+FN cmd_git_undo_draft
+    PROLOGUE
+    call ai_note
+    cmp edx, 1
+    jne 9f
+    lea rdi, [rip + tf_msg]
+    mov rsi, [rip + ai_draft + SB_ptr]
+    mov rdx, [rip + ai_draft + SB_len]
+    call tf_set
+    mov dword ptr [rip + g_ai_note], 0
+    mov dword ptr [rip + g_dirty], 1
 9:  EPILOGUE
 
 # ai_width() -> eax: the Generate button's width, room for its wider label (Generate or Cancel) and
@@ -547,7 +748,7 @@ draw_ai:
     mov r9d, IC_SPARK
     test r14d, r14d
     jz 2f
-    mov r9d, IC_CLOSE
+    mov r9d, IC_STOP
 2:  call draw_button
     test eax, eax
     jz 9f
@@ -1548,7 +1749,7 @@ FN scm_draw
     # unless that would leave the message narrower than the button: then it goes under the message.
     mov esi, [rip + in_w]
     mov dword ptr [rip + ai_row], 0
-    cmp dword ptr [rip + cfg_commit_ai], 0
+    cmp dword ptr [rip + g_ai_commit], 0
     je 20f
     call ai_width
     mov esi, [rip + in_w]
@@ -1587,7 +1788,7 @@ FN scm_draw
     mov dword ptr [rip + g_focus], FOCUS_SCM
     mov dword ptr [rsp], 0
 3:  # Generate shares the message row and stays at its top as the draft grows.
-    cmp dword ptr [rip + cfg_commit_ai], 0
+    cmp dword ptr [rip + g_ai_commit], 0
     je 31f
     cmp dword ptr [rip + ai_row], 0
     jne 30f
@@ -1605,6 +1806,10 @@ FN scm_draw
     add ebx, [rip + g_mt + 4*MI_8]
     add ebx, [rip + g_mt + 4*MI_32]
 31: add r13d, ebx
+    mov edi, r13d               # how the draft went, under the message
+    add edi, [rip + g_mt + 4*MI_4]
+    call draw_ai_note
+    add r13d, eax
     add r13d, [rip + g_mt + 4*MI_8]
     # Commit, Sync Changes or Publish Branch
     mov edi, r13d
@@ -2827,7 +3032,29 @@ FN scm_dump
 3:  mov rdi, rbx
     mov esi, 10
     call sb_push_byte
-4:  cmp byte ptr [rip + err], 0
+4:  call ai_note
+    test rax, rax
+    jz 41f
+    mov r12, rax
+    mov r14d, edx
+    mov rdi, rbx
+    lea rsi, [rip + .Ld_note]
+    call sb_push_cstr
+    mov rdi, rbx
+    mov rsi, r12
+    call sb_push_cstr
+    test r14d, r14d
+    jz 40f
+    lea rsi, [rip + .Ld_undo]
+    cmp r14d, 1
+    je 42f
+    lea rsi, [rip + .Ld_agents]
+42: mov rdi, rbx
+    call sb_push_cstr
+40: mov rdi, rbx
+    mov esi, 10
+    call sb_push_byte
+41: cmp byte ptr [rip + err], 0
     je 5f
     mov rdi, rbx
     lea rsi, [rip + .Ld_error]
@@ -3087,7 +3314,14 @@ seq_discard_all: .byte S_CHECKOUT_ALL, S_CLEAN_ALL, 0
 seq_clean_all: .byte S_CLEAN_ALL, 0
 seq_reset_all: .byte S_RESET_HARD, S_CLEAN_ALL, 0
 
-.Lai_label: .asciz "Generate"
-.Lai_cancel: .asciz "Cancel"
-.Lai_off: .asciz "Choose a commit message AI provider in Settings first."
+.Lai_label: .asciz "Draft"
+.Lai_cancel: .asciz "Stop"
+.Lai_off: .asciz "Commit message drafts are off in Settings."
+.Lai_by: .asciz "Drafted by "
+.Lai_by_ext: .asciz "an extension"
+.Lai_undo: .asciz "Undo"
+.Lai_agents: .asciz "Open Agents"
+.Ld_note: .asciz "draft-note="
+.Ld_undo: .asciz " [Undo]"
+.Ld_agents: .asciz " [Open Agents]"
 .Lai_edited: .asciz "Your draft changed while generating, so it was kept."

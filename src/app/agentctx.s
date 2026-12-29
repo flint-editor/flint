@@ -1070,6 +1070,11 @@ FN agctx_mention
 
 # FN agctx_chat_on() -> eax 1 when a built-in driver takes prompts in this window (the panel can have a box)
 FN agctx_chat_on
+    xor eax, eax
+    cmp dword ptr [rip + cfg_ai], 0
+    jne 77f
+    ret
+77:
     sub rsp, 8
     call agent_drv_default      # the driver that starts conversations (0: none takes prompts)
     add rsp, 8
@@ -1353,7 +1358,13 @@ FN agctx_add_explorer
 #   chat off (no built-in driver takes prompts)
 FN agctx_cmd_hidden
     PROLOGUE
-    mov rbx, [rdi + CMD_fn]
+    mov rbx, rdi
+    cmp dword ptr [rip + cfg_ai], 0     # [ai] enabled off: no command of the agents or of another AI feature
+    jne 77f
+    call cmd_ai_only
+    test eax, eax
+    jnz 9f
+77: mov rbx, [rbx + CMD_fn]
     xor eax, eax
     lea rcx, [rip + cmd_agents_insert_mention]
     cmp rbx, rcx
