@@ -34,11 +34,13 @@ class LocalCase(acp.AcpCase):
         command = [str(acp.PYTHON), str(SERVER), '--port-file', str(port_file), '--log', str(self.server_log)]
         if key:
             command += ['--key', key]
-        self.server = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        deadline = time.monotonic() + 10
+        errors = self.work / 'openai.err'
+        with open(errors, 'wb') as err:
+            self.server = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=err)
+        deadline = time.monotonic() + 30
         while not port_file.exists():
-            if time.monotonic() > deadline:
-                self.fail('the fake server did not start')
+            if time.monotonic() > deadline or self.server.poll() is not None:
+                self.fail('the fake server did not start: ' + errors.read_text(errors='replace'))
             time.sleep(0.01)
         return f'http://127.0.0.1:{port_file.read_text()}/v1'
 

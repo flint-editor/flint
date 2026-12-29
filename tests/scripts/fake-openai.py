@@ -23,9 +23,20 @@ import argparse
 import json
 import sys
 import time
+import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 args = None
+
+
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def server_bind(self):
+        # HTTPServer's own asks the resolver for this host's name, which takes many seconds on some
+        # machines (macOS CI): the name is not needed
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -109,8 +120,7 @@ def main():
     parser.add_argument('--log')
     parser.add_argument('--key')
     args = parser.parse_args()
-    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-    server.daemon_threads = True
+    server = Server(('127.0.0.1', 0), Handler)
     with open(args.port_file + '.tmp', 'w', encoding='utf-8') as out:
         out.write(str(server.server_address[1]))
     import os

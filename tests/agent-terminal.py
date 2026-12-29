@@ -16,6 +16,18 @@ import acp  # noqa: E402  (the harness: AcpCase)
 class TerminalCase(acp.AcpCase):
     BASE = acp.AcpCase.BASE + '[terminal]\nshell = /bin/sh\n'
 
+    def tearDown(self):
+        self.stop()
+        deadline = time.monotonic() + 10            # a shell that is leaving may still write its history
+        while True:                                 #   file into the home folder (the test's own)
+            try:
+                self.tmp.cleanup()
+                return
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.1)
+
     def term(self):
         return self.command('print-acp-term')
 
