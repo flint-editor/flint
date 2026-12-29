@@ -27,6 +27,17 @@
 .equ ID_HC_AREA, 0x6c5000       # the card's text (selecting it)
 .equ ID_HC_LINKS, 0x6c6000      # + n: its links
 .equ ID_HC_COPY, 0x6c5001       # a card with diagnostics: their Copy button
+.equ ID_HC_BACK, 0x6c5002       # the header's Back and Go to Definition buttons
+.equ ID_HC_GOTO, 0x6c5003
+.equ ID_HC_CRUMB, 0x6c5010      # + level: a name of the trail
+.equ HC_LINES, 200              # lines of an answer (name, at, link)
+.equ HC_LINKS, 64               # links of a card
+.equ HC_DEPTH, 16               # cards followed into
+.equ HCA_BACK, 1                # what a click in the card asked for (done after it is drawn)
+.equ HCA_GOTO, 2
+.equ HCA_LEVEL, 0x10            # + level
+.equ HCA_LINK, 0x100            # + link, HCA_OPEN to open its definition instead
+.equ HCA_OPEN, 0x1000
 .equ HCS_EXT, 1
 .equ HCS_DIAG, 2
 .equ HCS_DECO, 3
@@ -37,6 +48,15 @@ STRUCT
 F HCR_ext, 8
 F HCR_id, 8
 ENDSTRUCT HCR_SIZE
+
+# a card followed into (hover-links)
+STRUCT
+F HCL_ext, 8
+F HCL_meta, 8                   # its lines, owned
+F HCL_mlen, 8
+F HCL_text, 8                   # its text, owned, normalized
+F HCL_len, 8
+ENDSTRUCT HCL_SIZE
 
 # a provider's section
 STRUCT
@@ -81,6 +101,22 @@ hc_gen: .quad 0                 # changes when the sections do
 hc_md: .quad 0                  # the card's document (markdown.s), made from hc_src
 hc_bytes: .quad 0
 hc_rect: .zero 16
+hc_depth: .long 0               # cards followed into from the hover itself (hover-links)
+hc_pin: .long 0                 # a card followed into stays without the pointer on it
+hc_fgoto: .long 0               # the follow asked opens the definition instead of a card
+hc_hh: .long 0                  # its header's height (0 without one)
+hc_act: .long 0                 # HCA_*: what a click asked for
+hc_hen: .long 0                 # hbtn: the button can be pressed
+hc_fext: .quad 0                # the hover-follow out: its extension (0 none) and token
+hc_ftoklen: .quad 0
+hc_ftok: .zero 64
+hc_m0: .quad 0                  # the hover's own lines (owned), from the best ranked provider that sent any
+hc_m0len: .quad 0
+hc_m0ext: .quad 0
+hc_m0rank: .quad 0
+hc_tm: .quad 0                  # take_answer: the lines of the answer being read
+hc_tmlen: .quad 0
+hc_lv: .zero VEC_SIZE           # HCL
 hc_reqs: .zero VEC_SIZE         # HCR
 hc_secs: .zero VEC_SIZE         # HCX, in rank order
 hc_src: .zero SB_SIZE           # the card's Markdown, and the next frame's (re-parsed when it differs)
@@ -145,6 +181,7 @@ close:
     PROLOGUE
     call withdraw_all
     call free_secs
+    call free_levels
     mov dword ptr [rip + hc_state], 0
     mov dword ptr [rip + hc_focus], 0
     mov dword ptr [rip + hc_scroll], 0
@@ -429,6 +466,19 @@ take_answer:
     sub r13, r12                # the text
     cmp r13, HC_TEXT_MAX
     ja 8f
+    mov qword ptr [rip + hc_tm], 0      # hover-links: its lines, at the text's start
+    mov qword ptr [rip + hc_tmlen], 0
+    mov rdi, rbx
+    mov esi, FEAT_HOVER_LINKS
+    call ext_feature
+    test eax, eax
+    jz 14f
+    mov rdi, r12
+    mov rsi, r13
+    call split_lines
+    mov r12, rax
+    mov r13, rdx
+14:
     # the range, when it is one in the text as asked
     lea rax, [rip + lf_tmp4]
     mov ecx, [rax]
@@ -544,7 +594,26 @@ take_answer:
     mov [rax + HCX_rank], r14
     mov [rax + HCX_text], r12
     mov [rax + HCX_len], r13
-    inc qword ptr [rip + hc_gen]
+    cmp qword ptr [rip + hc_tmlen], 0   # its lines: the best ranked provider's are the card's
+    je 72f
+    cmp qword ptr [rip + hc_m0], 0
+    je 71f
+    cmp r14, [rip + hc_m0rank]
+    jae 72f
+    mov rdi, [rip + hc_m0]
+    call mem_free
+71: mov rdi, [rip + hc_tmlen]
+    call mem_alloc
+    mov [rip + hc_m0], rax
+    mov rdi, rax
+    mov rsi, [rip + hc_tm]
+    mov rdx, [rip + hc_tmlen]
+    call memcpy
+    mov rax, [rip + hc_tmlen]
+    mov [rip + hc_m0len], rax
+    mov [rip + hc_m0ext], rbx
+    mov [rip + hc_m0rank], r14
+72: inc qword ptr [rip + hc_gen]
 9:  mov eax, 1
     EPILOGUE
 8:  xor eax, eax
@@ -692,6 +761,8 @@ FN hovercard_tick
     je 1f
 0:  call close
 1:  # the pointer came to rest somewhere new
+    cmp dword ptr [rip + hc_pin], 0
+    jne 3f
     mov rbx, [rip + g_hover_doc]
     test rbx, rbx
     jz 3f
@@ -861,6 +932,7 @@ FN hovercard_covers
 FN hovercard_ext_gone
     PROLOGUE
     mov rbx, rdi
+    call links_ext_gone
     xor r12d, r12d
 1:  cmp r12, [rip + hc_reqs + VEC_len]
     jae 3f
@@ -1209,10 +1281,23 @@ strchr_byte:
 # 0 when there is nothing to show
 build:
     PROLOGUE
-    call compose
+    cmp dword ptr [rip + hc_depth], 0
+    je 0f
+    lea rdi, [rip + hc_new]     # a card followed into: its text alone
+    call sb_clear
+    mov eax, [rip + hc_depth]
+    dec eax
+    imul rax, rax, HCL_SIZE
+    add rax, [rip + hc_lv + VEC_ptr]
+    lea rdi, [rip + hc_new]
+    mov rsi, [rax + HCL_text]
+    mov rdx, [rax + HCL_len]
+    call sb_push
+    jmp 77f
+0:  call compose
     cmp qword ptr [rip + hc_nparts], 0
     je 8f
-    mov rdi, [rip + hc_md]
+77: mov rdi, [rip + hc_md]
     test rdi, rdi
     jz 1f
     mov rdx, [rip + hc_new + SB_len]
@@ -1243,11 +1328,937 @@ build:
     call md_set_flat
     mov rdi, [rip + hc_md]      # their lines wrap: the card grows downward, nothing is cut
     call md_set_code_wrap
+    mov rdi, [rip + hc_md]      # and they are their lines alone: no language and Copy row, no empty line
+    call md_set_plain_code
+    mov rdi, [rip + hc_md]      # and are [editor] hover_line_height apart
+    mov esi, [rip + cfg_hover_line_height]
+    sub esi, 100
+    call md_set_lead
+    call add_links              # hover-links: the words of its code that open another card
     mov dword ptr [rip + hc_mmax], 0    # a new document: measure it again
 7:  mov eax, 1
     EPILOGUE
 8:  xor eax, eax
     EPILOGUE
+
+
+# ---------------- hover-links: cards followed into ----------------
+# With hover-links agreed a hover-query answer's text, and a hover-card request's body, may start
+# with lines between "<!--flint-hover" and "-->", each alone on a line: "name TEXT" the card's name
+# in the trail, "at LINE COL PATH" where what it shows is defined, "link K TOKEN NAME" the K-th
+# word NAME of its code opens another card: flint sends "0 hover-follow TOKEN" and the extension
+# asks "ID hover-card TOKEN LEN" with that card.
+
+# split_lines(text, len) -> rax, rdx the text after its lines; hc_tm, hc_tmlen the lines (0 none)
+split_lines:
+    PROLOGUE
+    mov rbx, rdi
+    mov r12, rsi
+    mov qword ptr [rip + hc_tm], 0
+    mov qword ptr [rip + hc_tmlen], 0
+    cmp r12, 20
+    jb 8f
+    lea rsi, [rip + .Lhl_open]
+    mov edx, 16
+    call mem_eq
+    test eax, eax
+    jz 8f
+    lea r13, [rbx + 16]
+    mov r14, r13
+    lea r15, [rbx + r12]
+1:  mov rax, r15
+    sub rax, r14
+    cmp rax, 4
+    jb 8f
+    cmp dword ptr [r14], 0x0a3e2d2d     # "-->" LF
+    je 3f
+2:  cmp r14, r15
+    jae 8f
+    cmp byte ptr [r14], 10
+    lea r14, [r14 + 1]
+    jne 2b
+    jmp 1b
+3:  mov rax, r14
+    sub rax, r13
+    cmp rax, 16384
+    ja 4f
+    mov [rip + hc_tm], r13
+    mov [rip + hc_tmlen], rax
+4:  lea rax, [r14 + 4]
+    mov rdx, r15
+    sub rdx, rax
+    EPILOGUE
+8:  mov rax, rbx
+    mov rdx, r12
+    EPILOGUE
+
+# meta_of(level) -> rax its lines, rdx their length, rcx its provider (level 0: the hover itself)
+meta_of:
+    test edi, edi
+    jnz 1f
+    mov rax, [rip + hc_m0]
+    mov rdx, [rip + hc_m0len]
+    mov rcx, [rip + hc_m0ext]
+    ret
+1:  lea eax, [rdi - 1]
+    imul rax, rax, HCL_SIZE
+    add rax, [rip + hc_lv + VEC_ptr]
+    mov rcx, [rax + HCL_ext]
+    mov rdx, [rax + HCL_mlen]
+    mov rax, [rax + HCL_meta]
+    ret
+
+# meta_line(lines, len, word cstr, n) -> eax 1 at the n-th (from 0) line that starts with the word:
+#   ps_ptr after it, ps_lend at the line's end
+meta_line:
+    PROLOGUE
+    mov r12, rdx
+    mov r13d, ecx
+    test rdi, rdi
+    jz 8f
+    mov [rip + ps_ptr], rdi
+    add rsi, rdi
+    mov [rip + ps_end], rsi
+    mov rdi, r12
+    call strlen
+    mov r14, rax
+1:  call ps_line
+    test eax, eax
+    jz 8f
+    mov rbx, [rip + ps_lend]
+    call ps_word
+    cmp rdx, r14
+    jne 2f
+    mov rdi, rax
+    mov rsi, r12
+    mov rdx, r14
+    call mem_eq
+    test eax, eax
+    jz 2f
+    test r13d, r13d
+    jz 7f
+    dec r13d
+2:  lea rax, [rbx + 1]
+    mov [rip + ps_ptr], rax
+    jmp 1b
+7:  mov eax, 1
+    EPILOGUE
+8:  xor eax, eax
+    EPILOGUE
+
+# crumb_name(level) -> rax, rdx its name in the trail
+crumb_name:
+    PROLOGUE
+    call meta_of
+    mov rdi, rax
+    mov rsi, rdx
+    lea rdx, [rip + .Lm_name]
+    xor ecx, ecx
+    call meta_line
+    test eax, eax
+    jz 1f
+    mov rax, [rip + ps_ptr]
+    mov rdx, [rip + ps_lend]
+    sub rdx, rax
+    jbe 1f
+    EPILOGUE
+1:  lea rax, [rip + .Lm_none]
+    mov edx, 3
+    EPILOGUE
+
+# free_levels(): no card followed into, no lines, nothing asked
+free_levels:
+    PROLOGUE
+    xor ebx, ebx
+1:  cmp rbx, [rip + hc_lv + VEC_len]
+    jae 2f
+    imul r12, rbx, HCL_SIZE
+    add r12, [rip + hc_lv + VEC_ptr]
+    inc rbx
+    mov rdi, [r12 + HCL_meta]
+    call mem_free
+    mov rdi, [r12 + HCL_text]
+    call mem_free
+    jmp 1b
+2:  mov qword ptr [rip + hc_lv + VEC_len], 0
+    mov dword ptr [rip + hc_depth], 0
+    mov dword ptr [rip + hc_pin], 0
+    mov dword ptr [rip + hc_act], 0
+    mov dword ptr [rip + hc_hh], 0
+    mov rdi, [rip + hc_m0]
+    call mem_free
+    mov qword ptr [rip + hc_m0], 0
+    mov qword ptr [rip + hc_m0len], 0
+    mov qword ptr [rip + hc_fext], 0
+    EPILOGUE
+
+# links_ext_gone(rbx ext): its cards and lines go (the hover's own texts stay)
+links_ext_gone:
+    cmp rbx, [rip + hc_fext]
+    jne 1f
+    mov qword ptr [rip + hc_fext], 0
+1:  cmp qword ptr [rip + hc_lv + VEC_len], 0
+    jne 2f
+    cmp rbx, [rip + hc_m0ext]
+    jne 9f
+    cmp qword ptr [rip + hc_m0], 0
+    je 9f
+2:  push rbx
+    call free_levels
+    pop rbx
+    inc qword ptr [rip + hc_gen]
+    mov qword ptr [rip + hc_src + SB_len], 0
+9:  ret
+
+# add_links(): the shown card's "link" lines as word links of its document, targets "flint-hover:N"
+add_links:
+    PROLOGUE
+    xor ebx, ebx
+1:  mov edi, [rip + hc_depth]
+    call meta_of
+    mov rdi, rax
+    mov rsi, rdx
+    lea rdx, [rip + .Lm_link]
+    mov ecx, ebx
+    call meta_line
+    test eax, eax
+    jz 9f
+    call ps_num
+    test edx, edx
+    jz 8f
+    mov r12, rax
+    call ps_word
+    test rdx, rdx
+    jz 8f
+    call ps_word
+    test rdx, rdx
+    jz 8f
+    mov r13, rax
+    mov r14, rdx
+    lea rdi, [rip + hc_buf]
+    call sb_clear
+    lea rdi, [rip + hc_buf]
+    lea rsi, [rip + .Lhl]
+    call sb_push_cstr
+    lea rdi, [rip + hc_buf]
+    mov rsi, rbx
+    call sb_push_u64
+    mov rdi, [rip + hc_md]
+    mov rsi, r13
+    mov edx, r14d
+    mov ecx, r12d
+    mov r8, [rip + hc_buf + SB_ptr]
+    mov r9, [rip + hc_buf + SB_len]
+    call md_word_link
+8:  inc ebx
+    cmp ebx, HC_LINKS
+    jb 1b
+9:  EPILOGUE
+
+# link_click(i): a link of the card's document was clicked: a word link asks for its card (with
+#   ctrl or cmd: for its definition), any other is followed as before
+link_click:
+    PROLOGUE
+    mov ebx, edi
+    mov rdi, [rip + hc_md]
+    mov esi, ebx
+    call md_link
+    cmp rdx, 13
+    jb 5f
+    mov r12, rax
+    mov r13, rdx
+    mov rdi, rax
+    lea rsi, [rip + .Lhl]
+    mov edx, 12
+    call mem_eq
+    test eax, eax
+    jz 5f
+    lea rdi, [r12 + 12]
+    lea rsi, [r13 - 12]
+    call parse_u64
+    cmp rax, HC_LINKS
+    jae 9f
+    add eax, HCA_LINK
+    test dword ptr [rip + g_mods], MOD_CTRL | MOD_SUPER
+    jz 1f
+    or eax, HCA_OPEN
+1:  mov [rip + hc_act], eax
+    jmp 9f
+5:  mov rdi, [rip + hc_md]
+    mov esi, ebx
+    call md_open_link
+9:  EPILOGUE
+
+# do_act(): what a click in the card asked for, once the card is drawn
+do_act:
+    mov eax, [rip + hc_act]
+    test eax, eax
+    jz 9f
+    mov dword ptr [rip + hc_act], 0
+    cmp dword ptr [rip + hc_state], 2
+    jne 9f
+    cmp eax, HCA_BACK
+    je back
+    cmp eax, HCA_GOTO
+    je goto_cur
+    cmp eax, HCA_LINK
+    jae 1f
+    lea edi, [rax - HCA_LEVEL]
+    jmp to_level
+1:  mov esi, eax
+    shr esi, 12
+    and esi, 1
+    lea edi, [rax - HCA_LINK]
+    and edi, 0xff
+    jmp follow
+9:  ret
+
+# back(): the card before this one; to_level(n): the trail's card n
+back:
+    mov edi, [rip + hc_depth]
+    test edi, edi
+    jz 9f
+    dec edi
+to_level:
+    cmp edi, [rip + hc_depth]
+    jae 9f
+    mov [rip + hc_depth], edi
+    mov dword ptr [rip + hc_scroll], 0
+    mov dword ptr [rip + hc_hscroll], 0
+    mov dword ptr [rip + g_dirty], 1
+9:  ret
+
+# follow(n, open): tell the shown card's provider its link n was chosen: "0 hover-follow TOKEN".
+#   The card stays from now without the pointer, and has the keyboard
+follow:
+    PROLOGUE 16
+    mov ebx, edi
+    mov [rsp], esi
+    mov edi, [rip + hc_depth]
+    call meta_of
+    mov r12, rcx
+    mov rdi, rax
+    mov rsi, rdx
+    lea rdx, [rip + .Lm_link]
+    mov ecx, ebx
+    call meta_line
+    test eax, eax
+    jz 9f
+    call ps_num
+    call ps_word
+    test rdx, rdx
+    jz 9f
+    cmp rdx, 64
+    ja 9f
+    mov r13, rax
+    mov r14, rdx
+    lea rdi, [rip + hc_ftok]
+    mov rsi, r13
+    mov rdx, r14
+    call memcpy
+    mov [rip + hc_ftoklen], r14
+    mov [rip + hc_fext], r12
+    mov eax, [rsp]
+    mov [rip + hc_fgoto], eax
+    lea rdi, [rip + hc_buf]
+    call sb_clear
+    lea rdi, [rip + hc_buf]
+    lea rsi, [rip + .Lv_follow]
+    call sb_push_cstr
+    lea rdi, [rip + hc_buf]
+    mov rsi, r13
+    mov rdx, r14
+    call sb_push
+    lea rdi, [rip + hc_buf]
+    mov esi, 10
+    call sb_push_byte
+    mov rdi, r12
+    mov rsi, [rip + hc_buf + SB_ptr]
+    mov rdx, [rip + hc_buf + SB_len]
+    call ext_send
+    mov dword ptr [rip + hc_pin], 1
+    mov dword ptr [rip + hc_focus], 1
+9:  EPILOGUE
+
+# FN hovercard_h_card(): ID hover-card TOKEN LEN + a card (feature hover-links): the card the
+#   link last chosen opens; one for any other token is taken and dropped
+FN hovercard_h_card
+    PROLOGUE
+    call extproto_cur
+    mov rbx, rax
+    mov rdi, rbx
+    mov esi, FEAT_HOVER_LINKS
+    call ext_feature
+    test eax, eax
+    jz 7f
+    call extproto_nfields
+    cmp rax, 4
+    jne 8f
+    mov edi, 2
+    call extproto_field_at
+    mov r12, rax
+    mov r13, rdx
+    call extproto_body
+    mov r14, rax
+    mov r15, rdx
+    cmp rbx, [rip + hc_fext]
+    jne 5f
+    cmp r13, [rip + hc_ftoklen]
+    jne 5f
+    mov rdi, r12
+    lea rsi, [rip + hc_ftok]
+    mov rdx, r13
+    call mem_eq
+    test eax, eax
+    jz 5f
+    mov qword ptr [rip + hc_fext], 0
+    cmp dword ptr [rip + hc_state], 2
+    jne 5f
+    mov rdi, rbx
+    mov rsi, r14
+    mov rdx, r15
+    call take_follow
+    mov dword ptr [rip + g_dirty], 1
+5:  call extproto_req_id
+    mov rdi, rax
+    call extproto_ok
+    EPILOGUE
+7:  call extproto_req_id
+    mov rdi, rax
+    lea rsi, [rip + .Le_card_unknown]
+    call extproto_error
+    EPILOGUE
+8:  call extproto_req_id
+    mov rdi, rax
+    lea rsi, [rip + .Le_card_syntax]
+    call extproto_error
+    EPILOGUE
+
+# take_follow(ext, body, len): a card, its lines first: the next card of the trail (the cards
+#   after the shown one go), or with hc_fgoto the editor at its "at" line
+take_follow:
+    PROLOGUE 16
+    mov rbx, rdi
+    mov rdi, rsi
+    mov rsi, rdx
+    call split_lines
+    mov r14, rax
+    mov r15, rdx
+    mov r13, [rip + hc_tm]
+    mov rax, [rip + hc_tmlen]
+    mov [rsp], rax
+    cmp r15, HC_TEXT_MAX
+    ja 9f
+    cmp dword ptr [rip + hc_fgoto], 0
+    je 3f
+    mov rdi, r13
+    mov rsi, [rsp]
+    call goto_meta
+    jmp 9f
+3:  test r15, r15
+    jz 9f
+    mov eax, [rip + hc_depth]   # the cards after the shown one go
+4:  cmp rax, [rip + hc_lv + VEC_len]
+    jae 5f
+    mov rcx, [rip + hc_lv + VEC_len]
+    dec rcx
+    mov [rip + hc_lv + VEC_len], rcx
+    imul r12, rcx, HCL_SIZE
+    add r12, [rip + hc_lv + VEC_ptr]
+    mov rdi, [r12 + HCL_meta]
+    call mem_free
+    mov rdi, [r12 + HCL_text]
+    call mem_free
+    mov eax, [rip + hc_depth]
+    jmp 4b
+5:  cmp rax, HC_DEPTH
+    jae 9f
+    mov rdi, r14
+    mov rsi, r15
+    call normalize
+    cmp qword ptr [rip + hc_buf + SB_len], 0
+    je 9f
+    lea rdi, [rip + hc_lv]
+    mov esi, HCL_SIZE
+    call vec_push
+    mov r12, rax
+    mov [r12 + HCL_ext], rbx
+    mov rdi, [rsp]
+    mov [r12 + HCL_mlen], rdi
+    inc rdi
+    call mem_alloc
+    mov [r12 + HCL_meta], rax
+    mov rdi, rax
+    mov rsi, r13
+    mov rdx, [r12 + HCL_mlen]
+    call memcpy
+    mov rdi, [rip + hc_buf + SB_len]
+    mov [r12 + HCL_len], rdi
+    call mem_alloc
+    mov [r12 + HCL_text], rax
+    mov rdi, rax
+    mov rsi, [rip + hc_buf + SB_ptr]
+    mov rdx, [r12 + HCL_len]
+    call memcpy
+    inc dword ptr [rip + hc_depth]
+    mov dword ptr [rip + hc_scroll], 0
+    mov dword ptr [rip + hc_hscroll], 0
+    inc qword ptr [rip + hc_gen]
+9:  EPILOGUE
+
+# goto_cur() -> eax 1 when the editor went where the shown card's "at" line says (the card closes)
+goto_cur:
+    mov edi, [rip + hc_depth]
+    call meta_of
+    mov rdi, rax
+    mov rsi, rdx
+# goto_meta(lines, len) -> eax 1 when the editor went to their "at LINE COL PATH"
+goto_meta:
+    PROLOGUE
+    lea rdx, [rip + .Lm_at]
+    xor ecx, ecx
+    call meta_line
+    test eax, eax
+    jz 8f
+    call ps_num
+    test edx, edx
+    jz 8f
+    mov r12, rax
+    call ps_num
+    test edx, edx
+    jz 8f
+    mov r13, rax
+    mov r14, [rip + ps_ptr]
+    mov r15, [rip + ps_lend]
+    sub r15, r14
+    jbe 8f
+    cmp r15, 4000
+    ja 8f
+    lea rdi, [rip + hc_buf]
+    call sb_clear
+    lea rdi, [rip + hc_buf]
+    mov rsi, r14
+    mov rdx, r15
+    call sb_push
+    lea rdi, [rip + hc_buf]
+    xor esi, esi
+    call sb_push_byte
+    call close
+    mov rdi, [rip + hc_buf + SB_ptr]
+    call lf_open_path
+    test rax, rax
+    jz 8f
+    mov rbx, rax
+    mov rdi, rbx
+    mov esi, r12d
+    mov edx, r13d
+    call lf_pos_near
+    mov [rbx + DOC_anchor], rax
+    mov [rbx + DOC_cur], rax
+    mov dword ptr [rip + g_focus], FOCUS_EDITOR
+    call ed_touch
+    mov dword ptr [rip + g_dirty], 1
+    mov eax, 1
+    EPILOGUE
+8:  xor eax, eax
+    EPILOGUE
+
+# head_h() -> eax the header's height, kept in hc_hh: a card followed into, or a hover whose
+#   lines name it, has one
+head_h:
+    PROLOGUE
+    xor ebx, ebx
+    cmp dword ptr [rip + hc_depth], 0
+    jne 1f
+    mov rdi, [rip + hc_m0]
+    mov rsi, [rip + hc_m0len]
+    lea rdx, [rip + .Lm_name]
+    xor ecx, ecx
+    call meta_line
+    test eax, eax
+    jz 2f
+1:  mov ebx, [rip + g_face_small + FACE_lineh]
+    add ebx, [rip + g_mt + 4*MI_8]
+    add ebx, [rip + g_mt + 4*MI_4]
+2:  mov [rip + hc_hh], ebx
+    mov eax, ebx
+    EPILOGUE
+
+# head_w() -> eax the text width a card needs for its header (0 without one)
+head_w:
+    PROLOGUE
+    xor eax, eax
+    cmp dword ptr [rip + hc_hh], 0
+    je 9f
+    xor ebx, ebx
+    xor r12d, r12d
+1:  mov edi, ebx
+    call crumb_name
+    lea rdi, [rip + g_face_small]
+    mov rsi, rax
+    call text_width
+    add r12d, eax
+    inc ebx
+    cmp ebx, [rip + hc_depth]
+    jbe 1b
+    lea rdi, [rip + g_face_small]
+    lea rsi, [rip + .Lm_sep]
+    mov edx, 5
+    call text_width
+    imul eax, [rip + hc_depth]
+    add eax, r12d
+    mov ecx, [rip + hc_hh]
+    lea eax, [rax + rcx*2]
+    add eax, [rip + g_mt + 4*MI_8]
+9:  EPILOGUE
+
+# hbtn(id, x, y, size, icon, tip cstr) -> eax 1 when clicked: a square icon button of the header
+#   (hc_hen 0: drawn dim, never pressed)
+hbtn:
+    PROLOGUE 32
+    mov ebx, esi
+    mov r12d, edx
+    mov r13d, ecx
+    mov [rsp], edi
+    mov [rsp + 4], r8d
+    mov [rsp + 8], r9
+    xor r14d, r14d
+    cmp dword ptr [rip + hc_hen], 0
+    je 2f
+    mov esi, ebx
+    mov edx, r12d
+    mov ecx, r13d
+    mov r8d, r13d
+    call ui_btn
+    mov r14d, eax
+    test eax, UB_HOVER
+    jz 1f
+    mov dword ptr [rip + g_cursor], CUR_POINTER
+1:  test r14d, UB_HOVER | UB_HELD
+    jz 2f
+    mov edi, ebx
+    mov esi, r12d
+    mov edx, r13d
+    mov ecx, r13d
+    M r8d, MI_3
+    COLOR r9d, T_HOVER
+    test r14d, UB_HELD
+    jz 11f
+    COLOR r9d, T_ACTIVE
+11: call gfx_round_rect
+2:  mov edi, [rsp + 4]
+    mov esi, ebx
+    mov edx, r12d
+    mov ecx, r13d
+    mov r8d, r13d
+    COLOR r9d, T_BORDER
+    cmp dword ptr [rip + hc_hen], 0
+    je 3f
+    COLOR r9d, T_MUTED
+    test r14d, UB_HOVER
+    jz 3f
+    COLOR r9d, T_FG
+3:  call ui_icon_center
+    cmp dword ptr [rip + hc_hen], 0
+    je 4f
+    mov edi, [rsp]
+    mov esi, ebx
+    lea edx, [r12 + r13]
+    mov ecx, r13d
+    mov r8d, r14d
+    mov r9, [rsp + 8]
+    call tip_note_text
+4:  xor eax, eax
+    test r14d, UB_CLICK
+    setnz al
+    EPILOGUE
+
+# head_draw(x, y, w): the card's header: Back, the trail (a name before the last goes back to its
+#   card), Go to Definition where the card says where that is, a rule under it
+head_draw:
+    PROLOGUE 48
+    cmp dword ptr [rip + hc_hh], 0
+    je 9f
+    mov [rsp], edi
+    mov [rsp + 4], esi
+    mov [rsp + 8], edx
+    mov eax, [rip + hc_hh]
+    sub eax, [rip + g_mt + 4*MI_4]
+    mov [rsp + 12], eax         # a button's side
+    mov eax, [rip + hc_hh]      # the text's baseline
+    sub eax, [rip + g_face_small + FACE_lineh]
+    sar eax, 1
+    add eax, [rip + g_face_small + FACE_ascent]
+    add eax, [rsp + 4]
+    mov [rsp + 16], eax
+    mov eax, [rip + hc_depth]
+    mov [rip + hc_hen], eax
+    mov edi, ID_HC_BACK
+    mov esi, [rsp]
+    add esi, [rip + g_mt + 4*MI_4]
+    mov edx, [rsp + 4]
+    add edx, [rip + g_mt + 4*MI_2]
+    mov ecx, [rsp + 12]
+    mov r8d, IC_BACK
+    lea r9, [rip + .Ltip_back]
+    call hbtn
+    test eax, eax
+    jz 1f
+    mov dword ptr [rip + hc_act], HCA_BACK
+1:  # the definition's button, at the right
+    mov dword ptr [rsp + 24], 0 # the room it takes
+    mov edi, [rip + hc_depth]
+    call meta_of
+    mov rdi, rax
+    mov rsi, rdx
+    lea rdx, [rip + .Lm_at]
+    xor ecx, ecx
+    call meta_line
+    test eax, eax
+    jz 2f
+    mov eax, [rsp + 12]
+    add eax, [rip + g_mt + 4*MI_4]
+    mov [rsp + 24], eax
+    mov dword ptr [rip + hc_hen], 1
+    mov edi, ID_HC_GOTO
+    mov esi, [rsp]
+    add esi, [rsp + 8]
+    sub esi, eax
+    mov edx, [rsp + 4]
+    add edx, [rip + g_mt + 4*MI_2]
+    mov ecx, [rsp + 12]
+    mov r8d, IC_FILE
+    lea r9, [rip + .Ltip_goto]
+    call hbtn
+    test eax, eax
+    jz 2f
+    mov dword ptr [rip + hc_act], HCA_GOTO
+2:  # the trail, cut to its room
+    mov r12d, [rsp]
+    add r12d, [rip + g_mt + 4*MI_8]
+    add r12d, [rsp + 12]        # x
+    mov edi, r12d
+    mov esi, [rsp + 4]
+    mov edx, [rsp]
+    add edx, [rsp + 8]
+    sub edx, [rsp + 24]
+    sub edx, r12d
+    mov ecx, [rip + hc_hh]
+    call gfx_clip_push
+    xor ebx, ebx
+3:  test ebx, ebx
+    jz 4f
+    lea rdi, [rip + g_face_small]
+    mov esi, r12d
+    mov edx, [rsp + 16]
+    lea rcx, [rip + .Lm_sep]
+    mov r8d, 5
+    COLOR r9d, T_MUTED
+    call text_draw
+    mov r12d, eax
+4:  mov edi, ebx
+    call crumb_name
+    mov r13, rax
+    mov r14, rdx
+    lea rdi, [rip + g_face_small]
+    mov rsi, r13
+    mov rdx, r14
+    call text_width
+    mov r15d, eax
+    COLOR eax, T_ACCENT         # the shown card's own name stands out
+    mov [rsp + 28], eax
+    cmp ebx, [rip + hc_depth]
+    jae 6f
+    COLOR eax, T_MUTED          # a card before the shown one: back to it
+    mov [rsp + 28], eax
+    lea edi, [rbx + ID_HC_CRUMB]
+    mov esi, r12d
+    mov edx, [rsp + 4]
+    mov ecx, r15d
+    mov r8d, [rip + hc_hh]
+    call ui_btn
+    test eax, UB_HOVER
+    jz 5f
+    mov dword ptr [rip + g_cursor], CUR_POINTER
+    COLOR ecx, T_FG
+    mov [rsp + 28], ecx
+5:  test eax, UB_CLICK
+    jz 6f
+    lea eax, [rbx + HCA_LEVEL]
+    mov [rip + hc_act], eax
+6:  lea rdi, [rip + g_face_small]
+    mov esi, r12d
+    mov edx, [rsp + 16]
+    mov rcx, r13
+    mov r8d, r14d
+    mov r9d, [rsp + 28]
+    call text_draw
+    add r12d, r15d
+    inc ebx
+    cmp ebx, [rip + hc_depth]
+    jbe 3b
+    call gfx_clip_pop
+    mov edi, [rsp]              # the rule under it
+    mov esi, [rsp + 4]
+    add esi, [rip + hc_hh]
+    mov edx, [rsp + 8]
+    M ecx, MI_1
+    COLOR r8d, T_BORDER
+    call gfx_fill
+9:  EPILOGUE
+
+# dump_levels(sb): print-hover-card: "trail: A > B" for a card with a header, "links: NAME ..."
+#   for the shown card's links, "level N: TEXT" for a card followed into (line feeds as \n)
+dump_levels:
+    PROLOGUE
+    mov r12, rdi
+    cmp dword ptr [rip + hc_state], 2
+    jne 9f
+    call head_h
+    test eax, eax
+    jz 3f
+    mov rdi, r12
+    lea rsi, [rip + .Ld_trail]
+    call sb_push_cstr
+    xor ebx, ebx
+1:  test ebx, ebx
+    jz 2f
+    mov rdi, r12
+    lea rsi, [rip + .Ld_gt]
+    call sb_push_cstr
+2:  mov edi, ebx
+    call crumb_name
+    mov rdi, r12
+    mov rsi, rax
+    call sb_push
+    inc ebx
+    cmp ebx, [rip + hc_depth]
+    jbe 1b
+    mov rdi, r12
+    mov esi, 10
+    call sb_push_byte
+3:  xor ebx, ebx                # its links
+4:  mov edi, [rip + hc_depth]
+    call meta_of
+    mov rdi, rax
+    mov rsi, rdx
+    lea rdx, [rip + .Lm_link]
+    mov ecx, ebx
+    call meta_line
+    test eax, eax
+    jz 6f
+    call ps_num
+    call ps_word
+    call ps_word
+    mov r13, rax
+    mov r14, rdx
+    mov rdi, r12
+    lea rsi, [rip + .Ld_links]
+    test ebx, ebx
+    jz 5f
+    lea rsi, [rip + .Ld_sp]
+5:  call sb_push_cstr
+    mov rdi, r12
+    mov rsi, r13
+    mov rdx, r14
+    call sb_push
+    inc ebx
+    cmp ebx, HC_LINKS
+    jb 4b
+6:  test ebx, ebx
+    jz 7f
+    mov rdi, r12
+    mov esi, 10
+    call sb_push_byte
+7:  mov ebx, [rip + hc_depth]
+    test ebx, ebx
+    jz 9f
+    mov rdi, r12
+    lea rsi, [rip + .Ld_level]
+    call sb_push_cstr
+    mov rdi, r12
+    mov esi, ebx
+    call sb_push_u64
+    mov rdi, r12
+    lea rsi, [rip + .Ld_colon]
+    call sb_push_cstr
+    dec ebx
+    imul rbx, rbx, HCL_SIZE
+    add rbx, [rip + hc_lv + VEC_ptr]
+    mov r13, [rbx + HCL_text]
+    mov r14, [rbx + HCL_len]
+    add r14, r13
+8:  cmp r13, r14
+    jae 82f
+    movzx esi, byte ptr [r13]
+    inc r13
+    cmp esi, 10
+    jne 81f
+    mov rdi, r12
+    mov esi, 92
+    call sb_push_byte
+    mov esi, 'n'
+81: mov rdi, r12
+    call sb_push_byte
+    jmp 8b
+82: mov rdi, r12
+    mov esi, 10
+    call sb_push_byte
+9:  EPILOGUE
+
+# FN hovercard_follow(name, len, open) -> eax 1 when the shown card has a link of that name and
+#   it was asked for (hover-follow in tests); hovercard_back(), hovercard_goto() -> eax
+FN hovercard_follow
+    PROLOGUE 16
+    mov r12, rdi
+    mov r13, rsi
+    mov [rsp], edx
+    cmp dword ptr [rip + hc_state], 2
+    jne 8f
+    xor ebx, ebx
+1:  mov edi, [rip + hc_depth]
+    call meta_of
+    mov rdi, rax
+    mov rsi, rdx
+    lea rdx, [rip + .Lm_link]
+    mov ecx, ebx
+    call meta_line
+    test eax, eax
+    jz 8f
+    call ps_num
+    call ps_word
+    call ps_word
+    cmp rdx, r13
+    jne 2f
+    mov rdi, rax
+    mov rsi, r12
+    mov rdx, r13
+    call mem_eq
+    test eax, eax
+    jz 2f
+    mov edi, ebx
+    mov esi, [rsp]
+    call follow
+    mov eax, 1
+    EPILOGUE
+2:  inc ebx
+    cmp ebx, HC_LINKS
+    jb 1b
+8:  xor eax, eax
+    EPILOGUE
+
+FN hovercard_back
+    cmp dword ptr [rip + hc_state], 2
+    jne 1f
+    jmp back
+1:  ret
+
+FN hovercard_goto
+    xor eax, eax
+    cmp dword ptr [rip + hc_state], 2
+    jne 1f
+    jmp goto_cur
+1:  ret
 
 # ---------------- drawing and input ----------------
 
@@ -1267,7 +2278,7 @@ FN hovercard_blocks_editor
 # Markdown laid out at most 80 columns or 60% of the window wide and half the window high; dragging
 # selects text, a link opens (http(s) in the browser, flint:// and files in flint)
 FN hovercard_draw
-    PROLOGUE 48
+    PROLOGUE 64
     cmp dword ptr [rip + hc_state], 2
     jne .Lhd_ret
     call dg_hover_card_ds       # while paused, the debugger's card of the value takes its place
@@ -1287,12 +2298,15 @@ FN hovercard_draw
     # text (the diagnostics come first)
     mov dword ptr [rsp + 44], 0
     mov dword ptr [rip + hc_copy_x], 0
+    cmp dword ptr [rip + hc_depth], 0
+    jne 10f
     cmp qword ptr [rip + hc_parts + 24], HCS_DIAG
     jne 10f
     mov eax, [rip + g_face_small + FACE_lineh]
     add eax, [rip + g_mt + 4*MI_8]
     mov [rsp + 44], eax
-10:
+10: call head_h                 # hover-links: a header with the trail over the text
+    mov [rsp + 48], eax
     # the size: the text's widest line, at most half the window high
     M ecx, MI_8
     mov eax, [rip + g_cv + CV_w]
@@ -1333,7 +2347,19 @@ FN hovercard_draw
     jbe 14f
     mov eax, [rsp + 40]
 14: mov [rip + hc_mw], eax
-12: mov [rsp + 20], eax         # the text's width
+12: push rax                    # at least as wide as its header
+    push rax
+    call head_w
+    mov ecx, eax
+    pop rax
+    pop rax
+    cmp eax, ecx
+    jge 121f
+    mov eax, ecx
+121:cmp eax, [rsp + 40]
+    jle 122f
+    mov eax, [rsp + 40]
+122:mov [rsp + 20], eax         # the text's width
     mov [rip + hc_tw], eax
     mov rdi, [rip + hc_md]
     mov esi, eax
@@ -1357,6 +2383,7 @@ FN hovercard_draw
     mov [rsp + 8], eax          # w
     mov eax, [rsp + 24]
     lea eax, [rax + rcx*2]
+    add eax, [rsp + 48]
     mov [rsp + 12], eax         # h
     xor edi, edi                # the scroll within the text
     call scroll_px
@@ -1397,7 +2424,20 @@ FN hovercard_draw
     # a pointer card stays while the pointer is on it or on its range, and 400 ms after
     cmp dword ptr [rip + hc_kind], 0
     jne 6f
-    call pointer_in
+    cmp dword ptr [rip + hc_pin], 0
+    je 50f
+    mov qword ptr [rip + hc_leave], 0   # followed into: it stays until a press outside it
+    cmp dword ptr [rip + g_pressed], 0
+    je 6f
+    mov edi, [rsp]
+    mov esi, [rsp + 4]
+    mov edx, [rsp + 8]
+    mov ecx, [rsp + 12]
+    call ui_in
+    test eax, eax
+    jnz 6f
+    jmp .Lhd_close
+50: call pointer_in
     test eax, eax
     jz 51f
     mov qword ptr [rip + hc_leave], 0
@@ -1440,6 +2480,8 @@ FN hovercard_draw
     COLOR r9d, T_BORDER
     cmp dword ptr [rip + hc_focus], 0
     je 71f
+    cmp dword ptr [rip + hc_pin], 0     # a card that was followed has the keyboard, and no ring
+    jne 71f
     COLOR r9d, T_ACCENT
 71: COLOR eax, T_POPUP
     push rax
@@ -1456,13 +2498,17 @@ FN hovercard_draw
     mov esi, [rsp + 4]
     add esi, [rip + g_mt + 4*MI_4]
     call copy_button
-72:
+72: mov edi, [rsp]
+    mov esi, [rsp + 4]
+    mov edx, [rsp + 8]
+    call head_draw
     M ecx, MI_8
     mov eax, [rsp]
     add eax, ecx
     mov [rsp + 28], eax         # the text's x, y
     mov eax, [rsp + 4]
     add eax, ecx
+    add eax, [rsp + 48]
     mov [rsp + 32], eax
     # dragging over the text selects it
     mov edi, ID_HC_AREA
@@ -1501,12 +2547,13 @@ FN hovercard_draw
     mov esi, [rsp + 36]
     test esi, esi
     js .Lhd_ret
-    mov rdi, [rip + hc_md]      # a link: flint follows it (others are left alone in a card)
-    call md_open_link
+    mov edi, esi                # a link: flint follows it (others are left alone in a card)
+    call link_click
     jmp .Lhd_ret
 .Lhd_close:
     call close
 .Lhd_ret:
+    call do_act
     EPILOGUE
 
 # pointer_in() -> eax 1 when the pointer is over the card or rests on its range
@@ -1586,7 +2633,18 @@ FN hovercard_key
     jmp 7f
 3:  cmp dword ptr [rip + hc_focus], 0
     je 5f
-    test r13d, MOD_CTRL
+    cmp r12d, KEY_BACKSPACE     # hover-links: back a card, the definition of the one shown
+    jne 301f
+    cmp dword ptr [rip + hc_depth], 0
+    je 301f
+    call back
+    jmp 7f
+301:cmp r12d, KEY_RETURN
+    jne 302f
+    call goto_cur
+    test eax, eax
+    jnz 7f
+302:test r13d, MOD_CTRL
     jz 31f
     cmp r12d, 'c'               # ctrl+c: the selected text to the clipboard
     jne 32f
@@ -1974,7 +3032,9 @@ FN hovercard_dump
     mov rdi, r12
     mov esi, 10
     call sb_push_byte
-31: call collect
+31: mov rdi, r12
+    call dump_levels
+    call collect
     xor ebx, ebx
 4:  cmp rbx, [rip + hc_nparts]
     jae 9f
@@ -2049,6 +3109,23 @@ sev_colors: .long T_ERROR, T_WARNING, T_ACCENT, T_MUTED
 .Lfour: .ascii "    "
 .Lnothing: .asciz "No hover information here"
 .Ld_none: .asciz "card=none\n"
+.Lm_name: .asciz "name"
+.Lm_at: .asciz "at"
+.Lm_link: .asciz "link"
+.Lm_none: .asciz "\342\200\246"
+.Lm_sep: .asciz " \342\200\272 "
+.Lhl: .asciz "flint-hover:"
+.Lv_follow: .asciz "0 hover-follow "
+.Lhl_open: .asciz "<!--flint-hover\n"
+.Le_card_unknown: .asciz "unknown"
+.Le_card_syntax: .asciz "syntax ID hover-card TOKEN LEN"
+.Ltip_back: .asciz "Back (Backspace)"
+.Ltip_goto: .asciz "Go to Definition (Enter)"
+.Ld_trail: .asciz "trail: "
+.Ld_gt: .asciz " > "
+.Ld_links: .asciz "links: "
+.Ld_sp: .asciz " "
+.Ld_level: .asciz "level "
 .Ld_copy: .asciz "copy="
 .Ld_selected: .asciz "selected: "
 .Ld_sideways: .asciz "sideways="
