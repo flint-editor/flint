@@ -1866,6 +1866,7 @@ ENDSTRUCT TF_SIZE
     FEATURE FEAT_PROVIDER_DEFAULT, "provider-default", 0  # flint-personal: provider-default, a formatter extension made the language's default (extproviders.s)
     FEATURE FEAT_CODE_TOOL_LANGS, "code-tool-languages", 0    # flint-personal: code-tools rows may be languages (state "language"), the page's By language table (lsppage.s)
     FEATURE FEAT_FORM_TABS, "form-tabs", 0        # flint-personal: a form's field type tabs, a strip of its options (rform.s)
+    FEATURE FEAT_HOVER_LINKS, "hover-links", 0    # flint-personal: a hover answer names words of its code that open another card; hover-follow (hovercard.s)
     FEATURE FEAT_PICTURE_MARKDOWN, "picture-markdown", 0  # flint-personal: vmd, vmdh, unmd and a picture's markdown shape, drawn by markdown.s (viewmd.s)
 .endm
 # extproto.s sets FEATURE_NAMES and expands the list again as its name table
@@ -2066,6 +2067,7 @@ ENDSTRUCT GR_SIZE
 .equ GF_USER, 256           # from ~/.config/flint/syntax: its language keys win over extensions'
 .equ GF_COLON_SET, 512      # colon_indent is in the file (yes or no)
 .equ GF_IDENT_SET, 1024     # ident is in the file
+.equ GF_NAMEFIRST, 2048     # name_first: a declaration is NAME TYPE, so a line's first word before a type is a name
 
 # lc_type's plan for a typed character (langconf.s)
 STRUCT

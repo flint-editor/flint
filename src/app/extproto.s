@@ -5540,6 +5540,7 @@ verbs:
     .quad .Lv_query_progress, query_h_progress, 4096
     .quad .Lv_provides, query_h_provides, 0
     .quad .Lv_provider_default, query_h_provider_default, 0
+    .quad .Lv_hover_card, hovercard_h_card, 131072
     .quad .Lv_file_diagnostics, filediag_h_set, EXT_BODY_MAX
     .quad .Lv_file_diagnostics_reset, filediag_h_reset, 0
     # contributions and commands
@@ -5630,6 +5631,7 @@ verbs:
 .Lv_query_progress: .asciz "query-progress"
 .Lv_provides: .asciz "provides"
 .Lv_provider_default: .asciz "provider-default"
+.Lv_hover_card: .asciz "hover-card"
 .Lv_file_diagnostics: .asciz "file-diagnostics"
 .Lv_file_diagnostics_reset: .asciz "file-diagnostics-reset"
 .Lv_test_items: .asciz "test-items"

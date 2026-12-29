@@ -248,5 +248,68 @@ class Hover(lang.Lang):
         self.assertFalse(any(l.startswith('copy=') for l in out), out)
 
 
+SERVER = ('2 9 2 14\n<!--flint-hover\nname Server\nat 1 4 {project}/b.rs\nlink 2 tokc Config\n-->\n'
+          '```go\ntype Server struct {\n\tConfig *Config\n}\n```\n\nServer is the HTTP server.')
+CONFIG = ('<!--flint-hover\nname Config\nat 2 5 {project}/b.rs\nlink 1 tokt TLSOptions\n-->\n'
+          '```go\ntype Config struct {\n\tTLS TLSOptions\n}\n```')
+TLS = '<!--flint-hover\nname TLSOptions\n-->\n```go\ntype TLSOptions struct {}\n```'
+
+
+class HoverLinks(lang.Lang):
+    """hover-links: a hover answer names words of its code that open another card (hover-follow),
+    the trail in the card's header, Back and Go to Definition."""
+
+    def links(self, hello='hello 1 hover-query markdown hover-links'):
+        (self.proj / 'b.rs').write_text('struct Server;\nstruct Config;\n', encoding='utf-8')
+        return self.provider({'hello': hello, 'answers': {'hover-query': {'body': SERVER}},
+                              'cards': {'tokc': CONFIG, 'tokt': TLS}}, 'hover = *.rs\n')
+
+    def rows(self, out, word):
+        return [l for l in out if l.startswith(word)]
+
+    def test_a_link_opens_its_card_in_place_and_back_returns(self):
+        out = self.run_lang(self.links(), [
+            'hover-at 2 10', 'wait 800', 'print-hover-card',
+            'hover-follow Config', 'wait 300', 'print-hover-card',
+            'hover-follow TLSOptions', 'wait 300', 'print-hover-card',
+            'hover-back', 'wait 100', 'print-hover-card',
+            'hover-back', 'wait 100', 'print-hover-card'])
+        self.assertEqual(self.rows(out, 'trail: '), ['trail: Server', 'trail: Server > Config',
+                         'trail: Server > Config > TLSOptions', 'trail: Server > Config', 'trail: Server'], out)
+        self.assertEqual(self.rows(out, 'links: '), ['links: Config', 'links: TLSOptions', 'links: TLSOptions',
+                                                     'links: Config'], out)
+        self.assertEqual(self.rows(out, 'level '), [
+            'level 1: ```go\\ntype Config struct {\\n    TLS TLSOptions\\n}\\n```',
+            'level 2: ```go\\ntype TLSOptions struct {}\\n```',
+            'level 1: ```go\\ntype Config struct {\\n    TLS TLSOptions\\n}\\n```'], out)
+        # the card followed into stays without the pointer on it, with the keyboard
+        self.assertTrue(all(' focused=1' in l for l in self.rows(out, 'card=')[1:]), out)
+
+    def test_go_to_definition_opens_where_the_card_says(self):
+        out = self.run_lang(self.links(), ['hover-at 2 10', 'wait 800', 'hover-follow Config', 'wait 300',
+                                           'hover-goto', 'wait 200', 'print-hover-card', 'print-state'])
+        self.assertIn('card=none', out)
+        self.assertTrue(any('b.rs' in l and ' line=2 ' in l for l in out if l.startswith('tabs=')), out)
+
+    def test_a_link_followed_with_ctrl_opens_its_definition(self):
+        out = self.run_lang(self.links(), ['hover-at 2 10', 'wait 800', 'hover-follow Config open', 'wait 300',
+                                           'print-hover-card', 'print-state'])
+        self.assertIn('card=none', out)
+        self.assertTrue(any('b.rs' in l and ' line=2 ' in l for l in out if l.startswith('tabs=')), out)
+
+    def test_the_keyboard_goes_back_and_to_the_definition(self):
+        out = self.run_lang(self.links(), ['hover-at 2 10', 'wait 800', 'hover-follow Config', 'wait 300',
+                                           'key BackSpace', 'wait 100', 'print-hover-card',
+                                           'key Return', 'wait 200', 'print-state'])
+        self.assertEqual(self.rows(out, 'trail: '), ['trail: Server'], out)
+        self.assertTrue(any('b.rs' in l and ' line=1 ' in l for l in out if l.startswith('tabs=')), out)
+
+    def test_without_the_feature_the_lines_are_a_hidden_comment(self):
+        out = self.run_lang(self.links('hello 1 hover-query markdown'), ['hover-at 2 10', 'wait 1200',
+                                                                        'print-hover-card', 'hover-follow Config'])
+        self.assertTrue(self.rows(out, 'section ext'), out)
+        self.assertFalse(self.rows(out, 'trail: ') + self.rows(out, 'links: '), out)
+
+
 if __name__ == '__main__':
     unittest.main()

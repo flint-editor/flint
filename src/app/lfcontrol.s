@@ -32,6 +32,9 @@ lc_rlen: .quad 0
     LCWRAP w_print_peek, c_print_peek
     LCWRAP w_print_hover_card, c_print_hover_card
     LCWRAP w_hover_at, c_hover_at
+    LCWRAP w_hover_follow, c_hover_follow
+    LCWRAP w_hover_back, c_hover_back
+    LCWRAP w_hover_goto, c_hover_goto
     LCWRAP w_print_lightbulb, c_print_lightbulb
     LCWRAP w_print_lf_waits, c_print_lf_waits
     LCWRAP w_print_doc_links, c_print_doc_links
@@ -177,6 +180,41 @@ c_hover_at:
     pop rbx
     ret
 
+# hover-follow NAME [open]: the shown card's link of that name is clicked (open: with ctrl);
+# hover-back: its Back; hover-goto: its Go to Definition
+c_hover_follow:
+    push rbx
+    push r12
+    push r13
+    call lc_arg
+    mov r12, rax
+    mov r13, rdx
+    call lc_arg
+    xor ecx, ecx
+    test rdx, rdx
+    setnz cl
+    mov rdi, r12
+    mov rsi, r13
+    mov edx, ecx
+    call hovercard_follow
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+c_hover_back:
+    push rbx
+    call hovercard_back
+    mov dword ptr [rip + g_dirty], 1
+    pop rbx
+    ret
+
+c_hover_goto:
+    push rbx
+    call hovercard_goto
+    pop rbx
+    ret
+
 # print-lightbulb: the lightbulb (lightbulb.s)
 c_print_lightbulb:
     push rbx
@@ -299,6 +337,9 @@ c_print_query:
 .Lc_print_peek: .asciz "print-peek"
 .Lc_print_hover_card: .asciz "print-hover-card"
 .Lc_hover_at: .asciz "hover-at"
+.Lc_hover_follow: .asciz "hover-follow"
+.Lc_hover_back: .asciz "hover-back"
+.Lc_hover_goto: .asciz "hover-goto"
 .Lc_print_lightbulb: .asciz "print-lightbulb"
 .Lc_print_lf_waits: .asciz "print-langfeat-waits"
 .Lw_outline: .asciz "outline="
@@ -320,6 +361,9 @@ langfeat_ctl:
     .quad .Lc_print_peek, w_print_peek
     .quad .Lc_print_hover_card, w_print_hover_card
     .quad .Lc_hover_at, w_hover_at
+    .quad .Lc_hover_follow, w_hover_follow
+    .quad .Lc_hover_back, w_hover_back
+    .quad .Lc_hover_goto, w_hover_goto
     .quad .Lc_print_lightbulb, w_print_lightbulb
     .quad .Lc_print_lf_waits, w_print_lf_waits
     .quad .Lc_print_doc_links, w_print_doc_links

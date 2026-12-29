@@ -84,7 +84,7 @@ class SettingsSearch(unittest.TestCase):
         # "font" once kept Explorer width ("of the file explorer in points") and the like
         self.assertEqual(self.rows('type font'), [
             'ui.font_size', 'ui.font', 'editor.font_size', 'editor.font', 'editor.line_height',
-            'agents.font_size', 'agents.font', 'agents.line_height', 'terminal.font_size', 'terminal.font', 'terminal.line_height',
+            'editor.hover_line_height', 'agents.font_size', 'agents.font', 'agents.line_height', 'terminal.font_size', 'terminal.font', 'terminal.line_height',
             'debug.font', 'debug.console_font', 'debug.console_line_height'])
         self.assertEqual(self.rows('type terminal font'),
                          ['terminal.font_size', 'terminal.font', 'terminal.line_height', 'debug.console_font'])
@@ -101,7 +101,8 @@ class SettingsSearch(unittest.TestCase):
         # "ui" is the interface's section, not "built-in", "guides" or "Build"
         ui = self.rows('type ui')
         self.assertTrue(ui and all(row.startswith('ui.') for row in ui), ui)
-        self.assertEqual(self.rows('type height'), ['editor.line_height', 'agents.line_height', 'terminal.line_height',
+        self.assertEqual(self.rows('type height'), ['editor.line_height', 'editor.hover_line_height', 'agents.line_height',
+                                                    'terminal.line_height',
                                                     'terminal.height', 'debug.console_line_height'])
 
     def test_no_match(self):
