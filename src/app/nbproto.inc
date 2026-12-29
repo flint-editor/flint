@@ -882,6 +882,68 @@ h_nb_kernel_label:
     call reply_syntax
     EPILOGUE
 
+# ID nb-reveal NB CELL -> ok ID: the cell selected in command mode and in view, the notebook's tab the
+#   active one with the keyboard in it; the notebook does not count as changed
+h_nb_reveal:
+    PROLOGUE
+    mov rax, [rip + cur]
+    FEAT_TEST rax, FEAT_NOTEBOOKS
+    jz .Lnv_unknown
+    cmp qword ptr [rip + nfields], 4
+    jne .Lnv_syntax
+    mov edi, 2
+    call field_u64
+    test edx, edx
+    jz .Lnv_syntax
+    mov r12, rax
+    mov edi, 3
+    call field_u64
+    test edx, edx
+    jz .Lnv_syntax
+    mov r13, rax
+    mov rdi, [rip + cur]
+    mov rsi, r12
+    call nb_by_id
+    test rax, rax
+    jz .Lnv_stale
+    mov rbx, rax
+    cmp dword ptr [rbx + NB_state], NBS_READY
+    jne .Lnv_stale
+    mov rdi, rbx
+    mov rsi, r13
+    call nb_cell_by_id
+    test rax, rax
+    jz .Lnv_stale
+    mov r14, rdx                # its index
+    mov rdi, [rbx + NB_host]
+    call doc_tab
+    test rax, rax
+    js 1f
+    cmp rax, [rip + g_tab_cur]
+    je 1f
+    mov rdi, rax
+    call app_activate_tab
+1:  mov rdi, rbx
+    mov rsi, r14
+    call nb_select
+    mov rdi, [rip + cur_id]
+    call reply_ok
+    EPILOGUE
+.Lnv_unknown:
+    mov rdi, [rip + cur_id]
+    lea rsi, [rip + .Le_unknown]
+    call reply_error
+    EPILOGUE
+.Lnv_stale:
+    mov rdi, [rip + cur_id]
+    lea rsi, [rip + .Lnb_e_nocell]
+    call reply_error
+    EPILOGUE
+.Lnv_syntax:
+    mov rdi, [rip + cur_id]
+    call reply_syntax
+    EPILOGUE
+
 # ID nb-lang NB LANG -> ok ID: the language of the notebook's code cells, and of the ones made later
 #   (a grammar's name with spaces as _, or - for none); the notebook does not count as changed
 h_nb_lang:
@@ -1242,6 +1304,8 @@ nb_signal_names: .quad .Lnb_x_interrupt, .Lnb_x_terminate, .Lnb_x_kill, 0
 .Lnb_v_stream: .asciz "nb-stream"
 .Lnb_v_kernel_label: .asciz "nb-kernel-label"
 .Lnb_v_lang: .asciz "nb-lang"
+.Lnb_v_reveal: .asciz "nb-reveal"
+.Lnb_e_nocell: .asciz "stale no such notebook or cell"
 .Lnb_v_exec: .asciz "nb-exec"
 .Lnb_ev_cell: .asciz "0 cell "
 .Lnb_ev_cells: .asciz "0 cells "

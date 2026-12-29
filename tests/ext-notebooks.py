@@ -300,6 +300,36 @@ class Notebooks(unittest.TestCase):
         self.assertTrue(any(re.fullmatch(r'error \d+ syntax.*', l) for l in out), out)
         self.assertTrue(any(re.fullmatch(r'error \d+ stale.*', l) for l in out), out)
 
+    # --- nb-reveal ---
+
+    def test_nb_reveal_selects_the_cell_and_shows_its_tab(self):
+        other = self.proj / 'b.txt'
+        other.write_text('text\n', encoding='utf-8')
+        cs = ''.join(f'%% code python -\nx{i} = {i}\n' for i in range(40))
+        self.nb.write_text('%% code python -\nnap reveal 40\n' + cs, encoding='utf-8')
+        # asked while another tab is active: the notebook's tab comes back, the cell selected and in view
+        out = self.run_editor(['print-notebook', 'key Return', 'key ctrl+Return', 'open ' + other.as_posix(),
+                               'print-notebook', *SETTLE, 'print-notebook', 'print-nb-output 0 0',
+                               'print-context notebookFocus'])
+        runs = dumps(out)
+        self.assertEqual(field(runs[0][39], 'at'), '-1')
+        self.assertIn('notebook=none', out)
+        self.assertEqual(field(runs[1][39], 'id'), '40')
+        self.assertEqual((field(runs[1][39], 'sel'), field(runs[1][39], 'editing')), ('1', '0'))
+        self.assertNotEqual(field(runs[1][39], 'at'), '-1')
+        self.assertEqual(field(runs[1][0], 'sel'), '0')
+        self.assertTrue(any(re.fullmatch(r'ok \d+', l) for l in out), out)
+        self.assertIn('notebookFocus=true', out)
+        self.assertIn(' mode=command ', [l for l in out if l.startswith('dirty=')][-1])
+        # a cell or a notebook there is not: stale, and the selection stays; a word is a syntax error
+        self.nb.write_text('%% code python -\nreveal 77\n%% code python -\nreveal 1 othernb\n'
+                           '%% code python -\nreveal x\n', encoding='utf-8')
+        out = self.run_editor(['nb-select 1', 'cmd notebook.run_all', *SETTLE, 'print-notebook',
+                               'print-nb-output 0 0', 'print-nb-output 1 0', 'print-nb-output 2 0'])
+        self.assertEqual([field(c, 'sel') for c in cells(out)], ['0', '1', '0'])
+        self.assertEqual(len([l for l in out if re.fullmatch(r'error \d+ stale.*', l)]), 2, out)
+        self.assertEqual(len([l for l in out if re.fullmatch(r'error \d+ syntax.*', l)]), 1, out)
+
     # --- how long a run took ---
 
     def test_run_time_is_measured_and_not_saved(self):
