@@ -935,22 +935,18 @@ nb_toolbar:
     mov ecx, r14d
     M r8d, MI_28
     call nv_rect_note
-    COLOR eax, T_PANEL
     test dword ptr [rsp + 16], UB_HOVER
     jz 51f
     mov edi, CUR_POINTER
     call ui_set_cursor
-    COLOR eax, T_HOVER
-51: push rax
-    push rax
-    mov edi, r12d
+    mov edi, r12d               # as the toolbar's other buttons: no box, a ground under the pointer
     mov esi, r15d
     mov edx, r14d
     M ecx, MI_28
     M r8d, MI_RADIUS
-    COLOR r9d, T_BORDER
-    call gfx_frame
-    add rsp, 16
+    COLOR r9d, T_HOVER
+    call gfx_round_rect
+51:
     test dword ptr [rsp + 16], UB_CLICK
     jz 52f
     mov rdi, rbx
@@ -966,7 +962,7 @@ nb_toolbar:
     COLOR r9d, T_MUTED
     cmp eax, NBK_IDLE
     jne 53f
-    COLOR r9d, T_SUCCESS
+    COLOR r9d, T_GIT_ADD
 53: cmp eax, NBK_BUSY
     jne 54f
     COLOR r9d, T_WARNING
@@ -1339,14 +1335,14 @@ tb_icon:
     mov esi, r13d
     add esi, [rip + g_mt + 4*MI_1]
     M edx, MI_10
-    COLOR ecx, T_SUCCESS
+    COLOR ecx, T_FG
     call nv_tri
     mov edi, r12d
     add edi, [rip + g_mt + 4*MI_6]
     mov esi, r13d
     add esi, [rip + g_mt + 4*MI_1]
     M edx, MI_10
-    COLOR ecx, T_SUCCESS
+    COLOR ecx, T_FG
     call nv_tri
     jmp 9f
 1:  cmp edi, TI_STOP
@@ -1358,7 +1354,7 @@ tb_icon:
     M edx, MI_10
     M ecx, MI_10
     M r8d, MI_2
-    COLOR r9d, T_ERROR
+    COLOR r9d, T_FG
     call gfx_round_rect
     jmp 9f
 2:  mov edi, IC_REFRESH
@@ -1556,7 +1552,7 @@ nb_draw_strip:
     mov edx, [rip + nv_sw]
     mov ecx, [rip + nv_sh]
     M r8d, MI_RADIUS
-    COLOR r9d, T_BORDER
+    COLOR r9d, T_BG             # (no outline: it sits on the cell, whose ground it has)
     call gfx_frame
     add rsp, 16
     xor r13d, r13d              # the place
@@ -1613,8 +1609,6 @@ nb_draw_strip:
 31: mov [rsp + 20], eax
     cmp r14d, SK_RUN
     jne 4f
-    COLOR eax, T_SUCCESS
-    mov [rsp + 20], eax
     mov rcx, [rip + nv_strip_cl]
     cmp dword ptr [rcx + NBC_state], NBRUN_RUNNING
     jne 4f
@@ -1622,7 +1616,7 @@ nb_draw_strip:
     lea rax, [rip + .Ltip_interrupt]
     mov [rsp + 8], rax
     mov dword ptr [rsp + 16], NR_CELL_INTERRUPT
-    COLOR eax, T_ERROR
+    COLOR eax, T_FG
     mov [rsp + 20], eax
 4:  M ecx, MI_14
     M eax, MI_24
@@ -2395,7 +2389,7 @@ nb_draw_prompt:
     jmp 461f
 46: cmp eax, NBRUN_DONE
     jne 49f
-    COLOR eax, T_SUCCESS
+    COLOR eax, T_MUTED
     mov [rsp + 24], eax
 461: mov rdi, r12
     call nb_cell_ms

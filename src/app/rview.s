@@ -2741,7 +2741,11 @@ rv_instance_draw:
     call ui_text_center_wrap    # a text wider than the view: on lines, its buttons under the last
     add rsp, 16
     mov [rip + rv_slines], eax
-6:  # its keys as buttons, centered under the text: "action REV KEY 0" each
+6:  # its keys as buttons, centered under the text: "action REV KEY 0" each. Twice over the keys:
+    # first for the buttons' width together, then to draw them from where that centers them
+    mov dword ptr [rsp + 40], 0 # the pass
+    mov dword ptr [rsp + 44], 0 # the buttons' width, a gap after each
+.Lid_pass:
     mov r12, [r14 + RV_skeys]
     test r12, r12
     jz 9f
@@ -2754,19 +2758,24 @@ rv_instance_draw:
     add eax, [rsp + 4]
     add eax, [rip + g_mt + 4*MI_48]
     mov [rsp + 20], eax         # y
-    mov eax, [rsp]
-    add eax, [rip + g_mt + 4*MI_16]
+    mov eax, [rsp + 8]
+    sub eax, [rsp + 44]
+    sar eax, 1
+    mov ecx, [rip + g_mt + 4*MI_16]
+    cmp eax, ecx
+    cmovl eax, ecx              # (wider than the view: from its left)
+    add eax, [rsp]
     mov [rsp + 24], eax         # x
     mov dword ptr [rsp + 28], 0 # buttons
 .Lid_key:
     cmp dword ptr [rsp + 28], 3
-    jae 9f
+    jae .Lid_pass_end
 71: cmp byte ptr [r12], ' '
     jne 72f
     inc r12
     jmp 71b
 72: cmp byte ptr [r12], 0
-    je 9f
+    je .Lid_pass_end
     mov r13, r12
 73: cmp byte ptr [r13], 0
     je 74f
@@ -2798,7 +2807,20 @@ rv_instance_draw:
     cmp byte ptr [rdx], 0
     je 76f
     mov rcx, rdx
-76: mov edi, ebx
+76: cmp dword ptr [rsp + 40], 0
+    jne 78f
+    mov [rsp + 32], rcx         # the first pass: the button's width (text_button's) and its gap
+    mov rdi, rcx
+    call strlen
+    lea rdi, [rip + g_face_small]
+    mov rsi, [rsp + 32]
+    mov rdx, rax
+    call text_width
+    add eax, [rip + g_mt + 4*MI_24]
+    add eax, [rip + g_mt + 4*MI_8]
+    add [rsp + 44], eax
+    jmp 79f
+78: mov edi, ebx
     shl edi, 4
     add edi, [rsp + 28]
     add edi, ID_RV_STATE
@@ -2819,9 +2841,16 @@ rv_instance_draw:
 77: mov eax, [rsp + 36]
     add eax, [rip + g_mt + 4*MI_8]
     add [rsp + 24], eax
-    inc dword ptr [rsp + 28]
+79: inc dword ptr [rsp + 28]
     mov r12, r13
     jmp .Lid_key
+.Lid_pass_end:
+    cmp dword ptr [rsp + 40], 0
+    jne 9f
+    mov dword ptr [rsp + 40], 1
+    mov eax, [rip + g_mt + 4*MI_8]
+    sub [rsp + 44], eax         # no gap after the last
+    jmp .Lid_pass
 .Lid_content:
     cmp dword ptr [r14 + RV_kind], RK_LOG
     je .Lid_log

@@ -201,13 +201,27 @@ FN nb_run_insert
     call nb_edit
     EPILOGUE
 
-# nb_run_stay(nb): run the selected cell, which stays selected, in command mode
+# nb_run_stay(nb): run the selected cell, which stays selected, in command mode; the last cell gets
+#   a new code cell under it, to edit (there is always a cell to go on in)
 FN nb_run_stay
     PROLOGUE
     mov rbx, rdi
-    mov rsi, [rbx + NB_sel]
+    mov r12, [rbx + NB_sel]
+    mov rsi, r12
     call nb_run
+    test eax, eax
+    jz 1f
+    lea r13, [r12 + 1]
+    cmp r13, [rbx + NB_cells + VEC_len]
+    jb 1f
     mov rdi, rbx
+    mov rsi, r13
+    mov edx, NBCK_CODE
+    call nb_insert_cell
+    mov rdi, rbx
+    call nb_edit
+    EPILOGUE
+1:  mov rdi, rbx
     mov rsi, [rbx + NB_sel]
     call nb_select
     EPILOGUE

@@ -20,7 +20,7 @@
 .equ HR_SIGNATURE, 2
 .equ HR_RESOLVE, 3              # complete-resolve: HR_req holds the item's serial
 .equ CK_COUNT, 17               # item kinds (kind_names)
-.equ DOC_LINES_MAX, 14          # the documentation beside the list
+.equ FOOT_LINES_MAX, 6          # the documentation in the list's footer
 .equ SG_LINES_MAX, 6            # the signature's documentation
 
 # an item of the list
@@ -102,6 +102,8 @@ cp_choice_primary: .quad 0
 cp_shown: .zero 4 * SN_OPTIONS_MAX     # item indices, best first
 cp_scores: .zero 4 * SN_OPTIONS_MAX
 cp_rect: .zero 16               # where the list was drawn: x y w h (h 0: nowhere)
+cp_foot_h: .long 0              # the footer's height, the tallest this list has had
+cp_foot_session: .long 0        # the list (cp_session) that height is of
 cp_items: .zero VEC_SIZE        # CI records
 cp_bytes: .zero SB_SIZE         # their text
 cp_new_items: .zero VEC_SIZE    # an answer being merged
@@ -4010,6 +4012,53 @@ cp_draw:
     M ecx, MI_4
     lea eax, [rax + rcx*2]
     mov [rsp + 24], eax         # h
+    # the footer: the selected item's documentation under the rows, wrapped to the list's width.
+    # It grows with the documentation and does not shrink while one list is open, or the rows
+    # would move as the selection does
+    mov [rsp + 72], eax         # the rows' height
+    mov eax, [rip + cp_session]
+    cmp eax, [rip + cp_foot_session]
+    je 28f
+    mov [rip + cp_foot_session], eax
+    mov dword ptr [rip + cp_foot_h], 0
+28: mov eax, [rip + cp_sel]
+    lea rcx, [rip + cp_shown]
+    mov edi, [rcx + rax*4]
+    call item
+    mov rdi, rax
+    call item_doc
+    mov [rsp + 80], rax         # the documentation
+    mov [rsp + 88], rdx
+    xor eax, eax
+    test rdx, rdx
+    jz 29f
+    push rax
+    mov eax, FOOT_LINES_MAX
+    push rax
+    xor eax, eax
+    push rax
+    mov eax, [rip + g_face_small + FACE_lineh]
+    push rax
+    lea rdi, [rip + g_face_small]
+    mov rsi, [rsp + 80 + 32]
+    mov rdx, [rsp + 88 + 32]
+    mov ecx, [rsp + 16 + 32]
+    sub ecx, [rip + g_mt + 4*MI_8]
+    sub ecx, [rip + g_mt + 4*MI_8]
+    xor r8d, r8d
+    xor r9d, r9d
+    call wrap
+    add rsp, 32
+    imul eax, [rip + g_face_small + FACE_lineh]
+    M ecx, MI_6
+    lea eax, [rax + rcx*2]
+    add eax, [rip + g_mt + 4*MI_1]
+29: mov ecx, [rip + cp_foot_h]
+    cmp eax, ecx
+    cmovl eax, ecx
+    mov [rip + cp_foot_h], eax
+    mov [rsp + 76], eax         # the footer's height
+    add [rsp + 24], eax
     # x: the labels line up with the word being typed
     mov rbx, [rip + cp_doc]
     mov rsi, [rip + cp_start]
@@ -4259,11 +4308,44 @@ cp_draw:
 34: inc ebx
     jmp .Lcd_row
 .Lcd_rows_done:
-    # the documentation of the selected item beside the list
+    # the footer: a rule under the rows, then the selected item's documentation in the text's colour
+    cmp dword ptr [rsp + 76], 0
+    je 41f
     mov edi, [rsp + 28]
+    add edi, [rip + g_mt + 4*MI_8]
     mov esi, [rsp + 32]
+    add esi, [rsp + 72]
     mov edx, [rsp + 16]
-    call cp_doc_draw
+    sub edx, [rip + g_mt + 4*MI_8]
+    sub edx, [rip + g_mt + 4*MI_8]
+    M ecx, MI_1
+    COLOR r8d, T_RULE
+    call gfx_fill
+    cmp qword ptr [rsp + 88], 0
+    je 41f
+    mov eax, 1
+    push rax
+    mov eax, FOOT_LINES_MAX
+    push rax
+    COLOR eax, T_FG
+    push rax
+    mov eax, [rip + g_face_small + FACE_lineh]
+    push rax
+    lea rdi, [rip + g_face_small]
+    mov rsi, [rsp + 80 + 32]
+    mov rdx, [rsp + 88 + 32]
+    mov ecx, [rsp + 16 + 32]
+    sub ecx, [rip + g_mt + 4*MI_8]
+    sub ecx, [rip + g_mt + 4*MI_8]
+    mov r8d, [rsp + 28 + 32]
+    add r8d, [rip + g_mt + 4*MI_8]
+    mov r9d, [rsp + 32 + 32]
+    add r9d, [rsp + 72 + 32]
+    add r9d, [rip + g_mt + 4*MI_1]
+    add r9d, [rip + g_mt + 4*MI_6]
+    call wrap
+    add rsp, 32
+41:
     mov eax, [rsp + 36]
     test eax, eax
     js 9f
@@ -4548,145 +4630,6 @@ wrap:
     jmp 1b
 9:  mov eax, r15d
     EPILOGUE
-
-# cp_doc_draw(x, y, w): the selected item's detail and documentation beside the list at x, y, w
-cp_doc_draw:
-    PROLOGUE 64
-    mov [rsp], edi
-    mov [rsp + 4], esi
-    mov [rsp + 8], edx
-    mov eax, [rip + cp_sel]
-    lea rcx, [rip + cp_shown]
-    mov edi, [rcx + rax*4]
-    call item
-    mov r12, rax
-    mov rdi, r12
-    call item_doc
-    mov r13, rax
-    mov r14, rdx                # the documentation
-    mov eax, [r12 + CI_dlen]
-    or rax, r14
-    jz 9f                       # nothing to tell
-    # its width; right of the list, else left of it
-    M eax, MI_64
-    imul eax, eax, 6
-    mov ecx, [rip + g_cv + CV_w]
-    shr ecx, 1
-    cmp eax, ecx
-    cmovg eax, ecx
-    mov [rsp + 12], eax         # pw
-    mov ecx, [rsp]
-    add ecx, [rsp + 8]
-    add ecx, [rip + g_mt + 4*MI_4]
-    mov edx, ecx
-    add edx, eax
-    mov r8d, [rip + g_cv + CV_w]
-    sub r8d, [rip + g_mt + 4*MI_4]
-    cmp edx, r8d
-    jle 1f
-    mov ecx, [rsp]
-    sub ecx, eax
-    sub ecx, [rip + g_mt + 4*MI_4]
-    js 9f
-1:  mov [rsp + 16], ecx         # px
-    # its height: the detail's line, then the documentation's
-    M eax, MI_8
-    mov ecx, [rsp + 12]
-    sub ecx, eax
-    sub ecx, eax
-    mov [rsp + 20], ecx         # the text's width
-    xor r15d, r15d
-    cmp dword ptr [r12 + CI_dlen], 0
-    je 2f
-    mov r15d, [rip + g_face_code + FACE_lineh]
-2:  mov [rsp + 24], r15d        # the detail's height
-    xor eax, eax
-    test r14, r14
-    jz 3f
-    xor eax, eax
-    push rax
-    mov eax, DOC_LINES_MAX
-    push rax
-    xor eax, eax
-    push rax
-    mov eax, [rip + g_face_small + FACE_lineh]
-    push rax
-    lea rdi, [rip + g_face_small]
-    mov rsi, r13
-    mov rdx, r14
-    mov ecx, [rsp + 20 + 32]
-    xor r8d, r8d
-    xor r9d, r9d
-    call wrap
-    add rsp, 32
-    imul eax, [rip + g_face_small + FACE_lineh]
-3:  mov [rsp + 28], eax         # the documentation's height
-    add eax, [rsp + 24]
-    M ecx, MI_8
-    lea eax, [rax + rcx*2]
-    cmp dword ptr [rsp + 24], 0
-    je 4f
-    cmp dword ptr [rsp + 28], 0
-    je 4f
-    add eax, [rip + g_mt + 4*MI_4]
-4:  mov [rsp + 32], eax         # ph
-    mov edi, [rsp + 16]
-    mov esi, [rsp + 4]
-    mov edx, [rsp + 12]
-    mov ecx, eax
-    M r8d, MI_8
-    M r9d, MI_2
-    M eax, MI_RADIUS
-    push rax
-    push rax
-    call ui_card_shadow
-    add rsp, 16
-    mov eax, [rsp + 4]
-    add eax, [rip + g_mt + 4*MI_8]
-    mov [rsp + 36], eax         # the next line's y
-    cmp dword ptr [rsp + 24], 0
-    je 5f
-    mov eax, [rsp + 20]
-    push rax
-    COLOR eax, T_FG
-    push rax
-    lea rdi, [rip + g_face_code]
-    mov esi, [rsp + 16 + 16]
-    add esi, [rip + g_mt + 4*MI_8]
-    mov edx, [rsp + 36 + 16]
-    mov ecx, [rsp + 24 + 16]
-    mov r8, [r12 + CI_off]
-    add r8, [rip + cp_bytes + SB_ptr]
-    mov eax, [r12 + CI_llen]
-    add r8, rax
-    mov eax, [r12 + CI_ilen]
-    add r8, rax
-    mov r9d, [r12 + CI_dlen]
-    call ui_text_v_fit
-    add rsp, 16
-    mov eax, [rsp + 24]
-    add eax, [rip + g_mt + 4*MI_4]
-    add [rsp + 36], eax
-5:  test r14, r14
-    jz 9f
-    mov eax, 1
-    push rax
-    mov eax, DOC_LINES_MAX
-    push rax
-    COLOR eax, T_MUTED
-    push rax
-    mov eax, [rip + g_face_small + FACE_lineh]
-    push rax
-    lea rdi, [rip + g_face_small]
-    mov rsi, r13
-    mov rdx, r14
-    mov ecx, [rsp + 20 + 32]
-    mov r8d, [rsp + 16 + 32]
-    add r8d, [rip + g_mt + 4*MI_8]
-    mov r9d, [rsp + 36 + 32]
-    call wrap
-    add rsp, 32
-9:  EPILOGUE
 
 # sg_draw(): the signature above the cursor, the active parameter in the accent color, then its
 # documentation

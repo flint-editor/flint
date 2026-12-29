@@ -241,14 +241,26 @@ class Notebooks(unittest.TestCase):
 
     def test_interrupt(self):
         self.nb.write_text('%% code python -\nsleep()\n', encoding='utf-8')
-        out = self.run_editor(['key ctrl+Return', *SETTLE, 'print-notebook', 'key i', 'key i', *SETTLE,
-                               'print-notebook', 'print-nb-output 0 0', 'print-nb-output 0 1'])
+        # (the only cell is the last, so its run adds a cell to edit: back to the first one for i i)
+        out = self.run_editor(['key ctrl+Return', *SETTLE, 'print-notebook', 'nb-select 0', 'key i', 'key i',
+                               *SETTLE, 'print-notebook', 'print-nb-output 0 0', 'print-nb-output 0 1'])
         runs = dumps(out)
         self.assertEqual(field(runs[0][0], 'state'), 'running')
         self.assertEqual(field(runs[1][0], 'state'), 'failed')
         self.assertIn('0 nb-interrupt 1', self.fake_log())
         self.assertIn('KeyboardInterrupt', out)
         self.assertIn('output kind=stderr id=- items=ansi show=0 lines=1 bytes=18 keep=0', out)
+
+    def test_running_the_last_cell_adds_one_to_go_on_in(self):
+        self.nb.write_text('%% code python -\na()\n%% code python -\nb()\n', encoding='utf-8')
+        out = self.run_editor(['nb-select 0', 'key ctrl+Return', *SETTLE, 'print-notebook',
+                               'nb-select 1', 'key ctrl+Return', *SETTLE, 'print-notebook'])
+        first, second = dumps(out)
+        self.assertEqual(len(first), 2)                     # not the last: no cell is added
+        self.assertEqual(field(first[0], 'sel'), '1')
+        self.assertEqual(len(second), 3)                    # the last: a code cell under it, edited
+        self.assertEqual((field(second[2], 'kind'), field(second[2], 'sel'), field(second[2], 'editing')),
+                         ('code', '1', '1'))
 
     def test_restart_asks_first(self):
         out = self.run_editor(['key 0', 'key 0', 'print-dialog', 'dialog yes', *SETTLE, 'print-notebook'])
@@ -553,12 +565,14 @@ class Notebooks(unittest.TestCase):
                                'print-nb-output 1 0'])
         self.assertIn('exec: refused the user did not allow it', '\n'.join(out))
         self.assertIn('exec: needs kernels=sh', '\n'.join(out))
-        self.assertEqual([field(c, 'state') for c in dumps(out)[0]], ['failed', 'failed'])
+        # (the last cell's run added one under it)
+        self.assertEqual([field(c, 'state') for c in dumps(out)[0]], ['failed', 'failed', 'none'])
 
     def test_interrupt_stops_a_kernel_and_closing_ends_it(self):
         self.nb.write_text('%% code python -\nexecsleep()\n', encoding='utf-8')
         out = self.run_editor(['key ctrl+Return', 'wait 300', 'dialog yes', *SETTLE, 'print-nb-exec',
-                               'key i', 'key i', *SETTLE, 'wait 500', 'print-notebook', 'print-nb-output 0 0',
+                               'nb-select 0', 'key i', 'key i', *SETTLE, 'wait 500', 'print-notebook',
+                               'print-nb-output 0 0',
                                'print-nb-exec'])
         execs = [l for l in out if l.startswith('exec=')]
         self.assertEqual(len(execs), 1, out)
