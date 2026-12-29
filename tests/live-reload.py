@@ -452,8 +452,9 @@ class LiveReload(unittest.TestCase):
         before = settings()
         self.command('cmd settings')
         self.command('move 500 350')
-        self.command('scroll 1716')
-        y = settings_row_y('editor', 'animate_disk_changes') - 1716
+        row = settings_row_y('editor', 'animate_disk_changes')
+        self.command(f'scroll {row - 624}')     # the row a little under the page's middle
+        y = 624
         self.command(f'click {827 + MID} {y}')
         self.command('quit')
         self.process.wait(timeout=5)

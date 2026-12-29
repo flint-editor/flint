@@ -1293,11 +1293,11 @@ build:
     mov rsi, [rax + HCL_text]
     mov rdx, [rax + HCL_len]
     call sb_push
-    jmp 01f
+    jmp 77f
 0:  call compose
     cmp qword ptr [rip + hc_nparts], 0
     je 8f
-01: mov rdi, [rip + hc_md]
+77: mov rdi, [rip + hc_md]
     test rdi, rdi
     jz 1f
     mov rdx, [rip + hc_new + SB_len]
