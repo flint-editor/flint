@@ -40,6 +40,8 @@ ENDSTRUCT TS_SIZE
 .equ TSF_NOTIFY, 32             # TS_fn hears of the end at the next tick
 .equ TSF_NOTIFY_START, 64       # and of the start
 .equ TSF_WAITING, 128           # made with TRV_WAIT: its program waits for term_start
+.equ TSF_AGENT, 256             # a terminal thread's shell (the agents panel's, term_agent_*): TS_cookie is its thread
+.equ ID_TASCROLL, 0x600c        # a terminal thread's scrollbar
 .equ STOP_MS, 2000              # Ctrl+C, then the group is killed
 .equ FINISH_MS, 300             # Windows: the pseudoconsole's last output after the program exits
 
@@ -426,7 +428,17 @@ on_pty:
     je 4f
     call session_eof            # a program's tab stays with its output
     EPILOGUE
-4:  call session_end
+4:  test dword ptr [rbx + TS_flags], TSF_AGENT
+    jnz 5f
+    call session_end
+    EPILOGUE
+5:  mov r12, [rbx + TS_cookie]  # a terminal thread's shell is gone: its session ends among its own, and
+    call ta_swap                #   the thread hears of it (acp_term.s)
+    mov rdi, rbx
+    call session_end
+    call ta_swap
+    mov rdi, r12
+    call acp_term_ended
     EPILOGUE
 
 # send_replies(): answers of the emulator back to the program (rbx session)
@@ -6526,3 +6538,458 @@ block_table:
     .byte 254, 2, 0, 0
     .byte 254, 6, 0, 0
     .byte 254, 14, 0, 0
+
+# ---------------- terminal threads: a shell in the agents panel (acp_term.s) ----------------
+# A thread of the agents panel that is a terminal has a shell of its own, kept apart from the bottom panel's
+# tabs: a second set of sessions, with its own current one, grid, selection and scroll. Everything above works
+# on "the sessions" and "the current one", so the two sets take turns at being those: ta_swap exchanges the
+# panel's state with the threads' (ta_tbl names what a set owns), and every function below runs between two
+# swaps. A session of this set has TSF_AGENT and its thread (an AS*, just a key here) in TS_cookie; on_pty
+# ends it among its own.
+#
+#   term_agent_draw(key, x, y, w, h) -> eax 1   the thread's terminal fills the area; its shell starts when
+#                                                it has none ([agents] terminal_command typed into it)
+#   term_agent_key(keysym, cp, mods) -> eax     FOCUS_AGENT_TERM's keys: the terminal drawn last takes them
+#   term_agent_paste(ptr, len)                   and the clipboard
+#   term_agent_write(key, ptr, len) -> eax 1     bytes typed into its shell (acp-term-type)
+#   term_agent_close(key)                        the thread goes: its shell ends
+#   term_agent_dump(key, sb) -> eax 1            its screen (print-acp-term)
+#   term_agent_has(key) -> eax 1                 it has a shell
+#   term_agent_count() -> rax                    the shells of this set
+#   term_agent_frame()                           after a frame: FOCUS_AGENT_TERM with no terminal drawn goes
+#                                                to the panel (the list is back) or the editor
+.bss
+.p2align 3
+ta_shadow: .zero 256            # the set that is not live now: the fields of ta_tbl, in its order
+ta_key: .quad 0                 # the thread whose terminal the last frame drew (the keyboard's)
+ta_drawn: .long 0               # a frame drew one
+ta_spawned: .long 0             # shells started for threads (print-acp-term)
+
+.section .rodata
+.p2align 3
+ta_tbl:
+    .quad sessions, VEC_SIZE
+    .quad cur, 8
+    .quad ts_other, 8
+    .quad ts_curid, 8
+    .quad ts_on, 16             # ts_on, ts_vert, ts_first, ts_pad
+    .quad g_term_open, 4
+    .quad gx, 16                # gx, gy, gcols, grows
+    .quad wheel, 8              # wheel, rep_held
+    .quad sel_on, 12            # sel_on, sel_drag, sel_unit
+    .quad sel_a, 32             # sel_a, sel_b, sel_s, sel_e
+    .quad scroll_px, 4
+    .quad link_on, 24           # link_on, link_line, link_col, ln_n, ln_hit, ln_r0
+    .quad 0, 0
+.text
+
+# ta_swap(): the other set of sessions is the live one
+ta_swap:
+    push rbx
+    push r12
+    lea rbx, [rip + ta_tbl]
+    lea r12, [rip + ta_shadow]
+1:  mov rdi, [rbx]
+    test rdi, rdi
+    jz 9f
+    mov rcx, [rbx + 8]
+2:  mov al, [rdi]
+    mov dl, [r12]
+    mov [rdi], dl
+    mov [r12], al
+    inc rdi
+    inc r12
+    dec rcx
+    jnz 2b
+    add rbx, 16
+    jmp 1b
+9:  pop r12
+    pop rbx
+    ret
+
+# ta_find(key) -> rax the index of its session among the live set (the threads'), -1 none
+ta_find:
+    xor eax, eax
+    mov rcx, [rip + sessions + VEC_ptr]
+1:  cmp rax, [rip + sessions + VEC_len]
+    jae 8f
+    mov rdx, [rcx + rax*8]
+    cmp [rdx + TS_cookie], rdi
+    je 9f
+    inc rax
+    jmp 1b
+8:  mov rax, -1
+9:  ret
+
+# ta_enter(key) -> rax its session (TS*), the threads' set live and it the current one; 0 without one (the
+#   panel's set is live again)
+ta_enter:
+    push rbx
+    mov rbx, rdi
+    call ta_swap
+    mov rdi, rbx
+    call ta_find
+    test rax, rax
+    js 8f
+    mov [rip + cur], rax
+    mov rdi, rax
+    call sess
+    pop rbx
+    ret
+8:  call ta_swap
+    xor eax, eax
+    pop rbx
+    ret
+
+# FN term_agent_has(key) -> eax 1 when the thread has a shell
+FN term_agent_has
+    PROLOGUE
+    call ta_enter
+    test rax, rax
+    jz 9f
+    call ta_swap
+    mov eax, 1
+9:  EPILOGUE
+
+# FN term_agent_count() -> rax
+FN term_agent_count
+    PROLOGUE
+    call ta_swap
+    mov rbx, [rip + sessions + VEC_len]
+    call ta_swap
+    mov rax, rbx
+    EPILOGUE
+
+# FN term_agent_close(key): its shell ends (the thread was deleted, or is going)
+FN term_agent_close
+    PROLOGUE
+    mov rbx, rdi
+    call ta_enter
+    test rax, rax
+    jz 9f
+    mov rdi, rax
+    call session_end
+    call ta_swap
+    cmp [rip + ta_key], rbx
+    jne 9f
+    mov qword ptr [rip + ta_key], 0
+9:  EPILOGUE
+
+# FN term_agent_dump(key, sb) -> eax 1: its screen, as term_dump_current gives the panel's
+FN term_agent_dump
+    PROLOGUE
+    mov r12, rsi
+    call ta_enter
+    test rax, rax
+    jz 9f
+    mov rdi, [rax + TS_term]
+    mov rsi, r12
+    call term_dump
+    call ta_swap
+    mov eax, 1
+9:  EPILOGUE
+
+# FN term_agent_write(key, ptr, len) -> eax 1: typed into its shell
+FN term_agent_write
+    PROLOGUE
+    mov r12, rsi
+    mov r13, rdx
+    call ta_enter
+    test rax, rax
+    jz 9f
+    mov rbx, rax
+    mov rdi, [rbx + TS_term]
+    mov rsi, r12
+    mov rdx, r13
+    call term_write
+    call send_replies
+    mov rax, [rbx + TS_term]
+    mov dword ptr [rax + TM_view], 0
+    call ta_swap
+    mov eax, 1
+9:  EPILOGUE
+
+# FN term_agent_key(keysym, cp, mods) -> eax 1 when the terminal drawn last took the key
+FN term_agent_key
+    PROLOGUE
+    mov r12d, edi
+    mov r13d, esi
+    mov r14d, edx
+    mov rdi, [rip + ta_key]
+    call ta_enter
+    test rax, rax
+    jz 9f
+    mov edi, r12d
+    mov esi, r13d
+    mov edx, r14d
+    call term_panel_key
+    mov ebx, eax
+    call ta_swap
+    mov eax, ebx
+9:  EPILOGUE
+
+# FN term_agent_paste(ptr, len): the clipboard arrived for it
+FN term_agent_paste
+    PROLOGUE
+    mov r12, rdi
+    mov r13, rsi
+    mov rdi, [rip + ta_key]
+    call ta_enter
+    test rax, rax
+    jz 9f
+    mov rdi, r12
+    mov rsi, r13
+    call term_panel_paste
+    call ta_swap
+9:  EPILOGUE
+
+# FN term_agent_frame(): a frame is drawn: the keys of a terminal that was not in it go back
+FN term_agent_frame
+    cmp dword ptr [rip + ta_drawn], 0
+    mov dword ptr [rip + ta_drawn], 0
+    jne 9f
+    cmp dword ptr [rip + g_focus], FOCUS_AGENT_TERM
+    jne 9f
+    mov dword ptr [rip + g_focus], FOCUS_EDITOR
+    cmp dword ptr [rip + g_show_agents], 0
+    je 9f
+    mov dword ptr [rip + g_focus], FOCUS_AGENTS
+9:  ret
+
+# FN term_agent_draw(key, x, y, w, h) -> eax 1 drawn, 0 when no shell could start. Locals: [rsp] the area,
+#   [rsp + 16] the grid's, [rsp + 32] the content's height, [rsp + 40] the pressed buttons, [rsp + 48] key
+FN term_agent_draw
+    PROLOGUE 64
+    mov [rsp + 48], rdi
+    mov [rsp], esi
+    mov [rsp + 4], edx
+    mov [rsp + 8], ecx
+    mov [rsp + 12], r8d
+    call term_metrics
+    mov edi, [rsp]
+    mov esi, [rsp + 4]
+    mov edx, [rsp + 8]
+    mov ecx, [rsp + 12]
+    COLOR r8d, T_BG
+    call gfx_fill
+    call ta_swap
+    mov rdi, [rsp + 48]
+    call ta_find
+    test rax, rax
+    jns 2f
+    call term_spawn             # its shell, in the project's folder; the command the config names typed in
+    test eax, eax
+    jz .Lad_none
+    call cur_sess
+    mov rbx, rax
+    or dword ptr [rbx + TS_flags], TSF_AGENT
+    mov rax, [rsp + 48]
+    mov [rbx + TS_cookie], rax
+    inc dword ptr [rip + ta_spawned]
+    mov rdi, [rip + cfg_agents_term_cmd]
+    cmp byte ptr [rdi], 0
+    je 1f
+    call strlen
+    mov rdi, [rbx + TS_term]
+    mov rsi, [rip + cfg_agents_term_cmd]
+    mov rdx, rax
+    call term_write
+    mov rdi, [rbx + TS_term]
+    lea rsi, [rip + .Lta_enter]
+    mov edx, 1
+    call term_write
+    call send_replies
+1:  mov rax, [rip + cur]
+2:  mov [rip + cur], rax
+    mov rdi, rax
+    call sess
+    mov rbx, rax
+    mov r12, [rbx + TS_term]
+    mov rax, [rsp + 48]
+    mov [rip + ta_key], rax
+    mov dword ptr [rip + ta_drawn], 1
+    # the grid: the area less a margin
+    M eax, MI_12
+    mov ecx, [rsp]
+    add ecx, eax
+    mov [rsp + 16], ecx
+    mov ecx, [rsp + 8]
+    sub ecx, eax
+    sub ecx, eax
+    jns 21f
+    xor ecx, ecx
+21: mov [rsp + 24], ecx
+    M eax, MI_4
+    mov ecx, [rsp + 4]
+    add ecx, eax
+    mov [rsp + 20], ecx
+    mov ecx, [rsp + 12]
+    sub ecx, eax
+    sub ecx, eax
+    jns 22f
+    xor ecx, ecx
+22: mov [rsp + 28], ecx
+    mov eax, [rsp + 16]
+    mov [rip + gx], eax
+    mov eax, [rsp + 20]
+    mov [rip + gy], eax
+    mov eax, [rsp + 24]
+    xor edx, edx
+    div dword ptr [rip + tcw]
+    cmp eax, 2
+    jge 3f
+    mov eax, 2
+3:  mov [rip + gcols], eax
+    mov eax, [rsp + 28]
+    xor edx, edx
+    div dword ptr [rip + tlh]
+    cmp eax, 1
+    jge 4f
+    mov eax, 1
+4:  mov [rip + grows], eax
+    cmp eax, [r12 + TM_rows]
+    jne 5f
+    mov eax, [rip + gcols]
+    cmp eax, [r12 + TM_cols]
+    je 6f
+5:  mov rdi, r12
+    mov esi, [rip + gcols]
+    mov edx, [rip + grows]
+    call term_resize
+    mov edi, [rbx + TS_fd]
+    mov esi, [rip + gcols]
+    mov edx, [rip + grows]
+    mov ecx, [rsp + 24]
+    mov r8d, [rsp + 28]
+    call pty_resize
+    mov dword ptr [rip + sel_on], 0
+6:  # the pointer and the caret as the panel's terminal has them: this one's focus is the terminal's while
+    # it is drawn; a right click has no menu here (the panel's menu acts on the panel's tabs)
+    cmp dword ptr [rip + g_focus], FOCUS_AGENT_TERM
+    jne 61f
+    mov dword ptr [rip + g_focus], FOCUS_TERMINAL
+61: mov eax, [rip + g_pressed]
+    mov [rsp + 40], eax
+    and dword ptr [rip + g_pressed], ~(1 << BTN_RIGHT)
+    call grid_input
+    mov eax, [rsp + 40]
+    and eax, 1 << BTN_RIGHT
+    or [rip + g_pressed], eax
+    mov edi, [rsp + 16]
+    mov esi, [rsp + 20]
+    mov edx, [rsp + 24]
+    mov ecx, [rsp + 28]
+    call gfx_clip_push
+    mov rdi, r12
+    mov dword ptr [rip + g_grid_task], 0
+    call draw_grid
+    call gfx_clip_pop
+    cmp dword ptr [rip + g_focus], FOCUS_TERMINAL
+    jne 62f
+    mov dword ptr [rip + g_focus], FOCUS_AGENT_TERM
+62: # scrollbar over the scrollback
+    mov eax, [r12 + TM_sblen]
+    add eax, [r12 + TM_rows]
+    imul eax, [rip + tlh]
+    mov [rsp + 32], eax
+    mov eax, [r12 + TM_sblen]
+    sub eax, [r12 + TM_view]
+    imul eax, [rip + tlh]
+    mov [rip + scroll_px], eax
+    mov eax, [r12 + TM_rows]
+    imul eax, [rip + tlh]
+    push rax
+    mov eax, [rsp + 32 + 8]
+    push rax
+    mov edi, ID_TASCROLL
+    mov esi, [rsp + 16 + 16]
+    add esi, [rsp + 16 + 24]
+    mov edx, [rsp + 16 + 20]
+    M ecx, MI_12
+    mov r8d, [rsp + 16 + 28]
+    lea r9, [rip + scroll_px]
+    call ui_scrollbar
+    add rsp, 16
+    cmp dword ptr [rip + g_active], ID_TASCROLL
+    jne 7f
+    mov eax, [rip + scroll_px]
+    xor edx, edx
+    div dword ptr [rip + tlh]
+    mov ecx, [r12 + TM_sblen]
+    sub ecx, eax
+    jns 71f
+    xor ecx, ecx
+71: mov [r12 + TM_view], ecx
+7:  call ta_swap
+    mov eax, 1
+    EPILOGUE
+.Lad_none:
+    call ta_swap
+    xor eax, eax
+    EPILOGUE
+
+# FN term_agent_dump_all(sb): print-acp-term's first line: " shells=N started=N focus=0|1"
+FN term_agent_dump_all
+    PROLOGUE
+    mov r12, rdi
+    lea rsi, [rip + .Lta_shells]
+    call sb_push_cstr
+    call term_agent_count
+    mov rdi, r12
+    mov rsi, rax
+    call sb_push_u64
+    mov rdi, r12
+    lea rsi, [rip + .Lta_started]
+    call sb_push_cstr
+    mov rdi, r12
+    mov esi, [rip + ta_spawned]
+    call sb_push_u64
+    mov rdi, r12
+    lea rsi, [rip + .Lta_focus]
+    call sb_push_cstr
+    xor esi, esi
+    cmp dword ptr [rip + g_focus], FOCUS_AGENT_TERM
+    sete sil
+    mov rdi, r12
+    call sb_push_u64
+    mov rdi, r12                # the cell every terminal has ([terminal] font, font_size, line_height)
+    lea rsi, [rip + .Lta_cell]
+    call sb_push_cstr
+    mov rdi, r12
+    mov esi, [rip + tcw]
+    call sb_push_u64
+    mov rdi, r12
+    mov esi, 'x'
+    call sb_push_byte
+    mov rdi, r12
+    mov esi, [rip + tlh]
+    call sb_push_u64
+    mov rdi, [rip + ta_key]     # and the grid of the one drawn last
+    call ta_enter
+    test rax, rax
+    jz 1f
+    mov r13d, [rip + gcols]
+    mov r14d, [rip + grows]
+    call ta_swap
+    mov rdi, r12
+    lea rsi, [rip + .Lta_grid]
+    call sb_push_cstr
+    mov rdi, r12
+    mov esi, r13d
+    call sb_push_u64
+    mov rdi, r12
+    mov esi, 'x'
+    call sb_push_byte
+    mov rdi, r12
+    mov esi, r14d
+    call sb_push_u64
+1:  mov rdi, r12
+    mov esi, 10
+    call sb_push_byte
+    EPILOGUE
+.Lta_cell: .asciz " cell="
+.Lta_grid: .asciz " grid="
+.Lta_enter: .asciz "\n"
+.Lta_shells: .asciz "shells="
+.Lta_started: .asciz " started="
+.Lta_focus: .asciz " focus="

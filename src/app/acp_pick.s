@@ -54,6 +54,19 @@ FN acp_new_thread
 1:  call acp_pick_menu
     EPILOGUE
 
+# FN acp_local_setup(): "Local model…": Settings in front, showing the local model's settings
+FN acp_local_setup
+    lea rdi, [rip + .Lset_local]
+    mov esi, 12
+    jmp settings_open_search
+
+# pick_term(): the picker's "Terminal": a terminal thread (acp_store.s)
+pick_term:
+    sub rsp, 8
+    call acp_term_new
+    add rsp, 8
+    ret
+
 # FN acp_open_settings(): the Settings tab in front, showing the [agents] settings
 FN acp_open_settings
     lea rdi, [rip + .Lset_q]
@@ -176,10 +189,7 @@ FN acp_pick_frame
     mov qword ptr [rip + labs_n], 0
     mov qword ptr [rip + lab_start], 0
     mov qword ptr [rip + items_n], 0
-    call acp_agent_count        # ---- "START A THREAD WITH" and the agents the config names
-    test rax, rax
-    jz 3f
-    lea rdi, [rip + .Lh_start]
+    lea rdi, [rip + .Lh_start]  # ---- "START A THREAD WITH": the agents the config names, then a terminal
     mov esi, 1
     call item
     xor ebx, ebx
@@ -194,7 +204,12 @@ FN acp_pick_frame
     mov rsi, [r12 + ACA_cmd]
     call acp_icon_of
     mov [rip + next_icon], eax
-    cmp rbx, [rip + acp_pick]   # the one new threads are of: a check at its right
+    mov rax, [r12 + ACA_cmd]    # flint's own agent for a local model: the model's name at its right
+    cmp byte ptr [rax], ':'
+    jne 20f
+    mov rax, [rip + cfg_local_model]
+    mov [rip + next_hint], rax
+20: cmp rbx, [rip + acp_pick]   # the one new threads are of: a check at its right
     jne 2f
     lea rax, [rip + .Lcheck]
     mov [rip + next_hint], rax
@@ -206,20 +221,25 @@ FN acp_pick_frame
     call item
     inc rbx
     jmp 1b
-3:  call acp_agent_count        # a session an agent knows and flint does not show yet (acp_list.s)
+3:  mov dword ptr [rip + next_icon], (IC_TERMINAL + 1) | (T_FG << 16)   # a terminal thread (acp_term.s): a
+    mov rax, [rip + cfg_agents_term_cmd]    #   shell in the panel, the command the config names at its right
+    cmp byte ptr [rax], 0
+    je 32f
+    mov [rip + next_hint], rax
+32: lea rdi, [rip + .Lterminal]
+    lea rsi, [rip + pick_term]
+    call item
+    call acp_agent_count        # a session an agent knows and flint does not show yet (acp_list.s)
     test rax, rax
     jz 30f
     mov dword ptr [rip + next_icon], (IC_REFRESH + 1) | (T_MUTED << 16)
     lea rdi, [rip + .Lresume]
     lea rsi, [rip + acp_list_menu_ask]
     call item
-30: call acp_agent_count        # ---- "ADD AN AGENT": the well-known ones the config lacks, any command
-    test rax, rax
-    jz 31f
-    lea rdi, [rip + .Lline]
+30: lea rdi, [rip + .Lline]      # ---- "ADD AN AGENT": the well-known ones the config lacks, any command
     xor esi, esi
     call item
-31: xor edi, edi                # the well-known ones whose program is on this machine: the rest are a
+    xor edi, edi                # the well-known ones whose program is on this machine: the rest are a
     xor esi, esi                #   click away, under More agents
     xor edx, edx
     call uproc_env_make
@@ -261,7 +281,14 @@ FN acp_pick_frame
     call item
 5:  inc r12
     jmp 4b
-6:  mov dword ptr [rip + next_icon], (IC_SEARCH + 1) | (T_ACCENT << 16)
+6:  call acp_local_on           # a model behind an OpenAI-compatible API (acp_local.s): its three settings
+    test eax, eax
+    jnz 60f
+    mov dword ptr [rip + next_icon], (IC_SPARK + 1) | (T_MUTED << 16)
+    lea rdi, [rip + .Llocal_add]
+    lea rsi, [rip + acp_local_setup]
+    call item
+60: mov dword ptr [rip + next_icon], (IC_SEARCH + 1) | (T_ACCENT << 16)
     lea rdi, [rip + .La_others]      # the ACP registry's other agents (acpreg.s)
     lea rsi, [rip + cmd_acp_registry]
     call item
@@ -1059,7 +1086,27 @@ FN acp_agent_title
     mov rbx, rdi
     test rdi, rdi
     jz 8f
-    xor r12d, r12d
+    lea rsi, [rip + acp_term_name]      # a terminal thread's, and flint's own agent for a local model
+    call strcmp_eq
+    test eax, eax
+    jz 0f
+    lea rax, [rip + .Lterminal]
+    EPILOGUE
+0:  mov rdi, rbx
+    lea rsi, [rip + acp_local_name]
+    call strcmp_eq
+    test eax, eax
+    jz 0f
+    mov rdi, rbx                # (unless acp.local is a command of the user's)
+    call acp_agent_named
+    test rax, rax
+    jz 0f
+    mov rax, [rax + ACA_cmd]
+    cmp byte ptr [rax], ':'
+    jne 0f
+    lea rax, [rip + .Llocal_title]
+    EPILOGUE
+0:  xor r12d, r12d
 1:  cmp r12, NPRESET
     jae 8f
     imul r13, r12, 24
@@ -1580,7 +1627,26 @@ FN acp_pick_dump
     call sb_push_byte
     inc r12
     jmp 4b
-8:  EPILOGUE
+8:  mov rdi, rbx                # what else the picker offers: "terminal COMMAND|-", "local on|off"
+    lea rsi, [rip + .Ld_term]
+    call sb_push_cstr
+    mov rsi, [rip + cfg_agents_term_cmd]
+    cmp byte ptr [rsi], 0
+    jne 81f
+    lea rsi, [rip + .Ldash]
+81: mov rdi, rbx
+    call sb_push_cstr
+    mov rdi, rbx
+    lea rsi, [rip + .Ld_local]
+    call sb_push_cstr
+    call acp_local_on
+    lea rsi, [rip + .Ld_off]
+    test eax, eax
+    jz 82f
+    lea rsi, [rip + .Ld_on]
+82: mov rdi, rbx
+    call sb_push_cstr
+    EPILOGUE
 
 p_0:
     mov edi, 0
@@ -1720,6 +1786,8 @@ add_handlers:
 # a word in an agent's name or command, its mark (opencode before codex: "opencode" holds no "codex", but
 #   order the specific first)
 mark_tbl:
+    .quad acp_term_name
+    .long (IC_TERMINAL + 1) | (T_FG << 16), 0
     .quad .Lw_opencode
     .long (IC_OPENCODE + 1) | (T_FG << 16), 0
     .quad .Lw_claude
@@ -1849,6 +1917,10 @@ presets:
 .Lsettings: .asciz "Agent settings"
 .Lset_q: .asciz "agents."
 .Lh_start: .asciz "START A THREAD WITH"
+.Lterminal: .asciz "Terminal"
+.Llocal_title: .asciz "Local model"
+.Llocal_add: .asciz "Local model\342\200\246"
+.Lset_local: .asciz "agents.local"
 .Lh_add: .asciz "ADD AN AGENT"
 .Lcheck: .asciz "\342\234\223"
 .Lnpx: .asciz "via npx"
@@ -1906,5 +1978,7 @@ presets:
 .Ldash: .asciz "-"
 .Ld_mark: .asciz "mark "
 .Ld_preset: .asciz "preset "
+.Ld_term: .asciz "terminal "
+.Ld_local: .asciz "\nlocal"
 .Ld_on: .asciz " on\n"
 .Ld_off: .asciz " off\n"

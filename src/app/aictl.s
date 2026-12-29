@@ -1479,7 +1479,15 @@ c_acp_pick:
     test eax, eax
     jz 8f
     jmp 7f
-2:  cmp ebx, 'p'
+2:  cmp ebx, 't'                # terminal: the picker's Terminal, a terminal thread (acp_term.s)
+    jne 21f
+    call acp_term_new
+    jmp 7f
+21: cmp ebx, 'l'                # local: the picker's "Local model…", its settings
+    jne 22f
+    call acp_local_setup
+    jmp 7f
+22: cmp ebx, 'p'
     jne 8f
     call ai_arg
     test rdx, rdx
@@ -1495,6 +1503,31 @@ c_acp_pick:
     jz 8f
     call agtab_cmd_new
 7:  xor eax, eax
+    EPILOGUE
+8:  mov rax, -1
+    EPILOGUE
+
+# print-acp-term: the terminal threads' shells and the open thread's screen (acp_term.s)
+c_print_acp_term:
+    PROLOGUE
+    call ai_set
+    call ai_out
+    mov rdi, rax
+    call acp_term_dump
+    xor eax, eax
+    EPILOGUE
+
+# acp-term-type TEXT: the text and Enter typed into the open terminal thread's shell (error: it is none)
+c_acp_term_type:
+    PROLOGUE
+    call ai_set
+    call ai_arg_rest
+    mov rdi, rax
+    mov rsi, rdx
+    call acp_term_type
+    test eax, eax
+    jz 8f
+    xor eax, eax
     EPILOGUE
 8:  mov rax, -1
     EPILOGUE
@@ -3734,6 +3767,8 @@ c_agent_card_uncomment:
 .Lc_print_acp_mcp: .asciz "print-acp-mcp"
 .Lc_acp_mcp: .asciz "acp-mcp"
 .Lc_print_acp_pick: .asciz "print-acp-pick"
+.Lc_print_acp_term: .asciz "print-acp-term"
+.Lc_acp_term_type: .asciz "acp-term-type"
 .Lc_print_agview: .asciz "print-agview"
 .Lc_print_agent_queue: .asciz "print-agent-queue"
 .Lc_agent_queue: .asciz "agent-queue"
@@ -3832,6 +3867,7 @@ ai_ctl:
     .quad .Lc_agent_changes, c_agent_changes
     .quad .Lc_print_acp_mcp, c_print_acp_mcp, .Lc_acp_mcp, c_acp_mcp
     .quad .Lc_print_acp_pick, c_print_acp_pick, .Lc_acp_pick, c_acp_pick
+    .quad .Lc_print_acp_term, c_print_acp_term, .Lc_acp_term_type, c_acp_term_type
     .quad .Lc_print_agview, c_print_agview, .Lc_agview, c_agview
     .quad .Lc_print_agent_queue, c_print_agent_queue, .Lc_agent_queue, c_agent_queue
     .quad .Lc_print_acp_turns, c_print_acp_turns, .Lc_acp_turn, c_acp_turn

@@ -2340,6 +2340,7 @@ ENDSTRUCT VW_SIZE
 .equ FOCUS_CS_HEX, 71           # the Color Scheme page's picker fields (cspage.s)
 .equ FOCUS_ACPREG_SEARCH, 72    # the Add an agent page's search (acpreg.s)
 .equ FOCUS_DIFFNOTE, 73         # the comment box under a diff's lines (diffnotes.s)
+.equ FOCUS_AGENT_TERM, 74       # a terminal thread's terminal in the agents panel (termview.s term_agent_*, acp_term.s)
 # an entry of the flint extensions index (extindexfile.s): pointers to cstrs, 0 when absent
 STRUCT
 F XI_name, 8                    # "owner/name"
@@ -3447,6 +3448,7 @@ ENDSTRUCT CN_SIZE
 .equ CN_E_LOST, 11      # the connection to the host went while the program ran
 .equ CNF_REMOTE, 8      # the child runs on the host: CN_fd_in is a second descriptor of CN_fd_out's socket
 .equ CNF_LOST, 16       # the host's connection went: the tick breaks it (CN_E_LOST)
+.equ CNF_LOCAL, 32      # no child: flint's own agent answers in this process (conn_open_local, acp_local.s)
 .equ ALF_REREAD, 32768  # the file could not be read when the program ended (the host was gone): read it
                         #   again once the host answers (agent_drv_remote_back)
 # end phase 8 remote

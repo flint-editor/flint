@@ -1072,10 +1072,13 @@ FN agctx_mention
 FN agctx_chat_on
     sub rsp, 8
     call agent_drv_default      # the driver that starts conversations (0: none takes prompts)
-    add rsp, 8
     test eax, eax
-    setnz al
+    jnz 1f
+    call acp_term_shown         # or a terminal thread shows: it takes mentions at its prompt (acp_term.s)
+    test rax, rax
+1:  setnz al
     movzx eax, al
+    add rsp, 8
     ret
 
 # box_ready() -> eax 1 when the panel shows a built-in driver's box (a conversation or a draft)
@@ -1096,6 +1099,9 @@ FN agctx_deliver
     PROLOGUE
     mov r12, rdi
     mov r13, rsi
+    call acp_term_deliver       # a terminal thread shows: typed at its prompt (acp_term.s)
+    test eax, eax
+    jnz 9f
     call agctx_chat_on
     test eax, eax
     jz 9f
@@ -1215,6 +1221,8 @@ FN agctx_focus_input
     jz 9f
     mov eax, [rip + g_focus]
     cmp eax, FOCUS_AGENT_INPUT
+    je 1f
+    cmp eax, FOCUS_AGENT_TERM   # (a terminal thread's keys)
     je 1f
     cmp eax, FOCUS_AGENTS
     jne 2f

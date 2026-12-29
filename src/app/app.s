@@ -2492,10 +2492,16 @@ FN app_on_paste
     call field_changed
     jmp 9f
 1:  cmp dword ptr [rip + g_focus], FOCUS_TERMINAL
-    jne 2f
+    jne 11f
     mov rdi, rbx
     mov rsi, r12
     call term_panel_paste
+    jmp 9f
+11: cmp dword ptr [rip + g_focus], FOCUS_AGENT_TERM     # a terminal thread's terminal (termview.s)
+    jne 2f
+    mov rdi, rbx
+    mov rsi, r12
+    call term_agent_paste
     jmp 9f
 2:  cmp dword ptr [rip + g_focus], FOCUS_EDITOR
     jne 9f
@@ -2737,7 +2743,16 @@ FN app_on_key
     test eax, eax
     jnz 9f
     jmp .Lk_bind
-71: cmp eax, FOCUS_VIEW
+71: cmp eax, FOCUS_AGENT_TERM   # a terminal thread's terminal in the agents panel (termview.s)
+    jne 72f
+    mov edi, r12d
+    mov esi, r13d
+    mov edx, r14d
+    call term_agent_key
+    test eax, eax
+    jnz 9f
+    jmp .Lk_bind
+72: cmp eax, FOCUS_VIEW
     jne 73f
     mov edi, r12d
     mov esi, r13d
@@ -3160,6 +3175,7 @@ timeout_fns:
     .quad submitext_timeout       # and Submit to Index's (submitext.s)
     .quad ide_timeout             # Claude chat phase 5: the bridge for terminal claude (ide_server.s)
     .quad edmcp_timeout           # the editor's MCP server for ACP agents (edmcp.s)
+    .quad acplocal_timeout        # flint's own agent for a local model: answers that wait (acp_local.s)
     .quad edlsp_timeout           # and its language questions, hidden documents (edlsp.s)
     .quad acp_changes_timeout     # the Agent changes tab's toolbar clicks (acp_changes.s)
     .quad review_timeout          # phase 4 tasks 11, 12: offers' outcomes for their owners (review.s)
@@ -3207,6 +3223,7 @@ FN app_tick
     call agimg_tick             # agents: a picture to open, thumbnails to make (agentimg.s)
     call uproc_tick
     call agent_conn_tick        # agents: connections to their programs (agent_conn.s)
+    call acplocal_tick          # and to flint's own agent for a local model (acp_local.s)
     call agent_drv_tick         # agents: sessions flint drives: starts that waited (agent_drv.s)
     call filelist_tick          # phase 4 task 7: the mention menu's file list and query (filelist.s)
     call term_tick
@@ -3605,6 +3622,7 @@ FN app_render
     call tip_commit             # after every button with a tooltip has been drawn
     call tip_draw
     call places_frame_end       # views hear focus and visibility changes once a frame
+    call acp_term_frame         # a terminal thread that left the frame gives the keys back (acp_term.s)
     call drop_frame             # phase 4 task 5: a drop nobody took opens; an in-app drag follows (drop.s)
     mov eax, [rip + g_want_hand]   # a button under the pointer (ui_hand): the hand, unless taken
     mov dword ptr [rip + g_want_hand], 0

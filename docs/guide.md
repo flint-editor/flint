@@ -134,6 +134,77 @@ The **+** in the box adds context: **Upload file…** and **Upload image…** (t
 selection**, **Open file** (the active file's mention), **Terminal output** (`@terminal:`, then the
 terminal to take the last lines of) and the **Project context** switch.
 
+### A terminal as a thread
+
+The picker that starts a thread (the **+** in the panel's header) has **Terminal** under the agents:
+a thread that is a terminal, for an agent you talk to through its own terminal interface (`claude`,
+`codex`, `aider`). It is a shell in the project's folder, in the place a conversation's rows and box
+would be, in the agents panel or the Agents view. It needs no agent in the config.
+
+```
+[agents]
+terminal_command = claude
+```
+
+`terminal_command` (**Terminal thread command** in Settings > Agents) is typed into the shell when it
+starts, so the thread opens with that program
+running; without it the thread is a plain shell. The thread is listed with the others, with a
+terminal's icon and the command (or "Terminal") as its title, and is renamed, archived and deleted
+as they are. It is a terminal like the bottom panel's, apart from its tabs: `[terminal]`'s `shell`,
+`font`, `font_size`, `line_height` and `scrollback` are its settings too, it has the same keys, copy
+and paste, links and scrollbar, and a `claude` in it connects to flint as one in the bottom panel does
+(see [Claude Code in the terminal](#claude-code-in-the-terminal)).
+
+The editor's context goes to it as it goes to an agent's box. **Agents: Insert @-Mention** (Alt+K)
+types the active file's mention at its prompt, with the selection's lines when there is one
+(`@src/app.c#L12-20`), a blank after it and no Enter: you write the rest. **Agents: Focus or Unfocus
+the Message Box** (Ctrl+Esc) moves the keys between the editor and the terminal, with the selection's
+mention on the way in, and **Add to Chat** in the explorer types the files' mentions.
+
+The shell lives as long as flint does: leaving the thread for another keeps it running, deleting the
+thread ends it, and a shell that exits (`exit`, Ctrl+D) takes its thread out of the list. After a
+restart the thread is still listed; opening it starts a new shell and types the command again. What
+was on its screen is not kept.
+
+### A local model
+
+flint can talk to a model you run yourself, or any model behind an OpenAI-compatible API: the chat
+completions endpoint that Ollama, LM Studio, llama.cpp's server and vLLM serve. Name it under
+`[agents]`, or in Settings > Agents (**Local model: base URL**, **Local model: model**, **Local model:
+API key**):
+
+```
+[agents]
+local_url = http://localhost:11434/v1
+local_model = qwen2.5-coder
+local_key =
+```
+
+`local_url` is the API's base: flint posts to `/chat/completions` under it (a URL that already ends
+with that is used as it is). `local_key` is sent as `Authorization: Bearer KEY` when it is set; a
+local server usually wants none. With the URL and the model set, the picker lists **Local model**
+with the model's name among the agents; until then it has **Local model…**, which opens these
+settings.
+
+flint talks to the endpoint itself: there is no program to install and none is started for the
+thread. Inside, the model is an agent of flint's own that speaks ACP to the panel, so a thread with
+it is a thread like any other: the reply streams in as Markdown, a model's reasoning shows as a
+thinking row, **Stop** ends the request, a failure (no server, a wrong key, a model the server does
+not have) is the thread's error with the server's words and **Retry**, and the thread is listed and kept
+with the project. The model gets a short system message, the thread so far and
+your prompt; files and selections you attach go as their path and text. Each prompt is one request,
+so the thread goes on after a restart, or after the model's server restarted.
+
+It is a chat: the model reads what you send and answers. It runs no tools, so it does not read the
+project by itself, edit files or run commands, and there are no modes or permission cards; images are
+not sent. For a local model that works on the project, run an ACP agent that can use it (OpenCode,
+Goose and others take an OpenAI-compatible endpoint) and name it with `acp.NAME`.
+
+The request is made with `curl`, which must be on the `PATH`, and needs a folder open. The key and
+the request's text are passed to curl in files only you can read, in the project's state folder,
+removed when the request ends: the key is never on a command line. The names `local` and `terminal`
+are flint's own: do not give them to an agent of yours (`acp.local`, `acp.terminal`).
+
 ### Mode, model and effort
 
 What an agent lets you choose shows in the row under the message box and in the command menu (the
