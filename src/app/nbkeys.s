@@ -6,6 +6,7 @@
 #   command mode  Enter edit; Up/k, Down/j select; a/b insert above/below; d d delete; z undo the
 #                 last cell operation; m/y markup/code; Alt+Up/Down move; i i interrupt; 0 0
 #                 restart (asks); o outputs shown or hidden; the Enter variants as in edit mode
+# Run Cell and All Below and Split Cell (the cell being edited, at its cursor) have no key.
 # Every one of them is also a command (notebook.*) in the palette.
 .include "flint.inc"
 
@@ -132,7 +133,9 @@ FN nb_run
 1:  inc qword ptr [rip + g_nb_run_seq]
     mov rax, [rip + g_nb_run_seq]
     mov [r12 + NBC_run], rax
-    mov dword ptr [r12 + NBC_state], NBRUN_QUEUED
+    mov rdi, r12
+    mov esi, NBRUN_QUEUED
+    call nb_cell_state
     mov rdi, rbx
     mov rsi, r12
     call nb_clear_outputs
@@ -225,6 +228,44 @@ FN nb_run_all
     jmp 1b
 9:  EPILOGUE
 
+# nb_run_below(nb): the selected cell and every one under it, in order
+FN nb_run_below
+    PROLOGUE
+    mov rbx, rdi
+    mov r12, [rbx + NB_sel]
+1:  cmp r12, [rbx + NB_cells + VEC_len]
+    jae 9f
+    mov rdi, rbx
+    mov rsi, r12
+    call nb_run
+    test eax, eax
+    jz 9f
+    inc r12
+    jmp 1b
+9:  mov rdi, rbx
+    mov rsi, [rbx + NB_sel]
+    call nb_select
+    EPILOGUE
+
+# nb_split_sel(nb): Split Cell: the cell being edited, at its cursor (nb_split_cell); a cell that
+#   is not edited has no cursor to split at
+nb_split_sel:
+    push rbx
+    mov rbx, rdi
+    cmp dword ptr [rbx + NB_editing], 0
+    jne 1f
+    lea rdi, [rip + .Lsplit_edit]
+    call app_toast
+    jmp 9f
+1:  mov rdi, rbx
+    call nb_split_cell
+    test eax, eax
+    jz 9f
+    mov rdi, rbx
+    call nb_edit
+9:  pop rbx
+    ret
+
 # nb_interrupt(nb): "0 nb-interrupt NB"
 FN nb_interrupt
     lea rsi, [rip + .Lv_interrupt]
@@ -301,15 +342,18 @@ FN nb_runs_tick
     cmp eax, ES_IDLE
     je 1b
     mov dword ptr [r14 + NBC_unsent], 0
-    mov dword ptr [r14 + NBC_state], NBRUN_CANCELLED
-    mov dword ptr [rip + g_dirty], 1
+    mov rdi, r14
+    mov esi, NBRUN_CANCELLED
+    call nb_cell_state
     jmp 1b
 2:  mov rdi, rbx
     mov rsi, r14
     call nb_send_run
     test eax, eax
     jnz 3f
-    mov dword ptr [r14 + NBC_state], NBRUN_CANCELLED    # running, but it does not speak notebooks
+    mov rdi, r14                # running, but it does not speak notebooks
+    mov esi, NBRUN_CANCELLED
+    call nb_cell_state
 3:  mov dword ptr [r14 + NBC_unsent], 0
     mov dword ptr [rip + g_dirty], 1
     jmp 1b
@@ -609,6 +653,8 @@ NBCMD cmd_nb_run_cell, nb_run_stay
 NBCMD cmd_nb_run_next, nb_run_next
 NBCMD cmd_nb_run_insert, nb_run_insert
 NBCMD cmd_nb_run_all, nb_run_all
+NBCMD cmd_nb_run_below, nb_run_below
+NBCMD cmd_nb_split_cell, nb_split_sel
 NBCMD cmd_nb_interrupt, nb_interrupt
 NBCMD cmd_nb_restart, nb_restart_ask
 NBCMD cmd_nb_kernel, nb_kernel_pick
@@ -807,6 +853,11 @@ FN nb_dump
     test rax, rax
     jz 32f
     mov rsi, [rax + GR_name]
+    cmp dword ptr [r14 + NBC_langfb], 0     # Python's grammar standing in: the language as named
+    je 32f
+    cmp dword ptr [r14 + NBC_kind], NBCK_CODE
+    jne 32f
+    mov rsi, [r14 + NBC_lang]
 32: mov rdi, r12
     call nb_push_word
     mov rdi, r12
@@ -836,7 +887,22 @@ FN nb_dump
     mov rsi, [rcx + rax*8]
     mov rdi, r12
     call sb_push_cstr
+    # how long its run has run or ran, in ms
     mov rdi, r12
+    lea rsi, [rip + .Ld_time]
+    call sb_push_cstr
+    mov rdi, r14
+    call nb_cell_ms
+    test rax, rax
+    js 341f
+    mov rdi, r12
+    mov rsi, rax
+    call sb_push_u64
+    jmp 342f
+341: mov rdi, r12
+    mov esi, '-'
+    call sb_push_byte
+342: mov rdi, r12
     lea rsi, [rip + .Ld_outputs]
     call sb_push_cstr
     mov rdi, r12
@@ -1231,6 +1297,8 @@ kernel_names: .quad .Lr_none, .Lk_idle, .Lk_busy, .Lk_starting, .Lk_dead
 .Ld_count: .asciz " count="
 .Ld_state: .asciz " state="
 .Ld_outputs: .asciz " outputs="
+.Ld_time: .asciz " time="
+.Lsplit_edit: .asciz "Edit a cell to split it at the cursor"
 .Ld_sel: .asciz " sel="
 .Ld_editing: .asciz " editing="
 .Ld_hidden: .asciz " hidden="

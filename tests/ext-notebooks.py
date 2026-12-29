@@ -78,10 +78,12 @@ class Notebooks(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_editor(self, actions, mode=None, open_nb=True, exts=EXTS, size='1000x600'):
+    def run_editor(self, actions, mode=None, open_nb=True, exts=EXTS, size='1000x600', lang=None):
         env = dict(self.env)
         if mode:
             env['NBFAKE_MODE'] = mode
+        if lang:
+            env['NBFAKE_LANG'] = lang
         opens = ['open ' + self.nb.as_posix(), *SETTLE] if open_nb else []
         script = self.work / 'actions.rsc'
         script.write_text('\n'.join(['wait 100', *opens, *actions, 'quit']) + '\n', encoding='utf-8')
@@ -260,6 +262,176 @@ class Notebooks(unittest.TestCase):
         self.assertIn('choose=Pick a kernel', out)
         self.assertIn('0 nb-kernel 1', self.fake_log())
         self.assertIn('kernel=Other Kernel', [l for l in out if l.startswith('dirty=')][-1])
+
+    # --- the language of the code cells (nb-lang) ---
+
+    def test_nb_lang_sets_every_code_cell_and_new_ones(self):
+        out = self.run_editor(['print-notebook', 'print-nb-toolbar', 'key b', 'print-notebook',
+                               'nb-select 1', 'key y', 'print-notebook'], lang='rust')
+        runs = dumps(out)
+        self.assertEqual([field(c, 'lang') for c in runs[0]], ['Rust', 'Markdown', 'Rust'])
+        self.assertIn('dirty=0 mode=command undo=0 kstate=idle kernel=Fake Kernel', out)   # not a change
+        self.assertTrue(next(l for l in out if l.startswith('toolbar ')).startswith('toolbar tile=Rs '))
+        self.assertEqual(field(runs[1][1], 'lang'), 'Rust')         # a cell made afterwards
+        self.assertEqual(field(runs[2][1], 'lang'), 'Rust')         # a markup cell made code
+        log = self.fake_log()
+        self.assertTrue(any(re.fullmatch(r'ok \d+', l) for l in log), log)
+        # what it says goes to the extension as the cell's LANG
+        out = self.run_editor(['nb-select 2', 'key ctrl+Return', *SETTLE], lang='typescript')
+        self.assertIn('0 nb-run 1 3 1 typescript 5', self.fake_log())
+
+    def test_nb_lang_tiles_none_and_errors(self):
+        for lang, name, tile in (('mojo', 'Mojo', 'Mj'), ('go', 'Go', 'Go'), ('julia', 'Julia', 'Jl'),
+                                 ('javascript', 'JavaScript', 'JS'), ('Lua', 'Lua', 'Lu')):
+            out = self.run_editor(['print-notebook', 'print-nb-toolbar'], lang=lang)
+            self.assertEqual(field(cells(out)[0], 'lang'), name)
+            self.assertTrue(next(l for l in out if l.startswith('toolbar ')).startswith(f'toolbar tile={tile} '), out)
+        # sent while the notebook is open: "-" takes the language away, and with it the tile
+        self.nb.write_text('%% code python -\nsetlang -\n%% code python -\ny = 2\n', encoding='utf-8')
+        out = self.run_editor(['key ctrl+Return', *SETTLE, 'print-notebook', 'print-nb-toolbar', 'print-nb-output 0 0'])
+        self.assertEqual([field(c, 'lang') for c in cells(out)], ['-', '-'])
+        self.assertTrue(next(l for l in out if l.startswith('toolbar ')).startswith('toolbar tile=- '))
+        self.assertTrue(any(re.fullmatch(r'ok \d+', l) for l in out), out)
+        # a LANG too long is a syntax error, a notebook that is not open is stale; nothing changes
+        self.nb.write_text('%% code python -\nsetlang long\n%% code python -\nsetlang go othernb\n', encoding='utf-8')
+        out = self.run_editor(['cmd notebook.run_all', *SETTLE, 'print-notebook', 'print-nb-output 0 0',
+                               'print-nb-output 1 0'])
+        self.assertEqual([field(c, 'lang') for c in cells(out)], ['Python', 'Python'])
+        self.assertTrue(any(re.fullmatch(r'error \d+ syntax.*', l) for l in out), out)
+        self.assertTrue(any(re.fullmatch(r'error \d+ stale.*', l) for l in out), out)
+
+    # --- how long a run took ---
+
+    def test_run_time_is_measured_and_not_saved(self):
+        self.nb.write_text('%% code python -\nnap\n%% code python -\nsleep()\n%% code python -\ny = 2\n',
+                           encoding='utf-8')
+        out = self.run_editor(['print-notebook', 'cmd notebook.run_all', 'wait 300', 'wait 300', 'wait 300',
+                               'wait 300', 'print-notebook', 'print-nb-toolbar', 'key i', 'key i', *SETTLE,
+                               'print-notebook', 'print-nb-toolbar', 'key ctrl+s', *SETTLE])
+        runs = dumps(out)
+        self.assertEqual([field(c, 'time') for c in runs[0]], ['-', '-', '-'])
+        self.assertEqual([field(c, 'state') for c in runs[1]], ['done', 'running', 'queued'])
+        self.assertGreaterEqual(int(field(runs[1][0], 'time')), 300)    # the nap took 0.4 s
+        self.assertLess(int(field(runs[1][0], 'time')), 5000)
+        self.assertTrue(field(runs[1][1], 'time').isdigit())            # still running: so far
+        self.assertEqual(field(runs[1][2], 'time'), '-')
+        status = [l for l in out if l.startswith('toolbar ')]
+        self.assertTrue(status[0].endswith(' shown=1 status=Running cell 2 \u00b7 1 queued'), status)
+        self.assertEqual([field(c, 'state') for c in runs[2]], ['done', 'failed', 'done'])
+        self.assertEqual(field(runs[2][0], 'time'), field(runs[1][0], 'time'))
+        self.assertTrue(field(runs[2][1], 'time').isdigit())
+        self.assertTrue(status[1].endswith(' status=-'), status)
+        self.assertNotIn('time', self.nb.read_text(encoding='utf-8'))
+
+    # --- the toolbar, the selected cell's strip and the buttons under the last cell ---
+
+    def buttons(self, out):
+        """print-nb-toolbar's buttons: name -> the middle of where it was drawn."""
+        found = {}
+        for l in out:
+            m = re.fullmatch(r'button (\S+) at=(\d+),(\d+),(\d+),(\d+)', l)
+            if m:
+                x, y, w, h = map(int, m.groups()[1:])
+                found[m.group(1)] = (x + w // 2, y + h // 2)
+        return found
+
+    def test_toolbar_adds_cells_and_fits_a_narrow_tab(self):
+        out = self.run_editor(['print-nb-toolbar'])
+        b = self.buttons(out)
+        self.assertIn('toolbar tile=Py compact=0 shown=0 status=-', out)
+        for name in ('run_all', 'interrupt', 'restart', 'clear_outputs', 'add_code', 'add_markdown', 'kernel',
+                     'cell_run', 'cell_run_below', 'cell_up', 'cell_down', 'cell_delete', 'end_code', 'end_markdown'):
+            self.assertIn(name, b)
+        self.assertNotIn('cell_split', b)                               # command mode: no cursor to split at
+        out = self.run_editor(['click %d %d' % b['add_code'], 'print-notebook', 'type q = 1', 'key Escape',
+                               'click %d %d' % b['add_markdown'], 'print-notebook', 'print-nb-toolbar'])
+        runs = dumps(out)
+        self.assertEqual([field(c, 'kind') for c in runs[0]], ['code', 'code', 'markup', 'code'])
+        self.assertEqual((field(runs[0][1], 'sel'), field(runs[0][1], 'editing'), field(runs[0][1], 'lang')),
+                         ('1', '1', 'Python'))
+        self.assertEqual([field(c, 'kind') for c in runs[1]], ['code', 'code', 'markup', 'markup', 'code'])
+        self.assertEqual((field(runs[1][2], 'sel'), field(runs[1][2], 'editing')), ('1', '1'))
+        self.assertIn('cell_split', self.buttons(out))                  # the cell is being edited
+        # under the last cell
+        out = self.run_editor(['click %d %d' % b['end_markdown'], 'print-notebook', 'key Escape', 'print-nb-toolbar'])
+        cs = dumps(out)[0]
+        self.assertEqual([field(c, 'kind') for c in cs], ['code', 'markup', 'code', 'markup'])
+        self.assertEqual((field(cs[3], 'sel'), field(cs[3], 'editing')), ('1', '1'))
+        end = self.buttons(out)['end_code']
+        out = self.run_editor(['click %d %d' % b['end_markdown'], 'key Escape', 'click %d %d' % end, 'print-notebook'])
+        cs = dumps(out)[0]
+        self.assertEqual([field(c, 'kind') for c in cs], ['code', 'markup', 'code', 'markup', 'code'])
+        self.assertEqual((field(cs[4], 'sel'), field(cs[4], 'editing')), ('1', '1'))
+        # a narrow tab: the buttons with an icon lose their labels and nothing overlaps
+        out = self.run_editor(['print-nb-toolbar'], size='520x400')
+        self.assertIn('toolbar tile=Py compact=1 shown=0 status=-', out)
+        rects = sorted(tuple(map(int, re.search(r'at=(\d+),(\d+),(\d+),(\d+)', l).groups()))
+                       for l in out if re.match(r'button (run_all|interrupt|restart|clear_outputs|add_\w+|kernel) ', l))
+        self.assertEqual(len(rects), 7)
+        for (x0, _, w0, _), (x1, _, _, _) in zip(rects, rects[1:]):
+            self.assertLessEqual(x0 + w0, x1)
+        self.assertLessEqual(rects[-1][0] + rects[-1][2], 520)
+
+    def test_strip_runs_interrupts_moves_and_deletes(self):
+        self.nb.write_text('%% code python -\nsleep()\n%% code python -\ny = 2\n', encoding='utf-8')
+        out = self.run_editor(['print-nb-toolbar'])
+        b = self.buttons(out)
+        out = self.run_editor(['click %d %d' % b['cell_run'], *SETTLE, 'print-notebook', 'print-nb-toolbar'])
+        self.assertEqual(field(dumps(out)[0][0], 'state'), 'running')
+        stop = self.buttons(out)
+        self.assertIn('cell_interrupt', stop)                           # Run is Interrupt while it runs
+        self.assertNotIn('cell_run', stop)
+        out = self.run_editor(['click %d %d' % b['cell_run'], *SETTLE, 'click %d %d' % stop['cell_interrupt'], *SETTLE,
+                               'print-notebook', 'click %d %d' % b['cell_down'], 'print-notebook',
+                               'click %d %d' % b['cell_delete'], 'print-notebook'])
+        runs = dumps(out)
+        self.assertEqual(field(runs[0][0], 'state'), 'failed')
+        self.assertIn('0 nb-interrupt 1', self.fake_log())
+        self.assertEqual([field(c, 'id') for c in runs[1]], ['2', '1'])     # it moved down, still selected
+        self.assertEqual(field(runs[1][1], 'sel'), '1')
+        self.assertEqual([field(c, 'id') for c in runs[2]], ['1'])          # the cell selected then: the first
+
+    def test_split_cell_and_its_undo(self):
+        out = self.run_editor(['cmd notebook.split_cell', 'print-notebook',     # command mode: nothing
+                               'key Return', 'key Down', 'cmd notebook.split_cell', 'print-notebook', 'print-doc',
+                               'key Escape', 'key k', 'print-doc', 'key z', 'print-notebook', 'print-doc',
+                               'key ctrl+s', *SETTLE])
+        runs = dumps(out)
+        self.assertEqual(len(runs[0]), 3)
+        self.assertEqual([field(c, 'lines') for c in runs[1]], ['1', '1', '2', '1'])
+        self.assertEqual([field(c, 'kind') for c in runs[1]], ['code', 'code', 'markup', 'code'])
+        self.assertEqual((field(runs[1][1], 'sel'), field(runs[1][1], 'editing'), field(runs[1][1], 'lang')),
+                         ('1', '1', 'Python'))
+        self.assertEqual(field(runs[1][0], 'outputs'), '1')                 # the outputs stay with the upper cell
+        text = '\n'.join(out)
+        self.assertIn('x = 1', text)
+        self.assertEqual([field(c, 'lines') for c in runs[2]], ['2', '2', '1'])     # z joins them again
+        self.assertEqual([field(c, 'id') for c in runs[2]], ['1', '2', '3'])
+        self.assertEqual(self.nb.read_text(encoding='utf-8'), NOTEBOOK)
+        # the strip's Split button, which the editor under it leaves alone
+        out = self.run_editor(['key Return', 'key Down', 'print-nb-toolbar'])
+        split = self.buttons(out)['cell_split']
+        out = self.run_editor(['key Return', 'key Down', 'click %d %d' % split, 'print-notebook', 'print-doc'])
+        cs = dumps(out)[0]
+        self.assertEqual([field(c, 'lines') for c in cs], ['1', '1', '2', '1'])
+        self.assertEqual((field(cs[1], 'sel'), field(cs[1], 'editing')), ('1', '1'))
+        self.assertIn('x = 1', out)
+        # in the middle of a line
+        out = self.run_editor(['key Return', 'key Right', 'key Right', 'cmd notebook.split_cell', 'key ctrl+s', *SETTLE])
+        self.assertEqual(self.nb.read_text(encoding='utf-8'),
+                         NOTEBOOK.replace('print("hi")', 'pr\n%% code python -\nint("hi")').replace(
+                             'x = 1\n%% out stdout text -\nhi\n', 'x = 1\n').replace(
+                             'pr\n', 'pr\n%% out stdout text -\nhi\n'))
+
+    def test_run_cell_and_all_below(self):
+        self.nb.write_text('%% code python -\na = 1\n%% code python -\nb = 2\n%% markup\ntext\n%% code python -\nc = 3\n',
+                           encoding='utf-8')
+        out = self.run_editor(['nb-select 1', 'cmd notebook.run_below', *SETTLE, 'wait 300', 'print-notebook'])
+        cs = cells(out)
+        self.assertEqual([field(c, 'state') for c in cs], ['none', 'done', 'none', 'done'])
+        self.assertEqual([field(c, 'count') for c in cs], ['-', '1', '-', '2'])
+        self.assertEqual(field(cs[1], 'sel'), '1')
+        self.assertTrue(all(field(c, 'time').isdigit() for c in (cs[1], cs[3])))
 
     # --- find across the cells (A4) ---
 

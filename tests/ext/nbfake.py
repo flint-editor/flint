@@ -16,7 +16,10 @@ shows), "replace" updates a display by its id, "stale"
 answers for an old run, "toobig" streams past the cap, "exec" starts a kernel as the user (nb-exec:
 python3 printing its folder and a variable, exit 3) and streams its log, "execsleep" starts one that
 sleeps until interrupted (nb-exec-signal kill), "execbad" asks for a program [needs] does not name;
-anything else is echoed. NBFAKE_LOG names a
+"setlang LANG" sends nb-lang for the notebook and prints the answer ("setlang long" a LANG of 129
+bytes, with "othernb" for a notebook that is not open), "nap" takes 0.4 s before it echoes;
+anything else is echoed. NBFAKE_LANG names a language sent with nb-lang once the notebook is open.
+NBFAKE_LOG names a
 file that receives every line flint sends and every answer to the fake's requests. NBFAKE_MODE:
 openerror, badbody, wideheader (a 10-field first line), widerheader (20 fields), slowopen, slowsave,
 nofeature, saveerror, noread.
@@ -246,6 +249,17 @@ def worker():
         if b'exec' in source:
             kernel(nb, cell, run, n, source)
             continue
+        if b'setlang' in source:
+            words = source.split()
+            lang = words[words.index(b'setlang') + 1].decode()
+            if lang == 'long':
+                lang = 'x' * 129
+            answer = ask(f"nb-lang {'999' if b'othernb' in source else nb} {lang}")
+            stream(nb, cell, run, 'stdout', answer + b'\n')
+            state(nb, cell, run, 'done', n)
+            continue
+        if b'nap' in source:
+            time.sleep(0.4)
         if b'sleep' in source:
             stream(nb, cell, run, 'stdout', b'started\n')
             interrupted.wait(30)
@@ -378,6 +392,8 @@ def main():
                     nbb = b' '.join([b'1'] * (10 if MODE == 'wideheader' else 20)) + b'\n' + nbb
                 send(f'ok {rid} {len(nbb)}', nbb)
                 request(f'nb-kernel-label {f[2].decode()} idle 11', b'Fake Kernel')
+                if os.environ.get('NBFAKE_LANG'):
+                    request(f"nb-lang {f[2].decode()} {os.environ['NBFAKE_LANG']}")
             elif verb == b'nb-save':
                 if MODE == 'slowsave':
                     time.sleep(2)
