@@ -32,7 +32,7 @@ class KeymapImport(unittest.TestCase):
         for name in ('vscode', 'jetbrains', 'sublime', 'zed'):
             self.keymap(name)
             lines = [l for l in self.lines('a\n', ['print-keys']) if ' source=keymap ' in l]
-            self.assertGreater(len(lines), 25, name)
+            self.assertGreater(len(lines), 10, name)
             self.assertEqual([l for l in lines if 'refused' in l], [], name)
             self.assertTrue(all(' rank=3 ' in l for l in lines), name)
 

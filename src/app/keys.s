@@ -48,6 +48,8 @@ ENDSTRUCT KB_SIZE
 .equ KX_val, 8                  # owned cstr
 .equ KX_SIZE, 16
 .equ KX_MAX, 128                # lines per extension
+.equ KEYMAP_COUNT, 4            # [editor] keymap's editors (defined before its use: a later .equ
+                                #   reads as a memory operand to the GNU assembler)
 
 .bss
 .p2align 3
@@ -2445,7 +2447,6 @@ key_names:
 # another editor's keys for the commands flint has ([editor] keymap; kb_keymap reads them): lines as
 #   the user's [keys] has them, with ctrl the primary modifier (Command on macOS), control and cmd
 #   the Mac's own two, and mac: / linux: / windows: where the editor's keys differ by system
-.equ KEYMAP_COUNT, 4
 .p2align 3
 g_keymaps: .quad keymap_vscode, keymap_jetbrains, keymap_sublime, keymap_zed
 keymap_vscode:
