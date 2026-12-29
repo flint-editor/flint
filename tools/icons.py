@@ -323,6 +323,10 @@ ICONS.append(('CHECKLIST', [('W', 10)]
                            + line(g24([(3.5, 5.5), (5, 7), (7.5, 4.5)])) + line(g24([(11, 6), (20, 6)]))
                            + line(g24([(3.5, 11.5), (5, 13), (7.5, 10.5)])) + line(g24([(11, 12), (20, 12)]))
                            + line(g24([(3.5, 17.5), (5, 19), (7.5, 16.5)])) + line(g24([(11, 18), (20, 18)]))))
+# the notebook's selected-cell strip (nbview.s): run this cell and all below, a filled triangle with an
+# arrow down beside it
+ICONS.append(('NB_RUN_BELOW', [('P', 3, 14, 14, 74, 48, 14, 82), ('W', 11), ('M', 94, 50), ('L', 94, 112),
+                               ('M', 72, 90), ('L', 94, 112), ('L', 116, 90)]))
 # icon_mask keys its cache by icon | size << 8
 assert len(ICONS) <= 256, len(ICONS)
 # the color names of file icons, in the order of their theme slots from T_ICON (src/app/theme.s)

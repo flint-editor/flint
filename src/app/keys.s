@@ -3024,6 +3024,8 @@ g_commands:
     COMMAND notebook.run_and_select_below, "Notebook: Run Cell and Select Below", cmd_nb_run_next, ""
     COMMAND notebook.run_and_insert_below, "Notebook: Run Cell and Insert Below", cmd_nb_run_insert, ""
     COMMAND notebook.run_all, "Notebook: Run All", cmd_nb_run_all, ""
+    COMMAND notebook.run_below, "Notebook: Run Cell and All Below", cmd_nb_run_below, ""
+    COMMAND notebook.split_cell, "Notebook: Split Cell", cmd_nb_split_cell, ""
     COMMAND notebook.interrupt, "Notebook: Interrupt Kernel", cmd_nb_interrupt, ""
     COMMAND notebook.restart, "Notebook: Restart Kernel", cmd_nb_restart, ""
     COMMAND notebook.select_kernel, "Notebook: Select Kernel", cmd_nb_kernel, ""
