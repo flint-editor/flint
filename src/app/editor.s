@@ -2323,7 +2323,9 @@ draw_wrapped:
     call sel_line_tint
     test eax, eax
     jz 12f
-15: mov edi, [rip + g_ed_x]
+15: cmp dword ptr [rip + g_ed_cell], 0   # (not in a notebook's cell: its frame shows which is edited,
+    jne 12f                     #  and a band on its one line left a strip of the page above and below)
+    mov edi, [rip + g_ed_x]
     mov esi, r13d
     mov edx, [rip + g_ed_w]
     mov ecx, [rip + g_lh]
@@ -2988,7 +2990,9 @@ FN editor_draw
     call sel_line_tint
     test eax, eax
     jz 1f
-15: mov edi, [rip + g_ed_x]
+15: cmp dword ptr [rip + g_ed_cell], 0   # (not in a notebook's cell, as above)
+    jne 1f
+    mov edi, [rip + g_ed_x]
     mov esi, r13d
     mov edx, [rip + g_ed_w]
     mov ecx, [rip + g_lh]

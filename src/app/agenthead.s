@@ -227,26 +227,39 @@ FN aghead_draw
     mov ecx, r12d
     call aglist_rename_field
     jmp 6f
-4:  mov edi, ID_AGH + IDH_TITLE
+4:  # its box: the buttons' height; with the agent's line under the title, the header's less MI_4
+    # above and below, so the pointed-at ground holds both lines (the buttons' cut the title's top)
+    mov eax, [rsp + 12]
+    mov [rsp + 32], eax         # the box's y
+    mov [rsp + 36], r12d        # its height
+    cmp dword ptr [rsp + 28], 0
+    je 40f
+    mov eax, [rsp + 4]
+    add eax, [rip + g_pmt + 4*MI_4]
+    mov [rsp + 32], eax
+    mov eax, r15d
+    sub eax, [rip + g_pmt + 4*MI_8]
+    mov [rsp + 36], eax
+40: mov edi, ID_AGH + IDH_TITLE
     mov esi, [rsp + 20]
-    mov edx, [rsp + 12]
+    mov edx, [rsp + 32]
     mov ecx, [rsp + 24]
-    mov r8d, r12d
+    mov r8d, [rsp + 36]
     call ui_btn
     mov r13d, eax
     test eax, UB_HOVER
     jz 41f
     mov edi, [rsp + 20]
-    mov esi, [rsp + 12]
+    mov esi, [rsp + 32]
     mov edx, [rsp + 24]
-    mov ecx, r12d
+    mov ecx, [rsp + 36]
     PM r8d, MI_RADIUS
     COLOR r9d, T_HOVER
     call gfx_round_rect
     mov edi, ID_AGH + IDH_TITLE
     mov esi, [rsp + 20]
-    mov edx, [rsp + 12]
-    add edx, r12d
+    mov edx, [rsp + 32]
+    add edx, [rsp + 36]
     mov ecx, [rsp + 24]
     mov r8d, r13d
     lea r9, [rip + .Lt_title]
