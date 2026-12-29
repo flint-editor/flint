@@ -83,6 +83,10 @@ STRINGS = {
     ('ai', 'default_agent'): 'agent café',
     ('remote', 'agent_binary'): '/opt/flint café/linux/flint',
     ('agents', 'font'): 'missing agents café.ttf',
+    ('agents', 'terminal_command'): 'claude --model café',
+    ('agents', 'local_url'): 'http://localhost:11434/v1',
+    ('agents', 'local_model'): 'qwen2.5-coder:7b',
+    ('agents', 'local_key'): 'sk-local café',
     ('agents', 'auto_ask'): 'git push,rm café',
 }
 CHOICES = {('editor', 'multi_cursor_paste'): ('spread', 'full'),
@@ -136,7 +140,7 @@ class SettingsUI(unittest.TestCase):
             k + ' = ' + v + '\n' for k, v in values.items()) for s, values in data.items()),
             encoding='utf-8')
 
-    def run_editor(self, actions, height=10500, width=1400):   # the whole page: every row (the merged lines' rows)
+    def run_editor(self, actions, height=10800, width=1400):   # the whole page: every row (the merged lines' rows)
         script = self.work / 'actions.rsc'
         script.write_text('\n'.join(['cmd settings', *actions, 'quit']) + '\n', encoding='utf-8')
         result = subprocess.run([str(EXE), self.work.as_posix(), '--headless', f'{width}x{height}',
@@ -192,14 +196,14 @@ class SettingsUI(unittest.TestCase):
                 self.configure(section, key, 'original')
                 y = self.compact_row_y(section, key)
                 self.run_editor([f'click {240 + BAR} {y}', f'key {MOD}+a', 'type ' + value,
-                                 'key Return'], width=480, height=17600)
+                                 'key Return'], width=480, height=18100)
                 self.assertEqual(self.value(section, key), value)
         for (section, key), choices in CHOICES.items():
             for index, value in enumerate(choices):
                 with self.subTest(setting=f'{section}.{key}', value=value):
                     self.configure()
                     y = self.compact_row_y(section, key) + index * 32
-                    self.run_editor([f'click {240 + BAR} {y}'], width=480, height=17600)
+                    self.run_editor([f'click {240 + BAR} {y}'], width=480, height=18100)
                     self.assertEqual(self.value(section, key), value)
 
     def test_inventory_requires_cases_for_every_setting(self):

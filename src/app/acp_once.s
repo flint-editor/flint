@@ -333,7 +333,22 @@ spawn:
     cmp ecx, 63
     jb 1b
     mov byte ptr [rdi + rcx], 0
-2:  lea rdi, [rbx + ON_cmd]     # the command line, split at blanks; "..." keeps them
+2:  mov rax, [rsp + 288]      # flint's own agent for a local model (":local", acp_local.s): no program
+    mov rcx, [rax + ACA_cmd]
+    cmp byte ptr [rcx], ':'
+    jne 21f
+    lea rax, [rip + on_line]
+    mov [rbx + ON_cn + CN_on_line], rax
+    lea rax, [rip + on_close]
+    mov [rbx + ON_cn + CN_on_close], rax
+    mov [rbx + ON_cn + CN_ctx], rbx
+    lea rdi, [rbx + ON_cn]
+    call conn_open_local
+    test eax, eax
+    jz .Lsp_spawn
+    or dword ptr [rbx + ON_cn + CN_flags], CNF_NOTHREAD
+    jmp .Lsp_opened
+21: lea rdi, [rbx + ON_cmd]     # the command line, split at blanks; "..." keeps them
     call sb_clear
     mov rax, [rsp + 288]
     lea rdi, [rbx + ON_cmd]
@@ -409,6 +424,7 @@ spawn:
     call mem_free
     test r14d, r14d
     jz .Lsp_spawn
+.Lsp_opened:
     mov dword ptr [rbx + ON_inited], 0
     mov qword ptr [rbx + ON_id], 0
     mov rdi, rbx                # initialize: number 1

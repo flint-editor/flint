@@ -181,7 +181,17 @@ FN agent_drv_of
     jz 9f
     lea rax, [rip + ext_drv]
     ret
-1:  mov edi, ecx
+1:  cmp ecx, AG_ACP             # a terminal thread has a shell, not an agent: nothing talks for it (acp_term.s)
+    jne 2f
+    push rdi
+    call acp_is_term
+    pop rdi
+    mov ecx, eax
+    xor eax, eax
+    test ecx, ecx
+    jnz 9f
+    mov ecx, AG_ACP
+2:  mov edi, ecx
     jmp agent_drv_for_kind
 9:  ret
 
@@ -798,6 +808,8 @@ FN agent_send_with
 .Las_ready:
     cmp dword ptr [r15 + AL_cn + CN_state], CN_UP
     jne .Las_restart
+    test dword ptr [r15 + AL_cn + CN_flags], CNF_LOCAL  # flint's own agent has no pipe (acp_local.s)
+    jnz .Las_now
     cmp dword ptr [r15 + AL_cn + CN_fd_in], 0
     jge .Las_now
 .Las_restart:                   # its program is ending (the idle stop, the cap) or takes no input any
