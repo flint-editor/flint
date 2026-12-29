@@ -1029,9 +1029,24 @@ A notebook file an extension provides for (the `jupyter` extension reads and wri
 opens in a notebook tab: its cells one under the other, each with its language's colors and every
 editor command, and under a code cell its outputs (text with its colors, errors, images, tables
 and other rich documents, pictures). A Markdown cell shows its text rendered until you edit it
-(Enter or a double click); a link in it opens its file in a tab, or a web address in the browser. The
-toolbar runs all cells, interrupts or restarts the kernel and clears the outputs; the button at
-its right picks the kernel. Clicking a cell's `[ ]` column runs it.
+(Enter or a double click); a link in it opens its file in a tab, or a web address in the browser. A
+cell's frame has the editor's background; the selected cell's border has the accent color, fainter
+in command mode.
+
+The toolbar has Run All, Interrupt, Restart and Clear Outputs, then + Code and + Markdown, which
+insert a cell of that kind under the selected one and edit it. At its right it says what runs
+(`Running cell 3 · 2 queued`), and the kernel button shows the kernel's state as a dot, the
+language of the notebook's code cells as a tile (`Py`, `TS`, `JS`, `Rs`, `Go`, `Mj`, `Jl`, or a
+language's first two letters) and the kernel's name; clicking it picks the kernel. In a narrow tab
+the status text goes first, then the labels of the buttons that have an icon.
+
+Clicking a cell's `[ ]` column runs it. The column shows the execution count, `[*]` while the cell
+waits or runs, and under it `queued`, the time the run has taken so far, how long it took once it
+is done (`12 ms`, `0.3 s`, `4.2 s`, `1 m 04 s`), or `failed`; a queued cell's border is dashed. The
+times are not saved in the file. The selected cell has a strip of buttons in its top right corner:
+Run (Interrupt while the cell runs), Run Cell and All Below, Split Cell at the cursor (while the
+cell is edited), Move Up, Move Down and Delete; the strip is left out where the cell's first line
+reaches it. Under the last cell, + Code and + Markdown add a cell at the end and edit it.
 
 | Mode | Key | Action |
 | --- | --- | --- |
@@ -1052,7 +1067,10 @@ one in a project, flint shows the command and asks (Allow or Cancel); Forget on 
 page takes the permission back. Find (Ctrl+F) searches the cell being edited, and Find Next and Find Previous go on to the next or
 previous cell with a match. Ctrl+S saves the notebook through its extension. A long text output shows its first 400 lines
 and opens whole in a tab of its own. Every action is in the command palette as Notebook: ....
-Notebook: Reopen as Text shows the file itself.
+Notebook: Run Cell and All Below (`notebook.run_below`) runs the selected cell and every cell
+under it; Notebook: Split Cell (`notebook.split_cell`) splits the cell being edited at the cursor
+into two (the line break at the cursor goes with the split), and z in command mode joins them
+again. Notebook: Reopen as Text shows the file itself.
 
 ### Multiple cursors
 

@@ -1737,7 +1737,8 @@ ENDSTRUCT TF_SIZE
 .equ IC_ANTIGRAVITY, 251
 .equ IC_GLOBE, 252
 .equ IC_CHECKLIST, 253
-.equ IC_COUNT, 254
+.equ IC_NB_RUN_BELOW, 254
+.equ IC_COUNT, 255
 # end of the icons from SVG files
 
 # explorer header buttons; the title bar's tooltips name them too
@@ -4879,6 +4880,7 @@ F NB_rev, 8             # bumped by every cell operation and output change (what
 F NB_snap, VEC_SIZE     # nb-save's snapshot: NBC*, its document's undo length, version and history hash (32 B)
 F NB_snaprev, 8         # NB_rev when nb-save's body was made
 F NB_openstamp, 8       # nb_stamp when a reload's nb-open went out
+F NB_lang, 8            # owned cstr: the language nb-lang named for its code cells, 0 none
 ENDSTRUCT NB_SIZE
 STRUCT
 F NBS2_ext, 8           # EXT*
@@ -4918,8 +4920,10 @@ F NBC_mdver, 8           # DOC_version + 1 of the source it was made from, 0 non
 F NBC_mdy, 4
 F NBC_tx, 4              # x of its text's column 0 and y of its first line as last drawn, for tests
 F NBC_ty, 4
-F NBC_pad2, 4
+F NBC_langfb, 4          # Python's grammar stands in for the language it names (Mojo, without a grammar of its own)
 F NBC_mdbase, 8          # a hash of the notebook's path its relative links were set for
+F NBC_t0, 8              # when its run began running (time_ms), 0 while it does not run
+F NBC_ms, 8              # how long its last run ran, -1 none (not saved)
 ENDSTRUCT NBC_SIZE
 .equ NBCK_CODE, 0
 .equ NBCK_MARKUP, 1
@@ -4978,6 +4982,7 @@ ENDSTRUCT NBU_SIZE
 .equ NBUO_DELETE, 2
 .equ NBUO_MOVE, 3
 .equ NBUO_KIND, 4
+.equ NBUO_SPLIT, 5              # index: the cell that was split; index2: 1 a line feed went with it
 .equ NB_BODY_MAX, 67108864      # nb-open's answer and nb-save's body, each way
 .equ NB_CELLS_MAX, 5000
 .equ NB_SOURCE_MAX, 4194304     # a cell's source
@@ -4990,6 +4995,7 @@ ENDSTRUCT NBU_SIZE
 .equ NB_UNDO_MAX, 100
 .equ NB_TEXT_LINES, 400         # lines of a text output shown before "N more lines"
 .equ NB_LABEL_MAX, 200          # the kernel button's text
+.equ NB_LIVE_MS, 100             # a running cell's time is drawn anew this often
 .equ NB_OPEN_MS, 30000          # an nb-open or nb-save without an answer fails after this
 
 # ---- custom editors (wider-parity design, part B: customed.s, ceproto.inc) ----
