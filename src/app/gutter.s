@@ -832,8 +832,12 @@ FN gutter_press
     cmp eax, LANE_FOLD
     je 7f
     cmp eax, LANE_LEFT
+    je 0f
+    cmp eax, LANE_DIGITS        # a right press on the line's number: the glyph's menu, as on the glyph
     jne 8f
-    mov r13, rdx
+    cmp r14d, BTN_RIGHT
+    jne 8f
+0:  mov r13, rdx
     call top_glyph
     test edx, edx
     jnz 1f

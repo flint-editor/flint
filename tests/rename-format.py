@@ -23,10 +23,10 @@ class Rename(lang.Lang):
         self.assertIn('    let sum = 1;', out)
         self.assertTrue(any(' prepare-rename 1 0 2 1 invoked -' in l for l in self.lang_log()), self.lang_log())
 
-    def test_alt_r_renames_the_symbol_in_the_editor_and_the_file_from_the_explorer(self):
+    def test_f2_renames_the_symbol_in_the_editor_and_the_file_from_the_explorer(self):
         root = self.provider(self.spec({'body': '2 9 2 14 5\ntotal'}), 'rename = *.rs\n')
-        out = self.run_lang(root, ['key ctrl+Home', 'key Down', 'key alt+r', 'wait 400', 'print-palette',
-                                   'key Escape', 'cmd focus_explorer', 'key Down', 'key alt+r', 'wait 200', 'print-palette'])
+        out = self.run_lang(root, ['key ctrl+Home', 'key Down', 'key F2', 'wait 400', 'print-palette',
+                                   'key Escape', 'cmd focus_explorer', 'key Down', 'key F2', 'wait 200', 'print-palette'])
         prompts = [l for l in out if l.startswith('prompt=')]
         self.assertEqual(prompts, ['prompt=New name', 'prompt=Rename'], out)
 

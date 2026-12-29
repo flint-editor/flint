@@ -312,7 +312,7 @@ while flint runs; after a restart it starts again.
   its time, and a line marks where the day changes.
 
 **Focus view** (`[agents] focus_view`, off by default; **Agents: Toggle Focus View**, Ctrl+Alt+F,
-Cmd+Alt+F on macOS) shows only your prompts and the replies: each run of tool calls and thinking
+Control+Option+F on macOS) shows only your prompts and the replies: each run of tool calls and thinking
 folds into one line. A click on the line opens the run. A run that waits for your permission stays
 open.
 
@@ -522,7 +522,7 @@ Every command is in the Command Palette and can be bound in `[keys]`.
 | **Agents: Insert @-Mention** | Alt+K (Option+K) |
 | **Agents: Add to Chat**, also in the explorer's menu | |
 | **Agents: Focus Last Message** | |
-| **Agents: Toggle Focus View** | Ctrl+Alt+F (Cmd+Alt+F) |
+| **Agents: Toggle Focus View** | Ctrl+Alt+F (Control+Option+F on macOS) |
 | **Agents: Expand or Collapse Thinking** | Ctrl+O in the panel |
 | **Agents: Mark Conversation as Unread**, **Agents: Rename Conversation**, **Agents: Add Conversation to Group** | |
 | **Agents: Show Logs** | |
@@ -802,7 +802,7 @@ On macOS the title bar is flint's too, with the window buttons in it. Command wo
 | Ctrl+, | Settings |
 | Ctrl+K Ctrl+T | Color theme |
 | Ctrl+B | Toggle explorer |
-| Ctrl+Shift+A | Toggle agents panel |
+| Ctrl+Shift+A, Alt+T | Toggle agents panel |
 | Ctrl+\` | Toggle terminal |
 | Ctrl+Shift+\` | New terminal |
 | Ctrl+Shift+G | Toggle git history |
@@ -855,7 +855,7 @@ holds the path, which can include folders that do not exist yet. Right-click a f
 menu; right-click the empty space below the list for the project folder's: New File, New Folder,
 Copy Path and Show in Finder (Show in Explorer, Open in File Manager).
 
-Choose **Delete** from the explorer context menu, or press Delete or Ctrl+Backspace (Cmd+Delete on macOS) with the explorer focused, to remove the selected file or folder; alt+r (or F2) renames it. The confirmation has **Cancel** and **Delete** buttons. Deleting a folder removes its contents, including hidden files; links are removed without deleting their targets. The tabs of deleted files close, except those with unsaved changes. Renaming a file or folder keeps its open tabs on the new path. Both can be undone until flint quits: `ctrl+z` while the explorer has the focus, or **Undo Last Multi-File Edit**, brings the file or folder back (deleted items wait in `~/.local/state/flint/edits`).
+Choose **Delete** from the explorer context menu, or press Delete or Ctrl+Backspace (Cmd+Delete on macOS) with the explorer focused, to remove the selected file or folder; F2 (or a key of yours for `rename_file`) renames it. The confirmation has **Cancel** and **Delete** buttons. Deleting a folder removes its contents, including hidden files; links are removed without deleting their targets. The tabs of deleted files close, except those with unsaved changes. Renaming a file or folder keeps its open tabs on the new path. Both can be undone until flint quits: `ctrl+z` while the explorer has the focus, or **Undo Last Multi-File Edit**, brings the file or folder back (deleted items wait in `~/.local/state/flint/edits`).
 
 **New File in Folder** and **New Folder** from the keys while the explorer has the focus ask for the name in the tree itself: a row with the file or folder icon and a field appears first in the cursor's folder (the cursor's row when it is a folder, opened). Enter makes it (a name with `/` makes the folders on the way; a file opens), Escape drops it, and a click elsewhere makes it when it has a name. The header's buttons and the context menu ask in the prompt as before.
 
@@ -1234,12 +1234,26 @@ Command and `ctrl` is Control: `cmd+shift+f = find_in_files`, `ctrl+g = goto_lin
 start with `mac:`, `linux:` or `windows:` to count on that system only (`mac:cmd+r = replace`).
 flint's own keys use Command where Linux and Windows use Ctrl (⌘S, ⌘P, ⌘⇧P, ⌘/), except where
 Command belongs to the system: Control+Tab and Control+Shift+Tab change tabs, Control+` shows
-the terminal, Control+Space completes. macOS's choices besides: ⌘G and ⌘⇧G find the next and
-previous match, ⌘⌥F replaces, ⌃G goes to a line, ⌘⇧] and ⌘⇧[ (or ⌘⌥→ and ⌘⌥←) change tabs, ⌘⌥[
-and ⌘⌥] fold, ⌘⇧O lists the file's symbols, ⌘⇧I formats, ⌘⌥O opens a folder and ⌃⇧G shows the git
-history (⌥G too, on every system). In the editor, Control keys no binding takes edit as in other macOS text: ⌃A and ⌃E go
+the terminal, Control+Space completes, and ⌘⌥F replaces (⌘H hides the app), which leaves ⌃⌥F for
+the agents' focus view. The keys other Mac editors have besides (⌘G for the next match, ⌘⇧] and ⌘⇧[
+for tabs) come with a keymap, below, or your own `[keys]`.
+Option with Left and Right and Command with Left and Right are macOS's text navigation (by words,
+to the line's ends) until a binding of yours, a keymap's or an extension's names that key:
+`alt+Left = cursor_word_left when editorFocus` and `cmd+Left = select_to_line_start when
+editorFocus` then run for exactly the key pressed. In the editor, Control keys no binding takes edit as in other macOS text: ⌃A and ⌃E go
 to the line's start and end, ⌃F ⌃B ⌃N ⌃P move, ⌃D and ⌃H delete forward and back, ⌃K deletes to
 the line's end. In the terminal, Control types control characters and Command runs flint's keys.
+
+#### Keys imported from another editor
+
+**Keymap** in Settings (`keymap = flint | vscode | jetbrains | sublime | zed` under `[editor]`)
+brings the keys of VS Code, JetBrains IDEs, Sublime Text or Zed for the commands flint has, each
+with the keys that editor has on this system (on macOS its Mac keymap). The command palette has
+them too: **Keyboard Shortcuts: Import from VS Code**, **... from JetBrains IDEs**, **... from
+Sublime Text**, **... from Zed**, and **Keyboard Shortcuts: Use flint's Own Keys** to drop them. A
+keymap's keys win over flint's own, extensions' `[keys]` and yours win over the keymap's, and flint's
+own keys that the keymap does not name stay. **Keyboard Shortcuts** lists them as "the imported
+keymap". The keymaps are that editor's default keys: a keymap file you changed there is not read.
 
 At multiple cursors (see [Multiple cursors](#multiple-cursors)), copied selections stay paired with their destinations. For other multiline text, `multi_cursor_paste = spread` under `[editor]` pastes one line per cursor when the counts match. Set it to `full` to paste all the text at each cursor. The same choice is available as **Paste at multiple cursors** in Settings.
 
@@ -1432,7 +1446,7 @@ commands:
 | shift+alt+. | Auto Fix | applies the preferred quick fix at the cursor, else lists the quick fixes |
 | shift+alt+o | Organize Imports | applied at once when the extension offers exactly one |
 | ctrl+alt+shift+r | Refactor... | the refactorings at the cursor (Source Action... and Fix All are in the palette) |
-| F2, alt+r | Rename | on a word, asks for the new name (filled with what the extension says can be renamed there), then renames it in every file (see [Edits across files](#edits-across-files); without a matching rename provider it renames the file; with the explorer focused, or from its menu, it renames the file or folder selected there) |
+| F2 | Rename | on a word, asks for the new name (filled with what the extension says can be renamed there), then renames it in every file (see [Edits across files](#edits-across-files); without a matching rename provider it renames the file; with the explorer focused, or from its menu, it renames the file or folder selected there) |
 | shift+alt+f | Format Document | with the document's tab width and spaces; with a selection, Format Selection when the extension can |
 
 When the pointer rests on a word, extensions that support it show a **hover card**: the problems
@@ -2226,9 +2240,10 @@ the breakpoint on or off, Delete removes it and Enter opens its line. **Mute Bre
 breakpoint from the sessions until it is turned off again, the breakpoints greyed in the gutter but
 otherwise as they were.
 
-**Breakpoints**: click the gutter's left lane or press F9; a right click adds a conditional
-breakpoint (an expression), a hit count or a logpoint (a message with `{expressions}`), and
-disables or removes one. Breakpoints follow edits, are kept per project, and show hollow until the
+**Breakpoints**: click the gutter's left lane or press F9; a right click there or on the line's
+number adds a conditional breakpoint (an expression), one with a hit count or a logpoint (a message
+with `{expressions}`), and on a breakpoint edits those, disables or removes it. A right click on a
+breakpoint in the Breakpoints section has the same menu. Breakpoints follow edits, are kept per project, and show hollow until the
 debugger confirms them. The Breakpoints section also lists function breakpoints and exception
 filters (such as Python's "Uncaught Exceptions").
 

@@ -124,6 +124,15 @@ class View(debughost.DebugHost):
         self.assertIn('check=1 id=b2 label=add()', rows[1])
         self.assertIn('%s 3 enabled=0 ' % self.src, out[-2])
 
+    def test_breakpoints_section_menu(self):
+        # the menu key on a line breakpoint in the list: the gutter's menu for it
+        out = self.paused(['view-focus debug.breakpoints', 'key Down', 'key shift+F10', 'print-menu',
+                           'menu-pick Edit Hit Count...', 'type 4', 'key Return', 'print-bps'])
+        self.assertIn('Edit Condition...', out)
+        self.assertIn('Edit Log Message...', out)
+        self.assertIn('Remove Breakpoint', out)
+        self.assertTrue(any(' hits=4 ' in l for l in out), out)
+
     def test_exception_filters_in_the_breakpoints_section(self):
         out = self.paused(['print-debug-tree breakpoints'], mode='exceptions')
         rows = self.rows(out)

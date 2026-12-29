@@ -95,8 +95,20 @@ class Gutter(debughost.DebugHost):
         out = self.run_editor(['click %d %d right' % (LANE, y6), 'print-menu',
                                'menu-pick Add Conditional Breakpoint...',
                                'type total == 2', 'key Return', 'print-bps'])
-        self.assertEqual(out[:3], ['Add Breakpoint', 'Add Conditional Breakpoint...', 'Add Logpoint...'])
+        self.assertEqual(out[:4], ['Add Breakpoint', 'Add Conditional Breakpoint...',
+                                   'Add Hit Count Breakpoint...', 'Add Logpoint...'])
         self.assertEqual(out[-1], '%s 6 enabled=1 cond=total == 2 hits= log= verified=- line=0 msg=' % self.src)
+
+    def test_menu_on_a_line_number_and_a_hit_count(self):
+        out = self.run_editor(['print-xy 6 1', 'print-hit %d 0' % (LANE + 24)])
+        y6 = int(out[0].split()[1])
+        digits = LANE + 24                               # the line numbers, right of the left lane
+        out = self.run_editor(['print-hit %d %d' % (digits, y6), 'click %d %d right' % (digits, y6),
+                               'menu-pick Add Hit Count Breakpoint...', 'type 3', 'key Return', 'print-bps',
+                               'click %d %d right' % (digits, y6), 'print-menu'])
+        self.assertEqual(out[0], 'digits 6')
+        self.assertEqual(out[1], '%s 6 enabled=1 cond= hits=3 log= verified=- line=0 msg=' % self.src)
+        self.assertEqual(out[2:5], ['Edit Condition...', 'Edit Hit Count...', 'Edit Log Message...'])
 
     def test_menu_remove_and_disable(self):
         out = self.run_editor(['print-xy 6 1'])

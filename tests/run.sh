@@ -227,6 +227,8 @@ suite python3 tests/when.py
 suite python3 tests/ext-command-args.py
 suite python3 tests/ext-run-command.py
 suite python3 tests/keys-chords.py
+suite python3 tests/keymap-import.py
+suite python3 tests/edmotion.py
 suite python3 tests/ext-menus.py
 suite python3 tests/ext-status-items.py
 suite python3 tests/ext-sdk-commands.py

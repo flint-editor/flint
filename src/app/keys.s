@@ -31,8 +31,9 @@ F KB_pad, 4
 ENDSTRUCT KB_SIZE
 .equ KRANK_DEFAULT, 1           # an extension's [commands] default keys (v1)
 .equ KRANK_BUILTIN, 2
-.equ KRANK_EXT, 3               # an extension's [keys]
-.equ KRANK_USER, 4
+.equ KRANK_KEYMAP, 3            # another editor's keys ([editor] keymap, keymaps.s)
+.equ KRANK_EXT, 4               # an extension's [keys]
+.equ KRANK_USER, 5
 .equ KBR_COMMAND, 1             # names no command
 .equ KBR_WHEN, 2                # its clause does not compile
 .equ KBR_TYPING, 3              # an extension's typing key without a guard
@@ -47,6 +48,8 @@ ENDSTRUCT KB_SIZE
 .equ KX_val, 8                  # owned cstr
 .equ KX_SIZE, 16
 .equ KX_MAX, 128                # lines per extension
+.equ KEYMAP_COUNT, 4            # [editor] keymap's editors (defined before its use: a later .equ
+                                #   reads as a memory operand to the GNU assembler)
 
 .bss
 .p2align 3
@@ -960,6 +963,7 @@ keys_build:
     call kb_manifest
     jmp 8b
 .Lkb_user:
+    call kb_keymap
     mov dword ptr [rip + kp_mode], KP_USER
     xor r14d, r14d
 1:  cmp r14, [rip + g_keylines + VEC_len]
@@ -991,6 +995,94 @@ keys_build:
     jmp 1b
 9:  mov dword ptr [rip + kp_mode], KP_SCRIPT
     EPILOGUE
+
+# kb_keymap(): the bindings of [editor] keymap, another editor's keys for flint's commands
+#   (keymaps.s: lines as the user's [keys] has them, read as flint's own keys are: ctrl is Command
+#   on macOS, control its Control key). They rank over flint's own and under the user's
+kb_keymap:
+    PROLOGUE
+    mov dword ptr [rip + kp_mode], KP_DEFAULT
+    mov eax, [rip + cfg_keymap]
+    test eax, eax
+    jle 9f
+    cmp eax, KEYMAP_COUNT
+    ja 9f
+    lea rcx, [rip + g_keymaps]
+    mov r12, [rcx + rax*8 - 8]
+1:  cmp byte ptr [r12], 0
+    je 9f
+    mov r13, r12                # the line's end
+2:  movzx eax, byte ptr [r13]
+    test eax, eax
+    jz 3f
+    cmp eax, 10
+    je 3f
+    inc r13
+    jmp 2b
+3:  mov rdi, r12
+    mov rsi, r13
+    sub rsi, r12
+    lea rdx, [rip + .Lsp_eq_sp]
+    mov ecx, 3
+    call str_find
+    mov r14, rax
+    test rax, rax
+    js 5f
+    mov rdi, r12
+    mov rsi, r14
+    call kb_strokes
+    test edx, edx
+    jnz 4f
+    mov ebx, KBR_STROKES
+    test eax, eax
+    jz 31f
+    lea rdi, [r12 + r14 + 3]
+    mov rsi, r13
+    sub rsi, rdi
+    xor edx, edx
+    xor ecx, ecx
+    call kb_value
+    mov ebx, eax
+31: mov edi, KRANK_KEYMAP
+    xor esi, esi
+    mov edx, ebx
+    call kb_push
+    jmp 5f
+4:  call kb_tmpl_clear
+5:  mov r12, r13
+    cmp byte ptr [r12], 0
+    je 9f
+    inc r12
+    jmp 1b
+9:  EPILOGUE
+
+# keymap_use(n): [editor] keymap becomes n, saved, the bindings made again
+keymap_use:
+    PROLOGUE
+    mov [rip + cfg_keymap], edi
+    lea rax, [rip + keymap_toasts]
+    mov rbx, [rax + rdi*8]
+    call config_save
+    call keys_reload
+    mov rdi, rbx
+    call app_toast
+    mov dword ptr [rip + g_dirty], 1
+    EPILOGUE
+FN cmd_keymap_flint
+    xor edi, edi
+    jmp keymap_use
+FN cmd_keymap_vscode
+    mov edi, 1
+    jmp keymap_use
+FN cmd_keymap_jetbrains
+    mov edi, 2
+    jmp keymap_use
+FN cmd_keymap_sublime
+    mov edi, 3
+    jmp keymap_use
+FN cmd_keymap_zed
+    mov edi, 4
+    jmp keymap_use
 
 # ---------------------------------------------------------------- an extension's [keys]
 
@@ -1208,6 +1300,24 @@ FN keys_lookup
     xor edx, edx
     EPILOGUE
 9:  EPILOGUE                    # the Control binding found
+
+# keys_user_stroke(keysym, mods) -> eax 1 when a binding above flint's own takes the stroke (the
+#   user's, a keymap's, an extension's [keys]): macOS asks before Option and Command with the arrows
+#   become its text navigation, which flint's own keys leave alone
+FN keys_user_stroke
+    sub rsp, 8
+    call keys_lookup
+    xor ecx, ecx
+    test rax, rax
+    jz 1f
+    mov rdx, [rip + keys_hit]
+    test rdx, rdx
+    jz 1f
+    cmp dword ptr [rdx + KB_rank], KRANK_BUILTIN
+    seta cl
+1:  mov eax, ecx
+    add rsp, 8
+    ret
 
 # mods_eq(eax a binding's mods, esi a stroke's) -> ZF when they match; on macOS a script's Ctrl
 #   (neither Command nor Control, control.s) matches either (eax -1: ZF when esi is one). Keeps rdi
@@ -1701,6 +1811,9 @@ kb_source:
     lea rsi, [rip + .Ls_builtin]
     cmp eax, KRANK_BUILTIN
     je 1f
+    lea rsi, [rip + .Ls_keymap]
+    cmp eax, KRANK_KEYMAP
+    je 1f
     lea rsi, [rip + .Ls_ext]
     cmp eax, KRANK_EXT
     je 2f
@@ -2102,6 +2215,9 @@ kp_source:
     lea rdi, [rip + .Lp_builtin]
     cmp dword ptr [rbx + KB_rank], KRANK_BUILTIN
     je 8f
+    lea rdi, [rip + .Lp_keymap]
+    cmp dword ptr [rbx + KB_rank], KRANK_KEYMAP
+    je 8f
     mov r12, [rbx + KB_ext]
     test r12, r12
     jz 9f
@@ -2220,6 +2336,16 @@ refusal_words: .quad .Lw_command, .Lw_when, .Lw_typing, .Lw_prefix, .Lw_strokes,
 .Lp_args: .asciz "arguments "
 .Lp_user: .asciz "your [keys]"
 .Lp_builtin: .asciz "built-in"
+.Lp_keymap: .asciz "the imported keymap"
+.Ls_keymap: .asciz "keymap"
+.Lsp_eq_sp: .asciz " = "
+.Lt_km0: .asciz "Keys: flint's own"
+.Lt_km1: .asciz "Keys imported from VS Code"
+.Lt_km2: .asciz "Keys imported from JetBrains IDEs"
+.Lt_km3: .asciz "Keys imported from Sublime Text"
+.Lt_km4: .asciz "Keys imported from Zed"
+.p2align 3
+keymap_toasts: .quad .Lt_km0, .Lt_km1, .Lt_km2, .Lt_km3, .Lt_km4
 .Lp_slash: .asciz "/"
 .Lwhen_sp: .asciz "when "
 .Lsp_when_sp: .asciz " when "
@@ -2318,6 +2444,269 @@ key_names:
 .Lk_f11: .asciz "F11"
 .Lk_f12: .asciz "F12"
 
+# another editor's keys for the commands flint has ([editor] keymap; kb_keymap reads them): lines as
+#   the user's [keys] has them, with ctrl the primary modifier (Command on macOS), control and cmd
+#   the Mac's own two, and mac: / linux: / windows: where the editor's keys differ by system
+.p2align 3
+g_keymaps: .quad keymap_vscode, keymap_jetbrains, keymap_sublime, keymap_zed
+keymap_vscode:
+    .ascii "mac:cmd+alt+s = save_all\n"
+    .ascii "linux:ctrl+k s = save_all\n"
+    .ascii "windows:ctrl+k s = save_all\n"
+    .ascii "ctrl+k ctrl+w = close_all_tabs\n"
+    .ascii "mac:cmd+alt+Right = next_tab\n"
+    .ascii "mac:cmd+alt+Left = prev_tab\n"
+    .ascii "mac:cmd+shift+] = next_tab\n"
+    .ascii "mac:cmd+shift+} = next_tab\n"
+    .ascii "mac:cmd+shift+[ = prev_tab\n"
+    .ascii "mac:cmd+shift+{ = prev_tab\n"
+    .ascii "mac:cmd+alt+Up = add_cursor_above\n"
+    .ascii "mac:cmd+alt+Down = add_cursor_below\n"
+    .ascii "shift+alt+Down = duplicate_line when editorFocus\n"
+    .ascii "shift+alt+Up = duplicate_line_up when editorFocus\n"
+    .ascii "mac:cmd+alt+f = replace\n"
+    .ascii "mac:cmd+g = find_next\n"
+    .ascii "mac:cmd+shift+g = find_prev\n"
+    .ascii "ctrl+shift+h = replace_in_files\n"
+    .ascii "mac:control+g = goto_line\n"
+    .ascii "ctrl+k m = select_language\n"
+    .ascii "ctrl+k ctrl+s = keyboard_shortcuts\n"
+    .ascii "ctrl+k ctrl+o = open_folder\n"
+    .ascii "mac:cmd+F12 = implementation\n"
+    .ascii "mac:control+- = navigate_back\n"
+    .ascii "mac:control+shift+- = navigate_forward\n"
+    .ascii "linux:alt+Left = navigate_back\n"
+    .ascii "windows:alt+Left = navigate_back\n"
+    .ascii "linux:alt+Right = navigate_forward\n"
+    .ascii "windows:alt+Right = navigate_forward\n"
+    .ascii "ctrl+shift+o = symbols\n"
+    .ascii "ctrl+k ctrl+f = format_selection\n"
+    .ascii "ctrl+k ctrl+i = show_hover\n"
+    .ascii "mac:control+shift+Right = expand_selection\n"
+    .ascii "mac:control+shift+Left = shrink_selection\n"
+    .ascii "mac:control+shift+g = toggle_git_history\n"
+    .ascii "ctrl+shift+d = debug_show\n"
+    .ascii "mac:cmd+alt+[ = fold\n"
+    .ascii "mac:cmd+alt+] = unfold\n"
+    .ascii "ctrl+k ctrl+l = toggle_fold\n"
+    .ascii "ctrl+\\ = split_right\n"
+    .ascii "ctrl+shift+x = extensions\n"
+    .ascii "mac:cmd+alt+b = toggle_agents\n"
+    .ascii "linux:ctrl+alt+b = toggle_agents\n"
+    .ascii "windows:ctrl+alt+b = toggle_agents\n"
+    .ascii "ctrl+k ctrl+d = select_next_skip\n"
+    .ascii "shift+alt+F12 = references\n"
+    .byte 0
+keymap_jetbrains:
+    .ascii "mac:cmd+shift+o = quick_open\n"
+    .ascii "linux:ctrl+shift+n = quick_open\n"
+    .ascii "windows:ctrl+shift+n = quick_open\n"
+    .ascii "ctrl+shift+a = command_palette\n"
+    .ascii "mac:cmd+alt+o = workspace_symbols\n"
+    .ascii "linux:ctrl+alt+shift+n = workspace_symbols\n"
+    .ascii "windows:ctrl+alt+shift+n = workspace_symbols\n"
+    .ascii "ctrl+F12 = symbols\n"
+    .ascii "mac:cmd+shift+] = next_tab\n"
+    .ascii "mac:cmd+shift+} = next_tab\n"
+    .ascii "mac:cmd+shift+[ = prev_tab\n"
+    .ascii "mac:cmd+shift+{ = prev_tab\n"
+    .ascii "linux:alt+Right = next_tab\n"
+    .ascii "windows:alt+Right = next_tab\n"
+    .ascii "linux:alt+Left = prev_tab\n"
+    .ascii "windows:alt+Left = prev_tab\n"
+    .ascii "ctrl+d = duplicate_line when editorFocus\n"
+    .ascii "mac:cmd+Backspace = delete_line when editorFocus\n"
+    .ascii "linux:ctrl+y = delete_line when editorFocus\n"
+    .ascii "windows:ctrl+y = delete_line when editorFocus\n"
+    .ascii "shift+alt+Up = move_line_up when editorFocus\n"
+    .ascii "shift+alt+Down = move_line_down when editorFocus\n"
+    .ascii "mac:control+g = select_next\n"
+    .ascii "linux:alt+j = select_next\n"
+    .ascii "windows:alt+j = select_next\n"
+    .ascii "linux:ctrl+shift+alt+j = select_all_matches\n"
+    .ascii "windows:ctrl+shift+alt+j = select_all_matches\n"
+    .ascii "mac:alt+Up = expand_selection when editorFocus\n"
+    .ascii "mac:alt+Down = shrink_selection when editorFocus\n"
+    .ascii "linux:ctrl+w = expand_selection when editorFocus\n"
+    .ascii "windows:ctrl+w = expand_selection when editorFocus\n"
+    .ascii "linux:ctrl+shift+w = shrink_selection when editorFocus\n"
+    .ascii "windows:ctrl+shift+w = shrink_selection when editorFocus\n"
+    .ascii "shift+Enter = newline_below when editorFocus\n"
+    .ascii "ctrl+alt+Enter = newline_above when editorFocus\n"
+    .ascii "ctrl+r = replace\n"
+    .ascii "mac:cmd+g = find_next\n"
+    .ascii "mac:cmd+shift+g = find_prev\n"
+    .ascii "ctrl+shift+r = replace_in_files\n"
+    .ascii "mac:cmd+l = goto_line\n"
+    .ascii "linux:ctrl+alt+s = settings\n"
+    .ascii "windows:ctrl+alt+s = settings\n"
+    .ascii "mac:cmd+1 = toggle_sidebar\n"
+    .ascii "linux:alt+1 = toggle_sidebar\n"
+    .ascii "windows:alt+1 = toggle_sidebar\n"
+    .ascii "alt+F12 = toggle_terminal\n"
+    .ascii "mac:cmd+9 = toggle_git_history\n"
+    .ascii "linux:alt+9 = toggle_git_history\n"
+    .ascii "windows:alt+9 = toggle_git_history\n"
+    .ascii "mac:cmd+6 = toggle_problems\n"
+    .ascii "linux:alt+6 = toggle_problems\n"
+    .ascii "windows:alt+6 = toggle_problems\n"
+    .ascii "mac:cmd+5 = debug_show\n"
+    .ascii "linux:alt+5 = debug_show\n"
+    .ascii "windows:alt+5 = debug_show\n"
+    .ascii "shift+F6 = rename_file\n"
+    .ascii "ctrl+p = signature_help when editorFocus\n"
+    .ascii "ctrl+b = definition when editorFocus\n"
+    .ascii "ctrl+alt+b = implementation when editorFocus\n"
+    .ascii "ctrl+shift+b = type_definition when editorFocus\n"
+    .ascii "alt+F7 = references\n"
+    .ascii "mac:control+j = show_hover\n"
+    .ascii "linux:ctrl+q = show_hover when editorFocus\n"
+    .ascii "windows:ctrl+q = show_hover when editorFocus\n"
+    .ascii "mac:cmd+[ = navigate_back\n"
+    .ascii "mac:cmd+] = navigate_forward\n"
+    .ascii "linux:ctrl+alt+Left = navigate_back\n"
+    .ascii "windows:ctrl+alt+Left = navigate_back\n"
+    .ascii "linux:ctrl+alt+Right = navigate_forward\n"
+    .ascii "windows:ctrl+alt+Right = navigate_forward\n"
+    .ascii "alt+Enter = code_actions when editorFocus\n"
+    .ascii "ctrl+alt+l = format_document\n"
+    .ascii "mac:control+alt+o = organize_imports\n"
+    .ascii "linux:ctrl+alt+o = organize_imports\n"
+    .ascii "windows:ctrl+alt+o = organize_imports\n"
+    .ascii "mac:control+t = refactor\n"
+    .ascii "linux:ctrl+alt+shift+t = refactor\n"
+    .ascii "windows:ctrl+alt+shift+t = refactor\n"
+    .ascii "F2 = next_problem when editorFocus\n"
+    .ascii "shift+F2 = prev_problem when editorFocus\n"
+    .ascii "mac:control+alt+h = call_hierarchy\n"
+    .ascii "linux:ctrl+alt+h = call_hierarchy\n"
+    .ascii "windows:ctrl+alt+h = call_hierarchy\n"
+    .ascii "mac:control+h = type_hierarchy\n"
+    .ascii "linux:ctrl+h = type_hierarchy\n"
+    .ascii "windows:ctrl+h = type_hierarchy\n"
+    .ascii "ctrl+- = fold when editorFocus\n"
+    .ascii "ctrl+= = unfold when editorFocus\n"
+    .ascii "ctrl+shift+- = fold_all when editorFocus\n"
+    .ascii "ctrl+shift+_ = fold_all when editorFocus\n"
+    .ascii "ctrl+shift+= = unfold_all when editorFocus\n"
+    .ascii "ctrl+shift++ = unfold_all when editorFocus\n"
+    .ascii "mac:control+d = debug_start\n"
+    .ascii "linux:shift+F9 = debug_start\n"
+    .ascii "windows:shift+F9 = debug_start\n"
+    .ascii "mac:control+r = debug_run\n"
+    .ascii "linux:shift+F10 = debug_run\n"
+    .ascii "windows:shift+F10 = debug_run\n"
+    .ascii "ctrl+F2 = debug_stop\n"
+    .ascii "mac:cmd+alt+r = debug_continue when inDebugMode\n"
+    .ascii "F9 = debug_continue when inDebugMode\n"
+    .ascii "F8 = debug_step_over when inDebugMode\n"
+    .ascii "F7 = debug_step_into when inDebugMode\n"
+    .ascii "shift+F8 = debug_step_out when inDebugMode\n"
+    .ascii "ctrl+F8 = debug_toggle_breakpoint\n"
+    .ascii "ctrl+shift+F8 = debug_view_breakpoints\n"
+    .ascii "alt+F8 = debug_evaluate when inDebugMode\n"
+    .ascii "alt+F9 = debug_run_to_cursor when inDebugMode\n"
+    .ascii "ctrl+F9 = run_build_task\n"
+    .ascii "ctrl+k = git_commit\n"
+    .ascii "ctrl+shift+k = git_push\n"
+    .byte 0
+keymap_sublime:
+    .ascii "ctrl+shift+r = workspace_symbols\n"
+    .ascii "mac:control+g = goto_line\n"
+    .ascii "linux:alt+F3 = select_all_matches\n"
+    .ascii "windows:alt+F3 = select_all_matches\n"
+    .ascii "ctrl+k ctrl+d = select_next_skip\n"
+    .ascii "ctrl+shift+l = cursors_to_line_ends when editorFocus\n"
+    .ascii "mac:control+shift+k = delete_line when editorFocus\n"
+    .ascii "linux:ctrl+shift+Up = move_line_up when editorFocus\n"
+    .ascii "windows:ctrl+shift+Up = move_line_up when editorFocus\n"
+    .ascii "linux:ctrl+shift+Down = move_line_down when editorFocus\n"
+    .ascii "windows:ctrl+shift+Down = move_line_down when editorFocus\n"
+    .ascii "mac:control+shift+Up = add_cursor_above when editorFocus\n"
+    .ascii "mac:control+shift+Down = add_cursor_below when editorFocus\n"
+    .ascii "mac:cmd+alt+f = replace\n"
+    .ascii "mac:cmd+g = find_next\n"
+    .ascii "mac:cmd+shift+g = find_prev\n"
+    .ascii "ctrl+k ctrl+b = toggle_sidebar\n"
+    .ascii "mac:cmd+shift+] = next_tab\n"
+    .ascii "mac:cmd+shift+} = next_tab\n"
+    .ascii "mac:cmd+shift+[ = prev_tab\n"
+    .ascii "mac:cmd+shift+{ = prev_tab\n"
+    .ascii "mac:cmd+alt+Right = next_tab\n"
+    .ascii "mac:cmd+alt+Left = prev_tab\n"
+    .ascii "ctrl+shift+Space = expand_selection when editorFocus\n"
+    .ascii "mac:control+shift+m = expand_to_brackets when editorFocus\n"
+    .ascii "linux:ctrl+shift+m = expand_to_brackets when editorFocus\n"
+    .ascii "windows:ctrl+shift+m = expand_to_brackets when editorFocus\n"
+    .ascii "mac:control+- = selection_back when editorFocus\n"
+    .ascii "mac:control+shift+- = selection_forward when editorFocus\n"
+    .ascii "mac:control+shift+_ = selection_forward when editorFocus\n"
+    .ascii "linux:alt+- = selection_back when editorFocus\n"
+    .ascii "windows:alt+- = selection_back when editorFocus\n"
+    .ascii "linux:alt+shift+- = selection_forward when editorFocus\n"
+    .ascii "windows:alt+shift+- = selection_forward when editorFocus\n"
+    .ascii "linux:alt+shift+_ = selection_forward when editorFocus\n"
+    .ascii "windows:alt+shift+_ = selection_forward when editorFocus\n"
+    .ascii "mac:cmd+alt+[ = fold\n"
+    .ascii "mac:cmd+alt+] = unfold\n"
+    .ascii "ctrl+k ctrl+1 = fold_all\n"
+    .ascii "ctrl+b = run_build_task\n"
+    .ascii "mac:cmd+alt+s = save_all\n"
+    .ascii "ctrl+shift+a = expand_selection when editorFocus\n"
+    .byte 0
+keymap_zed:
+    .ascii "ctrl+shift+o = symbols\n"
+    .ascii "mac:control+g = goto_line\n"
+    .ascii "mac:cmd+alt+b = toggle_agents\n"
+    .ascii "linux:ctrl+alt+b = toggle_agents\n"
+    .ascii "windows:ctrl+alt+b = toggle_agents\n"
+    .ascii "ctrl+shift+? = focus_agents\n"
+    .ascii "ctrl+k ctrl+s = keyboard_shortcuts\n"
+    .ascii "ctrl+shift+x = extensions\n"
+    .ascii "mac:cmd+alt+f = replace\n"
+    .ascii "mac:cmd+g = find_next\n"
+    .ascii "mac:cmd+shift+g = find_prev\n"
+    .ascii "ctrl+shift+h = replace_in_files\n"
+    .ascii "ctrl+k ctrl+d = select_next_skip\n"
+    .ascii "mac:cmd+alt+Up = add_cursor_above\n"
+    .ascii "mac:cmd+alt+Down = add_cursor_below\n"
+    .ascii "shift+alt+Down = duplicate_line when editorFocus\n"
+    .ascii "shift+alt+Up = duplicate_line_up when editorFocus\n"
+    .ascii "mac:control+shift+k = delete_line when editorFocus\n"
+    .ascii "mac:cmd+F12 = type_definition\n"
+    .ascii "linux:ctrl+F12 = type_definition\n"
+    .ascii "windows:ctrl+F12 = type_definition\n"
+    .ascii "shift+F12 = implementation\n"
+    .ascii "shift+alt+F12 = references\n"
+    .ascii "ctrl+k ctrl+i = show_hover\n"
+    .ascii "ctrl+shift+i = format_document\n"
+    .ascii "mac:control+shift+Right = expand_selection when editorFocus\n"
+    .ascii "mac:control+shift+Left = shrink_selection when editorFocus\n"
+    .ascii "mac:control+- = navigate_back\n"
+    .ascii "mac:control+shift+- = navigate_forward\n"
+    .ascii "mac:control+shift+_ = navigate_forward\n"
+    .ascii "linux:ctrl+alt+- = navigate_back\n"
+    .ascii "windows:ctrl+alt+- = navigate_back\n"
+    .ascii "mac:cmd+alt+Right = next_tab\n"
+    .ascii "mac:cmd+alt+Left = prev_tab\n"
+    .ascii "mac:cmd+shift+] = next_tab\n"
+    .ascii "mac:cmd+shift+} = next_tab\n"
+    .ascii "mac:cmd+shift+[ = prev_tab\n"
+    .ascii "mac:cmd+shift+{ = prev_tab\n"
+    .ascii "ctrl+k ctrl+w = close_all_tabs\n"
+    .ascii "mac:cmd+alt+[ = fold\n"
+    .ascii "mac:cmd+alt+] = unfold\n"
+    .ascii "ctrl+k Left = split_left\n"
+    .ascii "ctrl+k Right = split_right\n"
+    .ascii "ctrl+k Up = split_up\n"
+    .ascii "ctrl+k Down = split_down\n"
+    .ascii "ctrl+\\ = split_right\n"
+    .ascii "mac:cmd+alt+s = save_all\n"
+    .ascii "mac:cmd+i = signature_help when editorFocus\n"
+    .ascii "mac:control+shift+g = toggle_git_history\n"
+    .ascii "shift+alt+t = run_task\n"
+    .byte 0
+
 .macro COMMAND name, title, fn, keys
     .quad 1f, 2f, \fn, 3f
     .pushsection .rodata.str, "aMS", @progbits, 1
@@ -2333,6 +2722,11 @@ g_commands:
     COMMAND quick_open, "Go to File", cmd_quick_open, "ctrl+p ctrl+e"
     COMMAND command_palette, "Command Palette", cmd_command_palette, "ctrl+shift+p F1"
     COMMAND keyboard_shortcuts, "Keyboard Shortcuts", cmd_keyboard_shortcuts, ""
+    COMMAND import_keys_vscode, "Keyboard Shortcuts: Import from VS Code", cmd_keymap_vscode, ""
+    COMMAND import_keys_jetbrains, "Keyboard Shortcuts: Import from JetBrains IDEs", cmd_keymap_jetbrains, ""
+    COMMAND import_keys_sublime, "Keyboard Shortcuts: Import from Sublime Text", cmd_keymap_sublime, ""
+    COMMAND import_keys_zed, "Keyboard Shortcuts: Import from Zed", cmd_keymap_zed, ""
+    COMMAND import_keys_none, "Keyboard Shortcuts: Use flint's Own Keys", cmd_keymap_flint, ""
     COMMAND select_file_icon_theme, "Select File Icon Theme", cmd_select_file_icon_theme, ""
     COMMAND new_file, "New File", cmd_new_file, "ctrl+n"
     COMMAND save, "Save", cmd_save, "ctrl+s"
@@ -2345,8 +2739,8 @@ g_commands:
     COMMAND reopen_closed_tab, "Reopen Closed Tab", cmd_reopen_closed_tab, "ctrl+shift+t"
     COMMAND pin_tab, "Pin Tab", cmd_pin_tab, ""
     COMMAND unpin_tab, "Unpin Tab", cmd_unpin_tab, ""
-    COMMAND next_tab, "Next Tab", cmd_next_tab, "ctrl+Tab ctrl+PageDown mac:cmd+shift+] mac:cmd+shift+} mac:cmd+alt+Right"
-    COMMAND prev_tab, "Previous Tab", cmd_prev_tab, "ctrl+shift+Tab ctrl+PageUp mac:cmd+shift+[ mac:cmd+shift+{ mac:cmd+alt+Left"
+    COMMAND next_tab, "Next Tab", cmd_next_tab, "ctrl+Tab ctrl+PageDown"
+    COMMAND prev_tab, "Previous Tab", cmd_prev_tab, "ctrl+shift+Tab ctrl+PageUp"
     COMMAND quit, "Quit", cmd_quit, "ctrl+q"
     COMMAND undo, "Undo", cmd_undo, "ctrl+z"
     COMMAND redo, "Redo", cmd_redo, "ctrl+shift+z ctrl+y"
@@ -2398,21 +2792,21 @@ g_commands:
     COMMAND newline_above, "Insert Line Above", cmd_newline_above, "ctrl+shift+Enter"
     COMMAND find, "Find", cmd_find_bar, "ctrl+f"
     COMMAND replace, "Replace", cmd_replace_bar, "linux:ctrl+h windows:ctrl+h mac:cmd+alt+f"
-    COMMAND find_next, "Find Next", cmd_find_next, "F3 mac:cmd+g"
-    COMMAND find_prev, "Find Previous", cmd_find_prev, "shift+F3 mac:cmd+shift+g"
+    COMMAND find_next, "Find Next", cmd_find_next, "F3"
+    COMMAND find_prev, "Find Previous", cmd_find_prev, "shift+F3"
     COMMAND find_in_files, "Find in Files", cmd_find_in_files, "ctrl+shift+f"
     COMMAND find_toggle_regex, "Find: Toggle Regular Expression", cmd_find_toggle_regex, ""
     COMMAND diff_prev_file, "Diff: Previous File", cmd_diff_prev_file, ""
     COMMAND diff_next_file, "Diff: Next File", cmd_diff_next_file, ""
     COMMAND replace_in_files, "Replace in Files", cmd_replace_in_files, "ctrl+shift+r"
-    COMMAND goto_line, "Go to Line", cmd_goto_line, "linux:ctrl+g windows:ctrl+g mac:control+g"
+    COMMAND goto_line, "Go to Line", cmd_goto_line, "ctrl+g"
     COMMAND settings, "Open Settings", cmd_settings, "ctrl+,"
     COMMAND open_config, "Open Settings File", cmd_open_config, ""
     COMMAND select_theme, "Select Color Theme", cmd_select_theme, ""
     COMMAND toggle_light_dark_theme, "Toggle Light/Dark Theme", cmd_toggle_light_dark, ""
     COMMAND select_language, "Change Language Mode", cmd_select_language, ""
     COMMAND toggle_sidebar, "Toggle File Explorer", cmd_toggle_sidebar, "ctrl+b"
-    COMMAND toggle_agents, "Toggle Agents Panel", cmd_toggle_agents, "ctrl+shift+a"
+    COMMAND toggle_agents, "Toggle Agents Panel", cmd_toggle_agents, "ctrl+shift+a alt+t"
     COMMAND toggle_agents_view, "View: Toggle Agents View", cmd_toggle_agents_view, "ctrl+alt+a"
     COMMAND focus_explorer, "Focus File Explorer", cmd_focus_explorer, "ctrl+shift+e"
     COMMAND reveal_file, "Show File in System File Manager", cmd_reveal_file, ""
@@ -2443,13 +2837,13 @@ g_commands:
     COMMAND agents_focus_input, "Agents: Focus or Unfocus the Message Box", cmd_agents_focus_input, "ctrl+Escape"
     COMMAND agents_add_to_chat, "Agents: Add to Chat", cmd_agents_add_to_chat, ""
     COMMAND open_file, "Open File", cmd_open_file, "ctrl+o"
-    COMMAND open_folder, "Open Folder", cmd_open_folder, "linux:ctrl+shift+o windows:ctrl+shift+o mac:cmd+alt+o"
+    COMMAND open_folder, "Open Folder", cmd_open_folder, "ctrl+shift+o"
     COMMAND add_workspace_folder, "Add Folder to Workspace", cmd_add_workspace_folder, ""   # resources: workspace.s
     COMMAND remove_workspace_folder, "Remove Folder from Workspace", cmd_remove_workspace_folder, ""
     COMMAND save_workspace_as, "Save Workspace As", cmd_save_workspace_as, ""
     COMMAND new_file_in_folder, "New File in Folder", cmd_new_file_in_folder, ""
     COMMAND new_folder, "New Folder", cmd_new_folder_key, ""
-    COMMAND rename_file, "Rename File", cmd_rename_file, "F2 alt+r"
+    COMMAND rename_file, "Rename File", cmd_rename_file, "F2"
     COMMAND delete_file, "Delete File", cmd_delete_file, ""
     COMMAND zoom_in, "Zoom In", cmd_zoom_in, "ctrl+= ctrl++ ctrl+shift+= ctrl+shift++ ctrl+KP_Add ctrl+KP_Equal"
     COMMAND zoom_out, "Zoom Out", cmd_zoom_out, "ctrl+- ctrl+KP_Subtract"
@@ -2472,9 +2866,9 @@ g_commands:
     COMMAND split_up, "Split Up", cmd_split_up, ""
     COMMAND split_down, "Split Down", cmd_split_down, ""
     COMMAND split_close, "Close Split", cmd_split_close, ""
-    COMMAND symbols, "Go to Symbol in File", cmd_symbols, "ctrl+r mac:cmd+shift+o"
+    COMMAND symbols, "Go to Symbol in File", cmd_symbols, "ctrl+r"
     COMMAND code_actions, "Show Code Actions", cmd_code_actions, "ctrl+."
-    COMMAND format_document, "Format Document", cmd_format_document, "shift+alt+f mac:cmd+shift+i"
+    COMMAND format_document, "Format Document", cmd_format_document, "shift+alt+f"
     # language features (protocol 1.1)
     COMMAND declaration, "Go to Declaration", cmd_declaration, ""
     COMMAND type_definition, "Go to Type Definition", cmd_type_definition, ""
@@ -2558,7 +2952,7 @@ g_commands:
     COMMAND git_history, "Git: Show History", cmd_git_history, ""
     COMMAND git_file_history, "Git: Show History for File", cmd_git_file_history, ""
     COMMAND git_selection_history, "Git: Show History for Selection", cmd_git_selection_history, ""
-    COMMAND toggle_git_history, "Toggle Git History", cmd_toggle_git, "alt+g linux:ctrl+shift+g windows:ctrl+shift+g mac:control+shift+g"
+    COMMAND toggle_git_history, "Toggle Git History", cmd_toggle_git, "ctrl+shift+g"
     COMMAND git_changes, "Git: Open Changes", cmd_git_changes, ""
     COMMAND git_all_changes, "Git: Show All Changes", cmd_git_all_changes, ""
     COMMAND git_merge_view, "Git: Resolve Conflicts", cmd_git_merge_view, ""
@@ -2660,8 +3054,8 @@ g_commands:
     COMMAND remote_forward_port, "Remote: Forward a Port", cmd_remote_forward_port, ""
     COMMAND remote_stop_forwarding, "Remote: Stop Forwarding Ports", cmd_remote_stop_forwarding, ""
     # editor presentation (fold.s)
-    COMMAND fold, "Fold", cmd_fold, "linux:ctrl+shift+[ linux:ctrl+shift+{ windows:ctrl+shift+[ windows:ctrl+shift+{ mac:cmd+alt+["
-    COMMAND unfold, "Unfold", cmd_unfold, "linux:ctrl+shift+] linux:ctrl+shift+} windows:ctrl+shift+] windows:ctrl+shift+} mac:cmd+alt+]"
+    COMMAND fold, "Fold", cmd_fold, "ctrl+shift+[ ctrl+shift+{"
+    COMMAND unfold, "Unfold", cmd_unfold, "ctrl+shift+] ctrl+shift+}"
     COMMAND toggle_fold, "Toggle Fold", cmd_toggle_fold, ""
     COMMAND fold_all, "Fold All", cmd_fold_all, ""
     COMMAND inline_complete, "Trigger Inline Completion", cmd_inline_complete, "alt+\\"

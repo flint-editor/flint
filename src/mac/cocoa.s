@@ -1838,6 +1838,12 @@ v_keyDown:
     ADR x9, special_keys
     ldr w24, [x9, w23, uxtw #2]
     cbz w24, Lkd_char
+    // a binding of the user's, a keymap's or an extension's takes the key as it was pressed
+    // (Option+Left, Command+Right), before it becomes Mac text navigation
+    mov w0, w24
+    mov w1, w22
+    XCALL keys_user_stroke
+    cbnz w8, 5f
     // Mac text navigation: Command for line and document ends, Option for words
     tst x21, #NS_COMMAND
     b.eq 3f

@@ -98,6 +98,7 @@ CHOICES = {('editor', 'multi_cursor_paste'): ('spread', 'full'),
            ('updates', 'extensions'): ('install', 'check', 'off'),
            ('extensions', 'secrets'): ('system', 'memory', 'file'),
            ('editor', 'preview_layout'): ('split', 'full'),
+           ('editor', 'keymap'): ('flint', 'vscode', 'jetbrains', 'sublime', 'zed'),
            ('editor', 'mermaid_renderer'): ('mmdc', 'mmdr'),
            ('agents', 'location'): ('panel', 'tab'),       # phase 4 task 13
            ('debug', 'layout'): ('sidebar', 'toolwindow')}
@@ -265,6 +266,7 @@ class SettingsUI(unittest.TestCase):
                   ('updates', 'extensions'): (67, 84, 45),
                   ('extensions', 'secrets'): (76, 70, 44),
                   ('editor', 'preview_layout'): (122, 154),      # "Beside the text", "In place of the text"
+                  ('editor', 'keymap'): (46, 72, 84, 100, 44),   # "flint", "VS Code", "JetBrains", ...
                   ('editor', 'mermaid_renderer'): (136, 108),    # "mmdc (mermaid.js)", "mmdr (native)"
                   ('agents', 'location'): (78, 76),      # "Side panel", "Editor tab"
                   ('debug', 'layout'): (67, 90)}         # "Sidebar", "Tool window"

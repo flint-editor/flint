@@ -1513,6 +1513,39 @@ bps_check:
     call bp_exc_set
 9:  EPILOGUE
 
+# bps_menu(ctx, tr, node, x, y): a right click on a line breakpoint in the list: the gutter's menu
+#   for it (its condition, hit count, log message; off or on; gone)
+bps_menu:
+    PROLOGUE
+    mov r12d, ecx
+    mov r13d, r8d
+    mov rdi, rsi
+    mov esi, edx
+    call tree_user
+    test eax, eax
+    jz 9f
+    cmp eax, 0x40000000
+    jae 9f
+    lea edi, [rax - 1]
+    call bp_index_of_id
+    test eax, eax
+    js 9f
+    mov edi, eax
+    call bp_row
+    mov rbx, rax
+    cmp dword ptr [rbx + BP_kind], 0
+    jne 9f
+    lea rdi, [rip + prompt_path]
+    mov rsi, [rbx + BP_path]
+    call sb_setc
+    mov eax, [rbx + BP_line]
+    mov [rip + menu_target], eax
+    lea rdi, [rip + menu_list]
+    mov esi, r12d
+    mov edx, r13d
+    call ctx_menu_open
+9:  EPILOGUE
+
 # bps_activate(ctx, tr, node): a line breakpoint's file opens at its line
 bps_activate:
     PROLOGUE
@@ -7442,6 +7475,7 @@ tbe_stop: .quad IC_DBG_STOP2, cmd_debug_stop, .Lt_stop
 .Lp_add: .asciz "Add a configuration"
 .Lm_add: .asciz "Add Breakpoint"
 .Lm_cond: .asciz "Add Conditional Breakpoint..."
+.Lm_hit: .asciz "Add Hit Count Breakpoint..."
 .Lm_log: .asciz "Add Logpoint..."
 .Lm_editcond: .asciz "Edit Condition..."
 .Lm_edithit: .asciz "Edit Hit Count..."
@@ -7449,7 +7483,10 @@ tbe_stop: .quad IC_DBG_STOP2, cmd_debug_stop, .Lt_stop
 .Lm_disable: .asciz "Enable or Disable Breakpoint"
 .Lm_remove: .asciz "Remove Breakpoint"
 .p2align 3
-menu_add: .quad .Lm_add, mi_add, .Lm_cond, mi_condition, .Lm_log, mi_log, .Lrw_line, 0, .Lm_rtc, mi_rtc, 0
+menu_add: .quad .Lm_add, mi_add, .Lm_cond, mi_condition, .Lm_hit, mi_hit, .Lm_log, mi_log
+    .quad .Lrw_line, 0, .Lm_rtc, mi_rtc, 0
+menu_list: .quad .Lm_editcond, mi_condition, .Lm_edithit, mi_hit, .Lm_editlog, mi_log
+    .quad .Lm_disable, mi_disable, .Lm_remove, mi_remove, 0
 menu_edit: .quad .Lm_editcond, mi_condition, .Lm_edithit, mi_hit, .Lm_editlog, mi_log
     .quad .Lm_disable, mi_disable, .Lm_remove, mi_remove, .Lrw_line, 0, .Lm_rtc, mi_rtc, 0
 tb_debug: .quad tbe_continue, tbe_over, tbe_into, tbe_out, tbe_restart, tbe_stop, 0
@@ -7469,7 +7506,7 @@ section_ops: .quad section_draw, section_key, 0, 0, section_actions, 0
 console_ops: .quad console_draw, console_key, 0, dv_close, console_actions, 0
 vars_tree_ops: .quad 0, vars_expand, 0, 0, 0, 0, 0, vars_load
 stack_tree_ops: .quad stack_activate, 0, 0, 0, 0, 0, 0, 0
-bps_tree_ops: .quad bps_activate, 0, 0, bps_check, 0, 0, 0, 0
+bps_tree_ops: .quad bps_activate, 0, 0, bps_check, bps_menu, 0, 0, 0
 tree_ops: .quad vars_tree_ops, vars_tree_ops, stack_tree_ops, bps_tree_ops
 
 # the run widget's state (the title bar's run widget, above)

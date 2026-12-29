@@ -180,7 +180,11 @@ FN setting_applied
     jne 3f
     call explorer_refresh
     jmp 9f
-3:
+3:  lea rcx, [rip + cfg_keymap]
+    cmp rax, rcx
+    jne 4f
+    call keys_reload            # another editor's keys (keys.s)
+    jmp 9f
 4:
 41: lea rcx, [rip + cfg_agents_timestamps]
     cmp rax, rcx
