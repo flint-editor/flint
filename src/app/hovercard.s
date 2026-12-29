@@ -1330,6 +1330,10 @@ build:
     call md_set_code_wrap
     mov rdi, [rip + hc_md]      # and they are their lines alone: no language and Copy row, no empty line
     call md_set_plain_code
+    mov rdi, [rip + hc_md]      # and are [editor] hover_line_height apart
+    mov esi, [rip + cfg_hover_line_height]
+    sub esi, 100
+    call md_set_lead
     call add_links              # hover-links: the words of its code that open another card
     mov dword ptr [rip + hc_mmax], 0    # a new document: measure it again
 7:  mov eax, 1

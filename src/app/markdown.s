@@ -6559,9 +6559,12 @@ code_items:
     mov [rsp + 48], rax
     mov ecx, [rax + FACE_lineh]
     mov eax, [r15 + MD_lead]    # more room between its lines too, a fifth of a line at most (a reply's
-    mov edx, 20                 #   airy prose would spread code out)
+    mov edx, 20                 #   airy prose would spread code out); a card of plain code takes it all
+    cmp dword ptr [r15 + MD_plain], 0
+    jne 21f
     cmp eax, edx
     cmovg eax, edx
+21:
     imul eax, ecx
     mov r8d, 100
     cdq

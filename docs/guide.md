@@ -1333,7 +1333,7 @@ commands:
 | shift+F12 | Find All References | the references in the **Results** panel tab, grouped by file |
 | F4, shift+F4 | Next/Previous Result | open the next or previous location of the Results tab |
 | shift+alt+h | Show Call Hierarchy | the callers of the function at the cursor in the Results tab (Show Type Hierarchy alike) |
-| ctrl+i | Show Hover | the hover card at the cursor; again, to scroll it with the keyboard; a type's name in its code opens that type's card in place (Backspace goes back, Return opens the definition) |
+| ctrl+i | Show Hover | the hover card at the cursor; again, to scroll it with the keyboard; a type's name in its code opens that type's card in place (Backspace goes back, Return opens the definition); `[editor] hover_line_height` (1.35) is how far apart its lines are, as a multiple of the font's own line height |
 | ctrl+r | Go to Symbol in File | the file's functions, types and variables, indented by nesting; type to filter |
 | ctrl+t | Go to Symbol in Project | symbols of the whole project as you type (also `#` first in Go to File) |
 | shift+alt+Right, shift+alt+Left | Expand/Shrink Selection | each selection grows to the enclosing expression, statement, block…; shrink goes back |

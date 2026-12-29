@@ -22,6 +22,8 @@ cfg_test_gutter: .long 1        # testing: [testing] gutter, the tests' glyphs i
 cfg_font_size: .long 14
 cfg_ui_font_size: .long 13
 cfg_line_height: .long 150
+.globl cfg_hover_line_height
+cfg_hover_line_height: .long 135   # [editor] hover_line_height: hundredths of the font's own line height (the hover card)
 cfg_tab_width: .long 4
 cfg_insert_spaces: .long 1
 cfg_line_numbers: .long 1
@@ -1023,6 +1025,7 @@ g_settings:
     SETTING .Ls_editor, font_size, ST_INT, cfg_font_size, 8, 40, 1, 0, "Editor font size", "Font size of the text you edit."
     SETTING .Ls_editor, font, ST_STR, cfg_font, 0, 0, 0, 0, "Editor font", "An installed font or a font file's path. Empty: Iosevka."
     SETTING .Ls_editor, line_height, ST_INT, cfg_line_height, 100, 250, 5, 1, "Line height", "Multiple of the font size."
+    SETTING .Ls_editor, hover_line_height, ST_INT, cfg_hover_line_height, 100, 250, 5, 1, "Hover line height", "Multiple of the font's own line height, for the text and code of the hover card."
     SETTING .Ls_editor, tab_width, ST_INT, cfg_tab_width, 1, 16, 1, 0, "Tab width", "Columns per tab stop."
     SETTING .Ls_editor, insert_spaces, ST_BOOL, cfg_insert_spaces, 0, 1, 1, 0, "Indent with spaces", "Tab key inserts spaces instead of a tab character."
     SETTING .Ls_editor, line_numbers, ST_BOOL, cfg_line_numbers, 0, 1, 1, 0, "Line numbers", "Show line numbers in the gutter."

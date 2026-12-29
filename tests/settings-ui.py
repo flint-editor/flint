@@ -57,7 +57,7 @@ INTS = {
     ('editor', 'tab_width'): (1, 16, 1), ('terminal', 'font_size'): (8, 40, 1),
     ('editor', 'inline_complete_delay'): (0, 2000, 50),
     ('terminal', 'line_height'): (1., 2.5, .05),
-    ('debug', 'console_line_height'): (1., 2.5, .05), ('agents', 'line_height'): (1., 2.5, .05),
+    ('debug', 'console_line_height'): (1., 2.5, .05), ('agents', 'line_height'): (1., 2.5, .05), ('editor', 'hover_line_height'): (1., 2.5, .05),
     ('terminal', 'scrollback'): (0, 100000, 1000), ('terminal', 'height'): (80, 2000, 10),
     ('debug', 'console_lines'): (1000, 100000, 1000),
     ('debug', 'inline_values_lines'): (1, 500, 10),
@@ -180,14 +180,14 @@ class SettingsUI(unittest.TestCase):
                 self.configure(section, key, 'original')
                 y = self.compact_row_y(section, key)
                 self.run_editor([f'click {240 + BAR} {y}', f'key {MOD}+a', 'type ' + value,
-                                 'key Return'], width=480, height=16000)
+                                 'key Return'], width=480, height=16400)
                 self.assertEqual(self.value(section, key), value)
         for (section, key), choices in CHOICES.items():
             for index, value in enumerate(choices):
                 with self.subTest(setting=f'{section}.{key}', value=value):
                     self.configure()
                     y = self.compact_row_y(section, key) + index * 32
-                    self.run_editor([f'click {240 + BAR} {y}'], width=480, height=16000)
+                    self.run_editor([f'click {240 + BAR} {y}'], width=480, height=16400)
                     self.assertEqual(self.value(section, key), value)
 
     def test_inventory_requires_cases_for_every_setting(self):
