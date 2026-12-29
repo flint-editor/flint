@@ -56,7 +56,7 @@ bb: .zero SB_SIZE               # a request's body
 tb: .zero SB_SIZE               # a text: the prompt, the system message, an error
 pb: .zero SB_SIZE               # a path
 cb: .zero SB_SIZE               # curl's arguments
-dl: .zero SB_SIZE               # the line being delivered
+dlb: .zero SB_SIZE               # the line being delivered
 il: .zero SB_SIZE               # the driver's message being read
 uu: .zero 40                    # a session's id
 
@@ -298,9 +298,9 @@ FN acplocal_tick
     inc rax
     jmp 3b
 4:  mov r14, rax
-    lea rdi, [rip + dl]
+    lea rdi, [rip + dlb]
     call sb_clear
-    lea rdi, [rip + dl]
+    lea rdi, [rip + dlb]
     mov rsi, [rbx + LC_outq + SB_ptr]
     mov rdx, r14
     call sb_push
@@ -320,8 +320,8 @@ FN acplocal_tick
     cmp eax, CN_STOPPING
     jne 2b                      # nobody listens: dropped
 42: mov rdi, r12
-    mov rsi, [rip + dl + SB_ptr]
-    mov rdx, [rip + dl + SB_len]
+    mov rsi, [rip + dlb + SB_ptr]
+    mov rdx, [rip + dlb + SB_len]
     call [r12 + CN_on_line]
     cmp [rbx + LC_cn], r12      # the driver may have closed or reopened it
     jne 1b
