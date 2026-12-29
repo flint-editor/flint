@@ -87,6 +87,9 @@ cfg_auto_pairs: .long 1
 cfg_multi_cursor_paste: .long 0
 .globl cfg_multi_cursor_modifier
 cfg_multi_cursor_modifier: .long 0  # 0 alt, 1 ctrl (Command on macOS): adds carets with the mouse
+.globl cfg_keymap
+cfg_keymap: .long 0             # another editor's keys over flint's own: 0 none, 1 VS Code, 2 JetBrains,
+                                #   3 Sublime Text, 4 Zed (keys.s, keymaps.s)
 cfg_word_wrap: .long 0
 # language features (query.s, complete.s, langfeat.s)
 .globl cfg_complete_replace, cfg_complete_commit, cfg_lightbulb, cfg_format_on_type, cfg_format_on_paste
@@ -1011,7 +1014,7 @@ g_settings:
     SETTING .Ls_ui, file_icons, ST_STR, cfg_file_icons, 0, 0, 0, 0, "File icon theme", "Icons in the file explorer: the default, none, or an extension's icon theme."
     SETTING .Ls_ui, sidebar, ST_BOOL, cfg_sidebar, 0, 1, 1, 0, "Show file explorer", "Project tree on the left (ctrl+b)."
     SETTING .Ls_ui, sidebar_width, ST_INT, cfg_sidebar_w, 140, 600, 10, 0, "Explorer width", "Width of the file explorer in points."
-    SETTING .Ls_ui, agents_panel, ST_BOOL, cfg_agents, 0, 1, 1, 0, "Show agents panel", "Agent sessions on the right (ctrl+shift+a)."
+    SETTING .Ls_ui, agents_panel, ST_BOOL, cfg_agents, 0, 1, 1, 0, "Show agents panel", "Agent sessions on the right (alt+t)."
     SETTING .Ls_ui, agents_width, ST_INT, cfg_agents_w, 240, 900, 10, 0, "Agents panel width", "Width of the agents panel in points."
     SETTING .Ls_ui, agents_view, ST_BOOL, cfg_agview, 0, 1, 1, 0, "Open in Agents view", "Windows open in the Agents view: sessions on the left, the conversation in the middle, the agent's changes on the right. The titlebar's switcher moves between it and the IDE view."
     SETTING .Ls_ui, panel_full_width, ST_BOOL, cfg_panel_full, 0, 1, 1, 0, "Full-width bottom panel", "The terminal and debug panel span the window, under the explorer and the agents panel, as JetBrains IDEs lay it out."
@@ -1041,6 +1044,7 @@ g_settings:
     SETTING .Ls_editor, auto_pairs, ST_BOOL, cfg_auto_pairs, 0, 1, 1, 0, "Auto-close brackets", "Insert the closing bracket or quote."
     SETTING .Ls_editor, multi_cursor_paste, ST_CHOICE, cfg_multi_cursor_paste, 0, 1, 1, 0, "Paste at multiple cursors", "Keep copied selections paired. Choose how other multiline text is pasted.", .Lpaste_opts
     SETTING .Ls_editor, multi_cursor_modifier, ST_CHOICE, cfg_multi_cursor_modifier, 0, 1, 1, 0, "Multi-cursor modifier", "Held with a click to add a caret, with a drag to add a selection.", .Lmodifier_opts
+    SETTING .Ls_editor, keymap, ST_CHOICE, cfg_keymap, 0, 4, 1, 0, "Keymap", "Keys imported from another editor, for the commands flint has. They win over flint's own keys; your [keys] win over them.", .Lkeymap_opts
     SETTING .Ls_editor, preview_layout, ST_CHOICE, cfg_preview_layout, 0, 1, 1, 0, "Preview layout", "Where the eye button shows a Markdown, CSV or TSV file's preview in its tab.", .Lpreview_layout_opts
     SETTING .Ls_editor, mermaid_renderer, ST_CHOICE, cfg_mermaid_renderer, 0, 1, 1, 0, "Mermaid renderer", "What draws a preview's Mermaid diagrams (a .mmd file, a Markdown file's mermaid blocks): mmdc, the official Mermaid CLI (npm install -g @mermaid-js/mermaid-cli), or mmdr, a faster native one (cargo install mermaid-rs-renderer).", .Lmermaid_renderer_opts
     SETTING .Ls_editor, scroll_past_end, ST_BOOL, cfg_scroll_past_end, 0, 1, 1, 0, "Scroll past end", "Allow scrolling the last line to the top."
@@ -1143,6 +1147,7 @@ g_settings:
 .Lmodifier_opts: .asciz "alt", "Alt", "ctrl", "Ctrl", ""
 .Ldiff_files_opts: .asciz "all", "All files", "one", "One file", ""
 .Ldiff_layout_opts: .asciz "unified", "Unified", "split", "Side by side", ""
+.Lkeymap_opts: .asciz "flint", "flint", "vscode", "VS Code", "jetbrains", "JetBrains", "sublime", "Sublime Text", "zed", "Zed", ""
 .Lpreview_layout_opts: .asciz "split", "Beside the text", "full", "In place of the text", ""
 .Lmermaid_renderer_opts: .asciz "mmdc", "mmdc (mermaid.js)", "mmdr", "mmdr (native)", ""
 .Lmerge_view_opts: .asciz "inline", "Inline", "panes", "Three panes", ""

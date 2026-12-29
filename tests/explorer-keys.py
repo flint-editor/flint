@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The explorer's keys for its selection: ctrl+Backspace (Cmd+Delete on macOS) asks to delete it as Delete
-does, and alt+r renames it as F2 does."""
+does, and a key bound to rename_file (alt+r here) renames it."""
 import os
 import subprocess
 import tempfile
@@ -19,7 +19,8 @@ class Keys(unittest.TestCase):
         self.proj.mkdir()
         (self.proj / 'a.txt').write_text('one\n', encoding='utf-8')
         (self.work / 'config/flint').mkdir(parents=True)
-        (self.work / 'config/flint/config').write_text('[git]\nenabled = false\n', encoding='utf-8')
+        (self.work / 'config/flint/config').write_text('[git]\nenabled = false\n[keys]\nalt+r = rename_file\n',
+                                                         encoding='utf-8')
         self.env = dict(os.environ, HOME=self.work.as_posix(),
                         XDG_CONFIG_HOME=(self.work / 'config').as_posix(),
                         XDG_STATE_HOME=(self.work / 'state').as_posix())

@@ -82,8 +82,8 @@ class Keys(contribhost.Contrib):
             'print-keys'])
         self.assertEqual(self.panels(out)[:3], ['explorer=0 agents=0 term=0'] + ['explorer=1 agents=0 term=0'] * 2)
         self.assertIn('ctrl+k ctrl+t select_theme source=builtin rank=2 state=shadowed:user', out)
-        self.assertIn(U('ctrl+k ctrl+t toggle_sidebar source=user rank=4 state=active'), out)
-        self.assertIn(U('ctrl+b none source=user rank=4 state=active'), out)
+        self.assertIn(U('ctrl+k ctrl+t toggle_sidebar source=user rank=5 state=active'), out)
+        self.assertIn(U('ctrl+b none source=user rank=5 state=active'), out)
 
     def test_user_binding_with_args_and_when(self):
         self.user_keys('ctrl+alt+u = alice/demo.ping hello there when editorFocus\n'
@@ -93,9 +93,9 @@ class Keys(contribhost.Contrib):
             'key ctrl+alt+u', 'wait-ext demo running', 'wait 300', 'key ctrl+alt+i', 'wait 200',
             'print-keys'])
         self.assertEqual(self.runs(), [('0 run demo.ping 1 key 11', 'body=hello there')])
-        self.assertIn('ctrl+alt+u alice/demo.ping source=user rank=4 args=hello there when=editorFocus '
+        self.assertIn('ctrl+alt+u alice/demo.ping source=user rank=5 args=hello there when=editorFocus '
                       'state=active', out)
-        self.assertIn('ctrl+alt+o demo.pong source=user rank=4 state=refused:when', out)
+        self.assertIn('ctrl+alt+o demo.pong source=user rank=5 state=refused:when', out)
 
     def test_extension_keys_and_their_checks(self):
         keys = ('ctrl+k ctrl+c = ping when editorFocus\n'
@@ -115,19 +115,19 @@ class Keys(contribhost.Contrib):
         self.assertEqual(self.runs()[0][0], '0 run demo.ping 1 key 0')
         self.assertIn('explorer=1 agents=0 term=0', out)
         self.assertIn('xhello world', out)
-        self.assertIn('x ping source=ext:alice/demo rank=3 state=refused:typing', out)
-        self.assertIn('Delete pong source=ext:alice/demo rank=3 when=viewFocus state=active', out)
-        self.assertIn("y pong source=ext:alice/demo rank=3 when=view == '' state=refused:typing", out)
-        self.assertIn("z pong source=ext:alice/demo rank=3 when=view == 'alice/demo.files' state=active", out)
-        self.assertIn('ctrl+Tab pong source=ext:alice/demo rank=3 when=!textInputFocus && editorFocus '
+        self.assertIn('x ping source=ext:alice/demo rank=4 state=refused:typing', out)
+        self.assertIn('Delete pong source=ext:alice/demo rank=4 when=viewFocus state=active', out)
+        self.assertIn("y pong source=ext:alice/demo rank=4 when=view == '' state=refused:typing", out)
+        self.assertIn("z pong source=ext:alice/demo rank=4 when=view == 'alice/demo.files' state=active", out)
+        self.assertIn('ctrl+Tab pong source=ext:alice/demo rank=4 when=!textInputFocus && editorFocus '
                       'state=active', out)
-        self.assertIn('Return pong source=ext:alice/demo rank=3 when=editorFocus || !textInputFocus '
+        self.assertIn('Return pong source=ext:alice/demo rank=4 when=editorFocus || !textInputFocus '
                       'state=refused:typing', out)
-        self.assertIn('k ctrl+c ping source=ext:alice/demo rank=3 state=refused:prefix', out)
-        self.assertIn('ctrl+alt+n missing source=ext:alice/demo rank=3 state=refused:command', out)
+        self.assertIn('k ctrl+c ping source=ext:alice/demo rank=4 state=refused:prefix', out)
+        self.assertIn('ctrl+alt+n missing source=ext:alice/demo rank=4 state=refused:command', out)
         mine = 'pong' if MAC else 'ping'
         self.assertEqual([l for l in out if l.startswith('ctrl+alt+y')],
-                         ['ctrl+alt+y ' + mine + ' source=ext:alice/demo rank=3 state=active'])
+                         ['ctrl+alt+y ' + mine + ' source=ext:alice/demo rank=4 state=active'])
 
     def test_long_args_are_refused(self):
         self.user_keys('ctrl+alt+u = alice/demo.ping ' + 'a' * 4097 + '\n')
@@ -146,7 +146,7 @@ class Keys(contribhost.Contrib):
         self.assertEqual([r[0] for r in self.runs()], ['0 run demo.ping 1 key 0', '0 run demo.def 1 key 0'])
         self.assertIn('explorer=1 agents=0 term=0', out)
         self.assertIn('ctrl+g demo.def source=default:alice/demo rank=1 state=shadowed:builtin', out)
-        self.assertIn('ctrl+e pong source=ext:alice/demo rank=3 state=shadowed:user', out)
+        self.assertIn('ctrl+e pong source=ext:alice/demo rank=4 state=shadowed:user', out)
 
     def test_long_fallback_title_is_cut_in_the_status_bar(self):
         # the "or pause for TITLE" text has a fixed buffer: a 600-byte title (with a multibyte
