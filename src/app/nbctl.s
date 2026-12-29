@@ -8,6 +8,8 @@
 #   print-nb-exec             the kernels started as the user (nbexec_dump)
 #   print-nb-md I             cell I's rendered Markdown (nb_dump_md: where it was drawn, md_dump)
 #   print-nb-xy I LINE COL    "X Y": where cell I's text has that line and column (1-based) on screen
+#   print-nb-toolbar          the toolbar's tile and status text, and where every button was drawn
+#                             (nb_dump_toolbar)
 .include "flint.inc"
 
 .section .rodata
@@ -18,6 +20,7 @@ nb_ctl:
     .quad .Lc_nb_mode, c_nb_mode, .Lc_nb_select, c_nb_select, .Lc_nb_run, c_nb_run
     .quad .Lc_nb_output_tab, c_nb_output_tab, .Lc_print_nb_exec, c_print_nb_exec
     .quad .Lc_print_nb_md, c_print_nb_md, .Lc_print_nb_xy, c_print_nb_xy
+    .quad .Lc_print_nb_toolbar, c_print_nb_toolbar
     .quad 0, 0
 .Lc_print_notebook: .asciz "print-notebook"
 .Lc_print_nb_output: .asciz "print-nb-output"
@@ -28,6 +31,7 @@ nb_ctl:
 .Lc_print_nb_exec: .asciz "print-nb-exec"
 .Lc_print_nb_md: .asciz "print-nb-md"
 .Lc_print_nb_xy: .asciz "print-nb-xy"
+.Lc_print_nb_toolbar: .asciz "print-nb-toolbar"
 .text
 
 # each fn(out sb, rest, rest len) -> rax 0
@@ -46,6 +50,12 @@ nc_int:
 c_print_notebook:
     PROLOGUE
     call nb_dump
+    xor eax, eax
+    EPILOGUE
+
+c_print_nb_toolbar:
+    PROLOGUE
+    call nb_dump_toolbar
     xor eax, eax
     EPILOGUE
 

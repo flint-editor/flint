@@ -31,6 +31,8 @@ nbx_c: .quad 0
 newmeta: .zero SB_SIZE
 tmp: .zero SB_SIZE
 langbuf: .zero 136
+.p2align 3
+live_at: .quad 0                # when a running cell's time was last drawn anew
 
 .text
 
@@ -282,6 +284,8 @@ FN nb_free
     call vec_free
     lea rdi, [rbx + NB_snap]
     call vec_free
+    mov rdi, [rbx + NB_lang]
+    call mem_free
     # out of g_nbs
     xor ecx, ecx
 3:  cmp rcx, [rip + g_nbs + VEC_len]
@@ -379,8 +383,10 @@ FN nb_ext_gone
     je 21f
     cmp ecx, NBRUN_RUNNING
     jne 2b
-21: mov dword ptr [rax + NBC_state], NBRUN_CANCELLED
-    mov dword ptr [rax + NBC_unsent], 0
+21: mov dword ptr [rax + NBC_unsent], 0
+    mov rdi, rax
+    mov esi, NBRUN_CANCELLED
+    call nb_cell_state
     jmp 2b
 3:  cmp qword ptr [rbx + NB_req], 0
     je 1b
@@ -542,6 +548,21 @@ nb_why:
 FN nb_tick
     PROLOGUE
     call nbexec_tick            # kernels that ended
+    call nb_active              # a running cell's time moves on
+    test rax, rax
+    jz 0f
+    mov rdi, rax
+    call nb_running
+    test rax, rax
+    js 0f
+    call time_ms
+    mov rcx, rax
+    sub rcx, [rip + live_at]
+    cmp rcx, NB_LIVE_MS
+    jb 0f
+    mov [rip + live_at], rax
+    mov dword ptr [rip + g_dirty], 1
+0:
     xor r12d, r12d
 1:  cmp r12, [rip + g_nbs + VEC_len]
     jae 9f
@@ -586,6 +607,45 @@ FN nb_tick
 # nb_timeout() -> ms until nb_tick should look again: soon while a request waits for its program, or
 #   while a kernel runs
 FN nb_timeout
+    push rbx
+    call nb_timeout0
+    mov rbx, rax
+    call nb_active              # a running cell's time is drawn as it goes
+    test rax, rax
+    jz 1f
+    mov rdi, rax
+    call nb_running
+    test rax, rax
+    js 1f
+    cmp rbx, NB_LIVE_MS
+    jbe 1f                      # -1 (never) is above it, unsigned
+    mov ebx, NB_LIVE_MS
+1:  mov rax, rbx
+    pop rbx
+    ret
+
+# nb_running(nb) -> rax the index of its cell that runs, -1 none; rdx how many are queued
+FN nb_running
+    mov rax, -1
+    xor edx, edx
+    xor ecx, ecx
+1:  cmp rcx, [rdi + NB_cells + VEC_len]
+    jae 9f
+    mov r8, [rdi + NB_cells + VEC_ptr]
+    mov r8, [r8 + rcx*8]
+    cmp dword ptr [r8 + NBC_state], NBRUN_QUEUED
+    jne 2f
+    inc rdx
+2:  cmp dword ptr [r8 + NBC_state], NBRUN_RUNNING
+    jne 3f
+    test rax, rax
+    jns 3f
+    mov rax, rcx
+3:  inc rcx
+    jmp 1b
+9:  ret
+
+nb_timeout0:
     xor ecx, ecx
 1:  cmp rcx, [rip + g_nbs + VEC_len]
     jae 8f
@@ -758,7 +818,10 @@ nb_opened:
     pop rcx
     pop rcx
     mov [rax], rcx
-4:  mov rdi, rbx
+4:  mov rdi, [rbx + NB_lang]    # what nb-lang named went with the old cells
+    mov qword ptr [rbx + NB_lang], 0
+    call mem_free
+    mov rdi, rbx
     call nb_count_bytes
     mov dword ptr [rbx + NB_state], NBS_READY
     mov dword ptr [rbx + NB_dirty], 0
@@ -1131,6 +1194,7 @@ FN cl_new
     mov rbx, rax
     mov [rbx + NBC_kind], r12d
     mov qword ptr [rbx + NBC_count], -1
+    mov qword ptr [rbx + NBC_ms], -1
     mov dword ptr [rbx + NBC_y], -1
     inc qword ptr [rip + g_nb_cell_seq]
     mov rax, [rip + g_nb_cell_seq]
@@ -1197,7 +1261,135 @@ FN cl_set_language
     mov rdx, rsi
     mov esi, DL_NAMED
     call doc_language_set
+    # Mojo without a grammar of its own reads as Python, which it is close to
+    mov dword ptr [rbx + NBC_langfb], 0
+    cmp dword ptr [rbx + NBC_kind], NBCK_CODE
+    jne 9f
+    mov rdi, [rbx + NBC_lang]
+    call strlen
+    mov rsi, rax
+    mov rdi, [rbx + NBC_lang]
+    lea rdx, [rip + .Lmojo]
+    mov ecx, 4
+    call str_ieq
+    test eax, eax
+    jz 9f
+    mov rdi, [rbx + NBC_doc]
+    call doc_language
+    test rax, rax
+    jz 4f
+    mov rdi, [rax + GR_name]
+    push rdi
+    push rdi
+    call strlen
+    pop rdi
+    pop rdi
+    mov rsi, rax
+    lea rdx, [rip + .Lmojo]
+    mov ecx, 4
+    call str_ieq
+    test eax, eax
+    jnz 9f
+4:  mov rdi, [rbx + NBC_doc]
+    mov esi, DL_NAMED
+    lea rdx, [rip + .Lpython]
+    call doc_language_set
+    mov dword ptr [rbx + NBC_langfb], 1
 9:  EPILOGUE
+
+# nb_set_lang(nb, ptr, len): nb-lang: every code cell takes the language (len 0: none), as do the
+#   code cells made later; the notebook does not count as changed
+FN nb_set_lang
+    PROLOGUE
+    mov rbx, rdi
+    mov r12, rsi
+    mov r13, rdx
+    mov rdi, [rbx + NB_lang]
+    mov qword ptr [rbx + NB_lang], 0
+    call mem_free
+    test r13, r13
+    jz 1f
+    mov rdi, r12
+    mov rsi, r13
+    call mem_dup
+    mov [rbx + NB_lang], rax
+1:  xor r14d, r14d
+2:  cmp r14, [rbx + NB_cells + VEC_len]
+    jae 9f
+    mov rax, [rbx + NB_cells + VEC_ptr]
+    mov r15, [rax + r14*8]
+    inc r14
+    cmp dword ptr [r15 + NBC_kind], NBCK_CODE
+    jne 2b
+    mov rdi, [r15 + NBC_lang]
+    mov qword ptr [r15 + NBC_lang], 0
+    call mem_free
+    test r13, r13
+    jnz 3f
+    mov dword ptr [r15 + NBC_langfb], 0
+    mov rdi, [r15 + NBC_doc]    # no language: plain text
+    mov esi, DL_PLAIN
+    xor edx, edx
+    call doc_language_set
+    jmp 2b
+3:  mov rdi, r12
+    mov rsi, r13
+    call mem_dup
+    mov [r15 + NBC_lang], rax
+    mov rdi, r15
+    call cl_set_language
+    jmp 2b
+9:  mov dword ptr [rip + g_dirty], 1
+    EPILOGUE
+
+# nb_cell_state(cl, state): the cell's run takes the state; flint times it from running to its end
+FN nb_cell_state
+    push rbx
+    push r12
+    push r13
+    mov rbx, rdi
+    mov r12d, esi
+    call time_ms
+    cmp r12d, NBRUN_RUNNING
+    jne 1f
+    cmp dword ptr [rbx + NBC_state], NBRUN_RUNNING
+    je 9f
+    mov [rbx + NBC_t0], rax
+    mov qword ptr [rbx + NBC_ms], -1
+    jmp 9f
+1:  cmp r12d, NBRUN_QUEUED
+    jne 2f
+    mov qword ptr [rbx + NBC_t0], 0
+    mov qword ptr [rbx + NBC_ms], -1
+    jmp 9f
+2:  mov rcx, [rbx + NBC_t0]     # done, failed, cancelled: how long it ran
+    test rcx, rcx
+    jz 9f
+    sub rax, rcx
+    jns 3f
+    xor eax, eax
+3:  mov [rbx + NBC_ms], rax
+    mov qword ptr [rbx + NBC_t0], 0
+9:  mov [rbx + NBC_state], r12d
+    mov dword ptr [rip + g_dirty], 1
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+# nb_cell_ms(cl) -> rax ms its run has run so far (running) or ran (ended), -1 none
+FN nb_cell_ms
+    mov rax, [rdi + NBC_ms]
+    cmp qword ptr [rdi + NBC_t0], 0
+    je 9f
+    push rbx
+    mov rbx, rdi
+    call time_ms
+    sub rax, [rbx + NBC_t0]
+    jns 1f
+    xor eax, eax
+1:  pop rbx
+9:  ret
 
 # cl_free(cl): a cell and its document go
 FN cl_free
@@ -1332,7 +1524,11 @@ ou_shown_free:
 
 # nb_default_lang(nb) -> cstr: the language of its first code cell that names one, or 0
 FN nb_default_lang
-    xor ecx, ecx
+    mov rax, [rdi + NB_lang]
+    test rax, rax
+    jz 0f
+    ret
+0:  xor ecx, ecx
 1:  cmp rcx, [rdi + NB_cells + VEC_len]
     jae 8f
     mov rax, [rdi + NB_cells + VEC_ptr]
@@ -1509,6 +1705,8 @@ FN nb_delete_cell
     jne 1f
     mov qword ptr [rip + g_doc], 0
 1:  mov dword ptr [r13 + NBC_state], NBRUN_NONE
+    mov qword ptr [r13 + NBC_t0], 0
+    mov qword ptr [r13 + NBC_ms], -1
     mov rdi, rbx
     mov esi, NBUO_DELETE
     mov rdx, r12
@@ -1579,6 +1777,101 @@ FN nb_move_cell
 9:  mov dword ptr [rip + g_dirty], 1
     EPILOGUE
 
+# nb_split_cell(nb) -> eax 1 when the cell being edited was split at its cursor: the text from the
+#   cursor on goes to a new cell of its kind under it, which is edited at its start; the line feed
+#   the cursor stood after (else the one it stood before) goes with the split, and z joins the two again
+FN nb_split_cell
+    PROLOGUE 32
+    mov rbx, rdi
+    cmp dword ptr [rbx + NB_state], NBS_READY
+    jne 8f
+    cmp dword ptr [rbx + NB_editing], 0
+    je 8f
+    cmp qword ptr [rbx + NB_cells + VEC_len], NB_CELLS_MAX
+    jae 8f
+    call nb_sel_cell
+    test rax, rax
+    jz 8f
+    mov r12, rax                # the cell
+    mov r13, [r12 + NBC_doc]
+    mov rdi, r13
+    call doc_len
+    mov r14, rax                # its length
+    mov r15, [r13 + DOC_cur]    # where it splits
+    cmp r15, r14
+    cmova r15, r14
+    mov rdi, r13
+    call doc_contiguous
+    mov [rsp], rax              # its text
+    mov qword ptr [rsp + 8], 0  # a line feed goes with the split
+    mov [rsp + 16], r15         # the lower cell's text begins here
+    test r15, r15
+    jz 1f
+    cmp byte ptr [rax + r15 - 1], 10
+    jne 1f
+    dec r15                     # the upper cell ends before the line feed
+    mov qword ptr [rsp + 8], 1
+    jmp 2f
+1:  cmp r15, r14
+    jae 2f
+    cmp byte ptr [rax + r15], 10
+    jne 2f
+    inc qword ptr [rsp + 16]
+    mov qword ptr [rsp + 8], 1
+2:  # the lower cell: the same kind and language
+    mov edi, [r12 + NBC_kind]
+    mov rsi, [r12 + NBC_lang]
+    xor edx, edx
+    test rsi, rsi
+    jz 3f
+    mov rdi, rsi
+    call strlen
+    mov rdx, rax
+    mov rsi, [r12 + NBC_lang]
+    mov edi, [r12 + NBC_kind]
+3:  mov rcx, [rsp]
+    add rcx, [rsp + 16]
+    mov r8, r14
+    sub r8, [rsp + 16]
+    call cl_new
+    mov [rsp + 24], rax
+    # the upper one keeps what was before the cursor
+    mov rdi, r13
+    mov rsi, r15
+    mov rdx, r14
+    sub rdx, r15
+    xor ecx, ecx
+    call doc_delete
+    mov [r13 + DOC_cur], r15
+    mov [r13 + DOC_anchor], r15
+    mov rdi, rbx
+    mov rsi, r12
+    call nb_cell_index
+    mov r12, rax
+    lea rdi, [rbx + NB_cells]
+    lea rsi, [r12 + 1]
+    mov rdx, [rsp + 24]
+    call vec_ptr_insert
+    mov rdi, rbx
+    mov esi, NBUO_SPLIT
+    mov rdx, r12
+    mov rcx, [rsp + 8]
+    xor r8d, r8d
+    call nu_push
+    lea rax, [r12 + 1]
+    mov [rbx + NB_sel], rax
+    mov dword ptr [rbx + NB_dirty], 1
+    inc qword ptr [rbx + NB_rev]
+    mov dword ptr [rbx + NB_reveal], 1
+    mov dword ptr [rbx + NB_layoutw], 0
+    mov rdi, rbx
+    call nb_sync_active
+    mov dword ptr [rip + g_dirty], 1
+    mov eax, 1
+    EPILOGUE
+8:  xor eax, eax
+    EPILOGUE
+
 # nb_swap(nb, i, j): two cells trade places
 nb_swap:
     mov rax, [rdi + NB_cells + VEC_ptr]
@@ -1622,6 +1915,8 @@ nb_kind_now:
     mov [r12 + NBC_kind], edx
     mov qword ptr [r12 + NBC_count], -1
     mov dword ptr [r12 + NBC_state], NBRUN_NONE
+    mov qword ptr [r12 + NBC_t0], 0
+    mov qword ptr [r12 + NBC_ms], -1
     mov rdi, rbx
     mov rsi, r12
     call nb_clear_outputs
@@ -1663,6 +1958,8 @@ FN nb_undo_op
     je .Lnu_delete
     cmp rax, NBUO_MOVE
     je .Lnu_move
+    cmp rax, NBUO_SPLIT
+    je .Lnu_split
     # kind: back to the old one
     mov rdi, rbx
     mov rsi, [r12 + NBU_index]
@@ -1734,8 +2031,56 @@ FN nb_undo_op
     call nb_swap
     mov rax, [r12 + NBU_index]
     mov [rbx + NB_sel], rax
+    jmp 7f
+.Lnu_split:
+    # the cell under the split one gives its text back and goes
+    mov r13, [r12 + NBU_index]
+    lea rax, [r13 + 1]
+    cmp rax, [rbx + NB_cells + VEC_len]
+    jae 7f
+    mov rax, [rbx + NB_cells + VEC_ptr]
+    mov r14, [rax + r13*8]      # the upper cell
+    mov r15, [rax + r13*8 + 8]  # the lower one
+    cmp qword ptr [r12 + NBU_index2], 0
+    je 5f
+    mov rdi, [r14 + NBC_doc]
+    call doc_len
+    mov rdi, [r14 + NBC_doc]
+    mov rsi, rax
+    lea rdx, [rip + .Llf]
+    mov ecx, 1
+    xor r8d, r8d
+    call doc_insert
+5:  mov rdi, [r15 + NBC_doc]
+    call doc_len
+    push rax
+    push rax
+    mov rdi, [r15 + NBC_doc]
+    call doc_contiguous
+    push rax
+    push rax
+    mov rdi, [r14 + NBC_doc]
+    call doc_len
+    mov rsi, rax
+    pop rdx
+    pop rdx
+    pop rcx
+    pop rcx
+    mov rdi, [r14 + NBC_doc]
+    xor r8d, r8d
+    call doc_insert
+    lea rdi, [rbx + NB_cells]
+    lea rsi, [r13 + 1]
+    call vec_ptr_remove
+    mov rdi, rax
+    mov rax, [rdi + NBC_doc]
+    cmp rax, [rip + g_doc]
+    jne 6f
+    mov qword ptr [rip + g_doc], 0
+6:  call cl_free
+    mov [rbx + NB_sel], r13
 7:  mov dword ptr [rbx + NB_dirty], 1
-  inc qword ptr [rbx + NB_rev]
+    inc qword ptr [rbx + NB_rev]
     mov dword ptr [rbx + NB_reveal], 1
     mov dword ptr [rbx + NB_layoutw], 0
     mov rdi, rbx
@@ -2521,6 +2866,9 @@ nit_names: .quad .Li_text, .Li_ansi, .Li_png, .Li_jpeg, .Li_gif, .Li_rich, .Li_p
 .Ldash: .asciz "-"
 .Lempty: .asciz ""
 .Lmarkdown: .asciz "Markdown"
+.Lmojo: .asciz "mojo"
+.Lpython: .asciz "Python"
+.Llf: .asciz "\n"
 .Lnb_cell_file: .asciz "cell"
 .Lstopped: .asciz "The notebook's extension stopped"
 .Lnot_running: .asciz " is not running: restart it on the Extensions page"
