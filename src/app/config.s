@@ -95,6 +95,8 @@ cfg_word_wrap: .long 0
 .globl cfg_complete_replace, cfg_complete_commit, cfg_lightbulb, cfg_format_on_type, cfg_format_on_paste
 cfg_complete_replace: .long 0    # accepting replaces the rest of the word (the item's replace range)
 cfg_complete_commit: .long 1     # an item's commit characters accept it
+.globl cfg_autocomplete
+cfg_autocomplete: .long 1        # [editor] autocomplete: the completion list opens by itself (complete.s)
 cfg_lightbulb: .long 1
 cfg_format_on_type: .long 0
 cfg_format_on_paste: .long 0
@@ -116,8 +118,8 @@ cfg_term_line_height: .long 100  # line_height: hundredths of the font's own lin
 cfg_term_scrollback: .long 10000
 cfg_term_h: .long 260
 cfg_git: .long 1
-.globl cfg_commit_ai, cfg_commit_model
-cfg_commit_ai: .long 0
+.globl cfg_commit_ai
+cfg_commit_ai: .long AI_AGENT
 .globl cfg_update_check
 cfg_update_check: .long 1
 .globl cfg_secrets               # resources group: where extensions keep secrets (SB_*)
@@ -186,13 +188,22 @@ cfg_local_key: .quad .Lempty
 cfg_agents_font: .quad .Lempty  # [agents] font: the agents panel's text (agentfont.s)
 cfg_debug_font: .quad .Lempty   # [debug] font: the Debug tab's and the debug sections' text
 cfg_dcon_font: .quad .Lempty    # [debug] console_font: the Debug Console's lines
-cfg_commit_model: .quad .Ldefault_model
 .globl cfg_save_actions
 cfg_save_actions: .quad .Lempty
 .globl cfg_remote_agent_binary
 cfg_remote_agent_binary: .quad .Lempty  # remote hosts: the Linux flint to start on hosts (remote.s)
 cfg_claude_executable: .quad .Lempty    # [claude] executable: empty finds claude (claudecfg.s)
 cfg_claude_wrapper: .quad .Lempty       # [claude] wrapper: started with claude and its arguments after it
+.globl cfg_ai, cfg_ai_inline, cfg_ai_suggest, cfg_ai_suggest_delay
+cfg_ai: .long 1                 # [ai] enabled: off hides everything AI and starts no agent
+cfg_ai_inline: .long 0          # [ai] inline_suggestions: the default agent suggests after the caret (ghost.s)
+cfg_ai_suggest: .long 0         # [ai] suggest: 0 after a pause, 1 only when asked (alt+\)
+cfg_ai_suggest_delay: .long 400 # [ai] suggest_delay: the pause, ms
+.globl cfg_default_agent
+cfg_default_agent: .quad .Ln_claude          # [ai] default_agent: who drafts commit messages and suggests code (acp_once.s)
+.globl cfg_complete_triggers, cfg_complete_lang
+cfg_complete_triggers: .quad .Ldef_triggers   # [editor] complete_triggers: what opens a server's list (complete.s)
+cfg_complete_lang: .quad .Lempty            # [editor] complete_language_triggers: "Rust: . ::, C++: . -> ::"
 .Lcfg_strings_end:
 cfg_agent_sources: .quad .Ldef_sources  # the switched-on providers' names, for the discovery worker
 
@@ -937,6 +948,7 @@ dir_each_cb:
 cfg_def_theme: .asciz "flint-dark"
 cfg_def_light_theme: .asciz "flint-light"
 .Lempty: .asciz ""
+.Ldef_triggers: .asciz "."
 .Ldef_exclude: .asciz ".git node_modules target build .cache __pycache__ .venv .idea .DS_Store"
 .Ldef_sources: .asciz "claude codex grok opencode"
 .Lold_sources: .asciz "claude codex"
@@ -971,6 +983,8 @@ legacy_names: .quad .Ln_claude, cfg_agents_claude, .Ln_codex, cfg_agents_codex, 
 .Ls_ui: .asciz "ui"
 .Ls_files: .asciz "files"
 .Ls_agents: .asciz "agents"
+.Ls_ai: .asciz "ai"
+ai_suggest_opts: .asciz "pause", "After a pause", "asked", "Only when asked", ""
 .Ls_terminal: .asciz "terminal"
 .Ls_git: .asciz "git"
 .Ls_updates: .asciz "updates"
@@ -1056,6 +1070,9 @@ g_settings:
     SETTING .Ls_editor, vim_mode, ST_BOOL, cfg_vim, 0, 1, 1, 0, "Vim mode", "Normal, insert and visual modes with vim keys."
     # language features
     SETTING .Ls_editor, complete_replace, ST_BOOL, cfg_complete_replace, 0, 1, 1, 0, "Completion replaces the word", "Accepting a completion replaces the rest of the word after the cursor (shift+Enter does the other)."
+    SETTING .Ls_editor, autocomplete, ST_BOOL, cfg_autocomplete, 0, 1, 1, 0, "Autocomplete", "Show the completion list. Off: no list at all, with or without a language server."
+    SETTING .Ls_editor, complete_triggers, ST_STR, cfg_complete_triggers, 0, 0, 0, 0, "Trigger characters", "With a language server, the list opens only after one of these. Separate several with spaces. server: as the server asks, also while a word is typed."
+    SETTING .Ls_editor, complete_language_triggers, ST_STR, cfg_complete_lang, 0, 0, 0, 0, "Triggers per language", "Languages with their own triggers, separated by commas: Rust: . ::, C++: . -> ::"
     SETTING .Ls_editor, complete_commit_characters, ST_BOOL, cfg_complete_commit, 0, 1, 1, 0, "Commit characters", "Typing a character the selected completion lists, such as a dot, accepts it first."
     SETTING .Ls_editor, lightbulb, ST_BOOL, cfg_lightbulb, 0, 1, 1, 0, "Quick fix lightbulb", "Show a lightbulb in the gutter where a quick fix is available."
     SETTING .Ls_editor, format_on_type, ST_BOOL, cfg_format_on_type, 0, 1, 1, 0, "Format as you type", "Ask the formatter after typing one of its trigger characters, such as Enter."
@@ -1079,6 +1096,11 @@ g_settings:
     SETTING .Ls_files, restore_session, ST_BOOL, cfg_restore_session, 0, 1, 1, 0, "Restore open files", "Reopen the files from the last session of a project."
     SETTING .Ls_files, restore_project, ST_BOOL, cfg_restore_project, 0, 1, 1, 0, "Reopen last project", "Reopen the project you closed with when no file or folder is given."
     SETTING .Ls_files, exclude, ST_STR, cfg_exclude, 0, 0, 0, 0, "Hidden in explorer", "Space separated names the explorer skips."
+    SETTING .Ls_ai, enabled, ST_BOOL, cfg_ai, 0, 1, 1, 0, "Enable AI", "Agents, commit message drafts and inline suggestions. Off hides everything AI in flint and starts no agent."
+    SETTING .Ls_ai, default_agent, ST_STR, cfg_default_agent, 0, 0, 0, 0, "Default agent", "The agent that writes commit messages and inline suggestions: a name of the agents panel, such as claude."
+    SETTING .Ls_ai, inline_suggestions, ST_BOOL, cfg_ai_inline, 0, 1, 1, 0, "Inline suggestions", "The default agent suggests code after the cursor; Tab takes it. Each suggestion is a request to the agent."
+    SETTING .Ls_ai, suggest, ST_CHOICE, cfg_ai_suggest, 0, 1, 1, 0, "Suggest", "After a typing pause, or only when asked with alt+\\.", ai_suggest_opts
+    SETTING .Ls_ai, suggest_delay, ST_INT, cfg_ai_suggest_delay, 100, 5000, 50, 0, "Suggestion pause (ms)", "The pause after typing before the agent is asked."
     SETTING .Ls_agents, idle_stop_minutes, ST_INT, cfg_agents_idle_stop, 0, 240, 5, 0, "Stop idle agents after", "Minutes without activity before a conversation's process is stopped. 0 never stops it."
     SETTING .Ls_agents, font_size, ST_INT, cfg_agents_font_size, 0, 32, 1, 0, "Font size", "Text size of the agents panel. 0 follows the interface."
     SETTING .Ls_agents, font, ST_STR, cfg_agents_font, 0, 0, 0, 0, "Font", "Font of the agents panel's text: an installed font or a font file's path. Empty: the interface's."
@@ -1120,9 +1142,7 @@ g_settings:
     SETTING .Ls_git, diff_files, ST_CHOICE, cfg_diff_files, 0, 1, 1, 0, "Changes tab", "Every changed file one after another, or the selected file alone.", .Ldiff_files_opts
     SETTING .Ls_git, diff_layout, ST_CHOICE, cfg_diff_layout, 0, 1, 1, 0, "Changes layout", "The changes in one column, or the old and new text side by side.", .Ldiff_layout_opts
     SETTING .Ls_git, merge_view, ST_CHOICE, cfg_merge_view, 0, 1, 1, 0, "Merge conflicts", "A conflicted file in three panes, current, result and incoming, or as the file with its conflicts marked.", .Lmerge_view_opts
-    SETTING .Ls_git, commit_ai, ST_CHOICE, cfg_commit_ai, 0, 3, 1, 0, "Commit message AI", "Optional. Cloud providers use your subscription.", g_ai_opts, g_ai_provider_desc
-    SETTING .Ls_git, commit_model, ST_STR, cfg_commit_model, 0, 0, 0, 0, "Local model", "Ollama model name. Default download: about 1 GB."
-    SETTING_ACTION .Ls_git, ai_setup, cmd_ai_model_files, .Lai_setup, g_ai_local_desc
+    SETTING .Ls_git, commit_ai, ST_CHOICE, cfg_commit_ai, 0, 1, 1, 0, "Commit message drafts", "Who writes a commit message from the changes: the default agent, or an extension.", g_ai_opts, g_ai_provider_desc
     SETTING .Ls_extensions, secrets, ST_CHOICE, cfg_secrets, 0, 2, 1, 0, "Extension secrets", "Where extensions keep passwords and tokens. A file is as safe as any file only you can read.", .Lsecrets_opts
     SETTING .Ls_updates, check, ST_BOOL, cfg_update_check, 0, 1, 1, 0, "Check for updates", "Look for a new version at startup and once a day."
     SETTING_ACTION .Ls_updates, check_now, cmd_check_for_updates, g_version_text, g_update_desc
@@ -1164,10 +1184,8 @@ g_settings:
 .Ldeco_opts: .asciz "auto", "Auto", "client", "flint", "server", "Desktop", ""
 .Lbracket_style_opts: .asciz "filled", "Filled", "box", "Box", "underline", "Underline", ""
 
-.Ldefault_model: .asciz "qwen2.5-coder:1.5b"
 .Lsecrets_opts: .asciz "system", "Keychain", "memory", "Memory", "file", "File", ""
 
-.Lai_setup: .asciz "Local model files"
 
 .section .rodata
 .Lauto_ask_default: .asciz "rm ,rm\t,git push,git reset --hard,git clean,curl ,wget ,ssh ,scp ,sudo ,npm publish"

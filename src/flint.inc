@@ -570,6 +570,17 @@ ENDSTRUCT INI_SIZE
 .endm
 
 # ---- settings schema ----
+.equ AI_AGENT, 1                # [git] commit_ai: the default agent writes the commit message (commit_ai.s)
+.equ AI_EXT, 2                  # and from here an extension (scmext.s)
+# acp_once.s: a request to the default agent with no thread
+.equ ONS_COMMIT, 0              # the commit message's draft
+.equ ONS_GHOST, 1               # the editor's inline suggestion
+.equ ONS_COUNT, 2
+.equ OS_IDLE, 0
+.equ OS_DOWNLOAD, 1             # the agent's program is being downloaded
+.equ OS_RUN, 2
+.equ OS_DONE, 3
+.equ OS_FAILED, 4
 .equ ST_BOOL, 0
 .equ ST_INT, 1
 .equ ST_STR, 2
@@ -3449,6 +3460,7 @@ ENDSTRUCT CN_SIZE
 .equ CN_E_LOST, 11      # the connection to the host went while the program ran
 .equ CNF_REMOTE, 8      # the child runs on the host: CN_fd_in is a second descriptor of CN_fd_out's socket
 .equ CNF_LOST, 16       # the host's connection went: the tick breaks it (CN_E_LOST)
+.equ CNF_NOTHREAD, 64   # a local connection of no thread (acp_once.s): its prompt has no history before it
 .equ CNF_LOCAL, 32      # no child: flint's own agent answers in this process (conn_open_local, acp_local.s)
 .equ ALF_REREAD, 32768  # the file could not be read when the program ended (the host was gone): read it
                         #   again once the host answers (agent_drv_remote_back)

@@ -927,6 +927,8 @@ request:
     call msg_put
     # the thread so far: its prompts and replies before this prompt's row (the last prompt row there is)
     mov rax, [rbx + LC_cn]
+    test dword ptr [rax + CN_flags], CNF_NOTHREAD
+    jnz 6f                      # a request with no thread (acp_once.s): nothing came before
     mov rax, [rax + CN_ctx]
     mov rax, [rax + AL_as]
     mov [rsp + 64], rax

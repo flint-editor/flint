@@ -6,6 +6,10 @@
 .include "flint.inc"
 
 .equ CP_CHOICES, 1
+.equ CP_WORDS, 2                # the open file's words: a file no provider serves
+.equ WD_MAX, 400                # words offered at most
+.equ WD_LEN, 64                 # a longer word is not offered
+.equ WD_SCAN, 2097152           # bytes of the file read for words
 .equ CP_SHOW, 50                # items kept after filtering, best first
 .equ CP_ROWS, 10                # rows the list shows at once
 .equ CP_TYPED_MS, 150           # the pause after typing in a word before the list is asked for
@@ -106,6 +110,7 @@ cp_reqs: .zero VEC_SIZE         # HR records
 cp_q: .zero CP_QMAX             # the filter text
 cp_qlen: .quad 0
 cp_qcur: .quad 0
+cp_word: .zero WD_LEN + 8        # a word of the file on its way into the list
 cp_serial: .long 0              # the last item serial given
 cp_parse_lf: .long 0            # the provider of the list being parsed agreed complete-items
 cp_parse_ver: .quad 0           # the version it was asked at
@@ -277,6 +282,12 @@ sg_doc_alive:
     EPILOGUE
 
 # Normal tick only. Preserve fresh sessions created after the language changed.
+FN complete_showing
+    xor eax, eax
+    cmp dword ptr [rip + cp_open], 0
+    setne al
+    ret
+
 FN complete_language_changed
     PROLOGUE
     mov rbx, rdi
@@ -390,8 +401,8 @@ line_col:
 # ---------------- asking ----------------
 
 # ask(kind cstr, ch, only_trig) -> eax the number of providers asked: "ID complete DOC VERSION
-# LINE COL KIND CHAR" to each running provider whose patterns match cp_doc (with only_trig, to those
-# whose triggers hold ch)
+# LINE COL KIND CHAR" to each running provider whose patterns match cp_doc (with only_trig 1, to those
+# whose triggers hold ch; with 2 to all of them, as invoked to those whose triggers do not hold ch)
 ask:
     PROLOGUE 32
     mov [rsp], rdi
@@ -421,6 +432,10 @@ ask:
     call extproto_matches
     test eax, eax
     jz 1b
+    mov rax, [rsp]
+    mov [rsp + 24], rax         # the kind and the character this provider is told
+    mov eax, [rsp + 8]
+    mov [rsp + 20], eax
     cmp dword ptr [rsp + 12], 0
     je 2f
     mov rdi, rbx
@@ -430,14 +445,20 @@ ask:
     mov esi, [rsp + 8]
     call trig_has
     test eax, eax
-    jz 1b
+    jnz 2f
+    cmp dword ptr [rsp + 12], 2
+    jne 1b
+    # a trigger of the settings that is not one of the provider's: asked as if invoked
+    lea rax, [rip + .Lk_invoked]
+    mov [rsp + 24], rax
+    mov dword ptr [rsp + 20], '-'
 2:  cmp qword ptr [rip + cp_reqs + VEC_len], HR_MAX
     jae 9f
     mov rdi, rbx
     lea rsi, [rip + .Lv_complete]
     mov rdx, r15
-    mov rcx, [rsp]
-    mov r8d, [rsp + 8]
+    mov rcx, [rsp + 24]
+    mov r8d, [rsp + 20]
     call extproto_host_request
     test rax, rax
     jz 1b
@@ -548,30 +569,61 @@ cp_close:
     pop rbx
     ret
 
-# FN complete_typed(cp): the user typed cp in the editor and it went in
+# FN complete_typed(cp): the user typed cp in the editor and it went in. [editor] autocomplete off:
+# nothing. A file a provider serves: the list opens after one of [editor] complete_triggers (the
+# language's own of complete_language_triggers), and with "server" among them as the providers ask,
+# while a word grows and on their trigger characters. A file no provider serves: the file's words.
 FN complete_typed
-    PROLOGUE
+    PROLOGUE 16
     mov r12d, edi
+    cmp dword ptr [rip + cfg_autocomplete], 0
+    je 9f
     call focused_doc
     test rax, rax
     jz 9f
     mov rbx, rax
     cmp qword ptr [rbx + DOC_selections], 0
     jne 9f                      # several selections: no automatic completion (multi-cursor)
-    call providers_any
-    test eax, eax
-    jz 9f
-    # signature help: one of its triggers asks
-    mov edi, r12d
-    call sig_trigger
-    # completion: a word grows, a trigger character starts a list, anything else ends it
+    xor r14d, r14d              # 1: cp is part of a word
     cmp r12d, 0x80
-    jae 1f
+    jae 0f
     mov edi, r12d
     call is_word
     test eax, eax
+    jz 1f
+0:  inc r14d
+1:  mov edi, r12d               # signature help: one of its triggers asks, whoever completes here
+    call sig_trigger
+    mov rdi, rbx
+    call doc_served
+    test eax, eax
+    jz .Lct_words
+    mov rdi, rbx
+    call trig_list
+    mov [rsp], rax
+    mov [rsp + 8], rdx
+    mov rdi, rax
+    mov rsi, rdx
+    call trig_server
+    test eax, eax
+    jnz .Lct_server
+    mov rdi, [rsp]
+    mov rsi, [rsp + 8]
+    mov rdx, rbx
+    call trig_typed
+    test eax, eax
+    jz 9f                       # an open list follows its word as frames come
+    lea rdi, [rip + .Lk_trigger]
+    mov esi, r12d
+    mov edx, 2
+    call cp_begin
+    jmp 9f
+.Lct_server:
+    # as the providers ask: a word grows, a trigger character starts a list, anything else ends it
+    test r14d, r14d
     jz 3f
-1:  cmp dword ptr [rip + cp_open], 0
+.Lct_word:
+    cmp dword ptr [rip + cp_open], 0
     jne 9f                      # the open list follows the word as frames come
     mov rdi, rbx
     mov rsi, [rbx + DOC_cur]
@@ -588,17 +640,420 @@ FN complete_typed
     mov esi, r12d
     mov edx, 1
     call cp_begin
+    jmp 9f
+.Lct_words:
+    test r14d, r14d
+    jnz .Lct_word
 9:  EPILOGUE
+
+# doc_served(doc) -> eax 1 when a running or starting provider's completion patterns match it
+doc_served:
+    PROLOGUE
+    mov r15, rdi
+    xor r13d, r13d
+1:  cmp r13, [rip + g_exts + VEC_len]
+    jae 8f
+    imul rbx, r13, EXT_SIZE
+    add rbx, [rip + g_exts + VEC_ptr]
+    inc r13
+    mov rdi, rbx
+    call ext_is_visible
+    test eax, eax
+    jz 1b
+    mov eax, [rbx + EXT_status]
+    cmp eax, ES_STARTING
+    je 2f
+    cmp eax, ES_RUNNING
+    jne 1b
+    FEAT_TEST rbx, FEAT_COMPLETE
+    jz 1b
+2:  mov rdi, rbx
+    mov esi, EXT_pv_complete
+    call ext_pv
+    test rax, rax
+    jz 1b
+    mov rdi, rax
+    mov rsi, r15
+    call extproto_matches
+    test eax, eax
+    jz 1b
+    mov eax, 1
+    EPILOGUE
+8:  xor eax, eax
+    EPILOGUE
+
+# trig_list(doc) -> rax ptr, rdx len: the triggers in force for it: its language's entry of
+# [editor] complete_language_triggers ("NAME: TRIGGERS, NAME: TRIGGERS"), else complete_triggers
+trig_list:
+    PROLOGUE 16
+    mov rbx, rdi
+    call doc_language
+    xor r15d, r15d
+    test rax, rax
+    jz 1f
+    mov r15, [rax + GR_name]    # the language's name, or 0
+1:  mov r12, [rip + cfg_complete_lang]
+    test r15, r15
+    jz 8f
+2:  movzx eax, byte ptr [r12]   # an entry: its name up to the first colon
+    test eax, eax
+    jz 8f
+    cmp eax, ' '
+    je 21f
+    cmp eax, ','
+    jne 3f
+21: inc r12
+    jmp 2b
+3:  mov r13, r12
+4:  movzx eax, byte ptr [r12]
+    test eax, eax
+    jz 8f
+    cmp eax, ':'
+    je 5f
+    inc r12
+    jmp 4b
+5:  mov r14, r12                # the name's end; spaces before the colon are not its
+51: cmp r14, r13
+    jbe 52f
+    cmp byte ptr [r14 - 1], ' '
+    jne 52f
+    dec r14
+    jmp 51b
+52: inc r12
+    mov [rsp], r12              # its triggers, up to a comma
+6:  movzx eax, byte ptr [r12]
+    test eax, eax
+    jz 7f
+    cmp eax, ','
+    je 7f
+    inc r12
+    jmp 6b
+7:  mov rdi, r13
+    mov rsi, r14
+    sub rsi, r13
+    mov rdx, r15
+    call str_ieq_cstr
+    test eax, eax
+    jz 2b
+    mov rax, [rsp]
+    mov rdx, r12
+    sub rdx, rax
+    EPILOGUE
+8:  mov rdi, [rip + cfg_complete_triggers]
+    mov rbx, rdi
+    call strlen
+    mov rdx, rax
+    mov rax, rbx
+    EPILOGUE
+
+# trig_next(ptr, end) -> rax the next space separated word, rdx its length, rcx what follows it
+# (rax 0 at the end)
+trig_next:
+1:  cmp rdi, rsi
+    jae 8f
+    cmp byte ptr [rdi], ' '
+    jne 2f
+    inc rdi
+    jmp 1b
+2:  mov rax, rdi
+3:  cmp rdi, rsi
+    jae 4f
+    cmp byte ptr [rdi], ' '
+    je 4f
+    inc rdi
+    jmp 3b
+4:  mov rdx, rdi
+    sub rdx, rax
+    mov rcx, rdi
+    ret
+8:  xor eax, eax
+    ret
+
+# trig_server(ptr, len) -> eax 1 when "server" is one of the triggers
+trig_server:
+    PROLOGUE
+    mov r12, rdi
+    lea r13, [rdi + rsi]
+1:  mov rdi, r12
+    mov rsi, r13
+    call trig_next
+    test rax, rax
+    jz 8f
+    mov r12, rcx
+    mov rdi, rax
+    mov rsi, rdx
+    lea rdx, [rip + .Lk_server]
+    call str_eq_cstr
+    test eax, eax
+    jz 1b
+    mov eax, 1
+    EPILOGUE
+8:  xor eax, eax
+    EPILOGUE
+
+# trig_typed(ptr, len, doc) -> eax 1 when the text before the document's cursor ends with one of
+# the triggers
+trig_typed:
+    PROLOGUE 16
+    mov r12, rdi
+    lea r13, [rdi + rsi]
+    mov rbx, rdx
+1:  mov rdi, r12
+    mov rsi, r13
+    call trig_next
+    test rax, rax
+    jz 8f
+    mov r12, rcx
+    mov r14, rax                # the trigger
+    mov r15, rdx
+    mov rax, [rbx + DOC_cur]
+    cmp r15, rax
+    ja 1b
+    sub rax, r15
+    mov [rsp], rax              # where it would start
+    xor ecx, ecx
+2:  cmp rcx, r15
+    jae 7f
+    mov [rsp + 8], rcx
+    mov rdi, rbx
+    mov rsi, [rsp]
+    add rsi, rcx
+    call doc_byte
+    mov rcx, [rsp + 8]
+    movzx edx, byte ptr [r14 + rcx]
+    cmp eax, edx
+    jne 1b
+    inc rcx
+    jmp 2b
+7:  mov eax, 1
+    EPILOGUE
+8:  xor eax, eax
+    EPILOGUE
+
+# cp_words_begin(doc): the list of a file no provider serves: the file's other words that begin as
+# the word at the cursor does (any, with nothing typed), each once, in the file's order
+cp_words_begin:
+    PROLOGUE 48
+    mov rbx, rdi
+    call cp_close
+    mov rdi, rbx
+    call doc_sync_grammar
+    test rax, rax
+    js .Lcw_done
+    mov rax, [rbx + DOC_language_revision]
+    test rax, rax
+    jz .Lcw_done
+    mov [rip + cp_language_revision], rax
+    mov rdi, rbx
+    call ed_sel
+    cmp rax, rdx
+    jne .Lcw_done               # not with a selection
+    inc dword ptr [rip + cp_session]
+    mov dword ptr [rip + cp_source], CP_WORDS
+    mov [rip + cp_doc], rbx
+    mov rax, [rbx + DOC_id]
+    mov [rip + cp_doc_id], rax
+    mov rdi, rbx
+    mov rsi, [rbx + DOC_cur]
+    call word_start
+    mov [rip + cp_start], rax
+    mov rdi, rbx
+    call doc_len
+    mov r13, rax
+    sub rax, [rbx + DOC_cur]
+    mov [rip + cp_tail], rax
+    mov qword ptr [rip + g_edit_lo], -1
+    mov qword ptr [rip + g_edit_hi], 0
+    cmp r13, WD_SCAN
+    jbe 0f
+    mov r13d, WD_SCAN
+0:  mov dword ptr [rsp], 0       # the typed word's first byte, lower case, or 0
+    mov rax, [rip + cp_start]
+    cmp rax, [rbx + DOC_cur]
+    jae 1f
+    mov rdi, rbx
+    mov rsi, rax
+    call doc_byte
+    or eax, 0x20
+    mov [rsp], eax
+1:  xor r12d, r12d
+.Lcw_skip:
+    cmp r12, r13
+    jae .Lcw_ready
+    mov rdi, rbx
+    mov rsi, r12
+    call doc_byte
+    mov edi, eax
+    call is_word
+    test eax, eax
+    jnz .Lcw_word
+    inc r12
+    jmp .Lcw_skip
+.Lcw_word:
+    mov r14, r12                # the word's start
+2:  inc r12
+    cmp r12, r13
+    jae 3f
+    mov rdi, rbx
+    mov rsi, r12
+    call doc_byte
+    mov edi, eax
+    call is_word
+    test eax, eax
+    jnz 2b
+3:  mov r15, r12
+    sub r15, r14                # its length
+    cmp r15, 3
+    jb .Lcw_skip
+    cmp r15, WD_LEN
+    ja .Lcw_skip
+    cmp r14, [rip + cp_start]
+    je .Lcw_skip                # the word being typed
+    mov rdi, rbx
+    mov rsi, r14
+    call doc_byte
+    lea ecx, [rax - '0']
+    cmp ecx, 10
+    jb .Lcw_skip                # a number
+    cmp dword ptr [rsp], 0
+    je 4f
+    or eax, 0x20
+    cmp eax, [rsp]
+    jne .Lcw_skip
+4:  mov rdi, rbx
+    mov rsi, r14
+    mov rdx, r15
+    lea rcx, [rip + cp_word]
+    call doc_copy
+    # once each
+    xor ecx, ecx
+5:  cmp rcx, [rip + cp_items + VEC_len]
+    jae 6f
+    imul rax, rcx, CI_SIZE
+    add rax, [rip + cp_items + VEC_ptr]
+    inc rcx
+    cmp [rax + CI_llen], r15d
+    jne 5b
+    mov rsi, [rax + CI_off]
+    add rsi, [rip + cp_bytes + SB_ptr]
+    lea rdi, [rip + cp_word]
+    mov rdx, rcx                # repe cmpsb uses rcx
+    mov rcx, r15
+    repe cmpsb
+    mov rcx, rdx
+    jne 5b
+    jmp .Lcw_skip
+6:  cmp qword ptr [rip + cp_items + VEC_len], WD_MAX
+    jae .Lcw_ready
+    lea rdi, [rip + cp_items]
+    mov esi, CI_SIZE
+    call vec_push
+    mov [rsp + 8], rax
+    mov rdi, rax
+    xor esi, esi
+    mov edx, CI_SIZE
+    call memset
+    mov rax, [rsp + 8]
+    mov rcx, [rip + cp_bytes + SB_len]
+    mov [rax + CI_off], rcx
+    mov [rax + CI_llen], r15d
+    mov [rax + CI_ilen], r15d
+    mov rcx, [rip + cp_start]
+    mov [rax + CI_o1], rcx
+    mov rcx, [rbx + DOC_cur]
+    mov [rax + CI_o2], rcx
+    mov [rax + CI_req], rcx
+    mov qword ptr [rax + CI_r2], -1
+    mov rcx, [rbx + DOC_version]
+    mov [rax + CI_ver], rcx
+    inc dword ptr [rip + cp_serial]
+    mov ecx, [rip + cp_serial]
+    mov [rax + CI_serial], ecx
+    lea rdi, [rip + cp_bytes]   # the label, then the text that goes in
+    lea rsi, [rip + cp_word]
+    mov rdx, r15
+    call sb_push
+    lea rdi, [rip + cp_bytes]
+    lea rsi, [rip + cp_word]
+    mov rdx, r15
+    call sb_push
+    jmp .Lcw_skip
+.Lcw_ready:
+    cmp qword ptr [rip + cp_items + VEC_len], 0
+    je .Lcw_none
+    call cp_filter
+    cmp dword ptr [rip + cp_nshown], 0
+    jne .Lcw_done
+.Lcw_none:
+    call cp_close
+.Lcw_done:
+    EPILOGUE
+
+# cp_word_accept(): the selected word goes in over what was typed of it
+cp_word_accept:
+    PROLOGUE WD_LEN + 16
+    call selected_item
+    test rax, rax
+    jz 8f
+    mov r12, rax
+    call focused_doc
+    test rax, rax
+    jz 8f
+    mov rbx, rax
+    cmp rbx, [rip + cp_doc]
+    jne 8f
+    call doc_alive
+    test eax, eax
+    jz 8f
+    test dword ptr [rbx + DOC_flags], DF_READONLY
+    jnz 8f
+    mov rax, [rip + cp_start]
+    cmp rax, [rbx + DOC_cur]
+    ja 8f
+    mov r13d, [r12 + CI_ilen]
+    cmp r13d, WD_LEN
+    ja 8f
+    mov rsi, [r12 + CI_off]     # a copy: closing the list frees its text
+    mov ecx, [r12 + CI_llen]
+    add rsi, rcx
+    add rsi, [rip + cp_bytes + SB_ptr]
+    mov rdi, rsp
+    mov rcx, r13
+    rep movsb
+    mov r14, [rip + cp_start]
+    call cp_close
+    mov [rbx + DOC_anchor], r14
+    mov rdi, rbx
+    mov rsi, rsp
+    mov rdx, r13
+    mov ecx, EK_OTHER
+    call ed_insert
+    call ed_touch
+    EPILOGUE
+8:  call cp_close
+    EPILOGUE
 
 # FN cmd_complete(): ctrl+space, the list at once
 FN cmd_complete
-    call ed_single              # completion is about one place (multi-cursor)
+    cmp dword ptr [rip + cfg_autocomplete], 0
+    jne 0f
+    ret                         # [editor] autocomplete off: no list
+0:  call ed_single              # completion is about one place (multi-cursor)
     push rbx
     call focused_doc
     test rax, rax
     jz 1f
+    mov rbx, rax
     mov rdi, rax
     call snippet_complete_collapse
+    mov rdi, rbx
+    call doc_served
+    test eax, eax
+    jnz 1f
+    mov rdi, rbx                # a file no provider serves: its words
+    call cp_words_begin
+    pop rbx
+    ret
 1:
     lea rdi, [rip + .Lk_invoked]
     mov esi, '-'
@@ -695,6 +1150,20 @@ FN complete_tick
     sub rcx, rax
     cmp rcx, 2
     jb 9f                       # the word went while it waited
+    mov rdi, rbx
+    call doc_served
+    test eax, eax
+    jnz 0f
+    mov rdi, rbx                # a file no provider serves: its words
+    call cp_words_begin
+    jmp 9f
+0:  mov rdi, rbx                # served: only when the list opens as the providers ask
+    call trig_list
+    mov rdi, rax
+    mov rsi, rdx
+    call trig_server
+    test eax, eax
+    jz 9f
     # A provider may need longer than the typing pause to finish its handshake. Keep the
     # request due while a matching one starts, rather than losing the first completion.
     push r12
@@ -1642,7 +2111,11 @@ cp_check:
 31: mov qword ptr [rip + g_edit_lo], -1
     mov qword ptr [rip + g_edit_hi], 0
     call cp_filter
-    cmp dword ptr [rip + cp_more], 0
+    cmp dword ptr [rip + cp_source], CP_WORDS
+    jne 32f
+    cmp dword ptr [rip + cp_nshown], 0
+    je 7f                       # none of the file's words begins so
+32: cmp dword ptr [rip + cp_more], 0
     je 4f
     mov dword ptr [rip + cp_reask], 1
 4:  # a list cut short is asked for again, once nothing is out for this session
@@ -2236,6 +2709,8 @@ cp_accept_key:
 cp_accept:
     mov esi, [rip + cfg_complete_replace]
 cp_accept_mode:
+    cmp dword ptr [rip + cp_source], CP_WORDS
+    je cp_word_accept
     cmp dword ptr [rip + cp_source], CP_CHOICES
     jne 0f
     xor edi, edi
@@ -4875,6 +5350,7 @@ kind_colors: .byte T_MUTED, T_ICON + 5, T_ICON + 5, T_ICON + 4, T_ICON + 4, T_IC
 .Lv_signature: .asciz "signature"
 .Lv_signatures: .asciz "signatures"
 .Lk_typed: .asciz "typed"
+.Lk_server: .asciz "server"
 .Lk_trigger: .asciz "trigger"
 .Lk_invoked: .asciz "invoked"
 .Lk_incomplete: .asciz "incomplete"

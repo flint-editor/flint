@@ -2958,10 +2958,8 @@ g_commands:
     COMMAND git_merge_view, "Git: Resolve Conflicts", cmd_git_merge_view, ""
     COMMAND git_commit, "Git: Commit", cmd_git_commit, ""
     COMMAND git_generate_message, "Git: Generate Commit Message", cmd_git_generate_message, ""
-    COMMAND ai_detect, "Git: Check AI Provider", cmd_ai_detect, ""
-    COMMAND ai_setup, "Git: Download Local Model", cmd_ai_setup, ""
-    COMMAND ai_delete, "Git: Delete Local Model", cmd_ai_delete, ""
-    COMMAND ai_cancel, "Git: Cancel AI Operation", cmd_ai_cancel, ""
+    COMMAND ai_cancel, "Git: Cancel Commit Message Draft", cmd_ai_cancel, ""
+    COMMAND git_undo_draft, "Git: Undo Commit Message Draft", cmd_git_undo_draft, ""
     COMMAND git_commit_amend, "Git: Commit (Amend)", cmd_git_commit_amend, ""
     COMMAND git_pull, "Git: Pull", cmd_git_pull, ""
     COMMAND git_push, "Git: Push", cmd_git_push, ""
@@ -3080,5 +3078,7 @@ g_commands:
     COMMAND agents_rename, "Agents: Rename Conversation", cmd_agents_rename, ""
     COMMAND agents_add_to_group, "Agents: Add Conversation to Group", cmd_agents_add_to_group, ""
     COMMAND agents_show_logs, "Agents: Show Logs", cmd_agents_show_logs, ""
+.globl g_commands_end
+g_commands_end:
     .quad 0, 0, 0, 0
 

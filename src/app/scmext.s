@@ -58,12 +58,12 @@ FN scmext_ai_options
     lea rsi, [rip + ai_builtin]
     mov edx, ai_builtin_end - ai_builtin
     call sb_push
-    mov r15d, 4                 # the next entry's index
+    mov r15d, AI_EXT            # the next entry's index
     mov dword ptr [rsp], -1     # the index of g_ai_ext_name
     xor r12d, r12d
 1:  cmp r12, [rip + g_exts + VEC_len]
     jae 5f
-    cmp r15d, 4 + AI_PROVIDERS
+    cmp r15d, AI_EXT + AI_PROVIDERS
     jae 5f
     imul rbx, r12, EXT_SIZE
     add rbx, [rip + g_exts + VEC_ptr]
@@ -140,7 +140,7 @@ FN scmext_ai_options
     mov eax, [rsp]
     mov [rip + cfg_commit_ai], eax
     jmp 9f
-7:  cmp dword ptr [rip + cfg_commit_ai], 4
+7:  cmp dword ptr [rip + cfg_commit_ai], AI_EXT
     jb 9f
     mov dword ptr [rip + cfg_commit_ai], 0
 9:  EPILOGUE
@@ -166,7 +166,7 @@ FN scmext_ai_config
     lea rsi, [r13 - 4]
     call mem_dup
     mov [rip + g_ai_ext_name], rax
-    mov dword ptr [rip + cfg_commit_ai], 4
+    mov dword ptr [rip + cfg_commit_ai], AI_EXT
     call scmext_ai_options
     mov eax, 1
     EPILOGUE
@@ -179,7 +179,7 @@ FN scmext_ai_chosen
     mov rdi, [rip + g_ai_ext_name]
     call mem_free
     mov qword ptr [rip + g_ai_ext_name], 0
-    cmp dword ptr [rip + cfg_commit_ai], 4
+    cmp dword ptr [rip + cfg_commit_ai], AI_EXT
     jb 9f
     lea rdi, [rip + g_ai_opts]
     mov esi, [rip + cfg_commit_ai]
@@ -1333,7 +1333,7 @@ FN scmext_dump
 .p2align 3
 .globl g_ai_opts
 g_ai_opts:
-ai_builtin: .asciz "off", "Off", "claude", "Claude Code", "codex", "Codex", "ollama", "Local (Ollama)"
+ai_builtin: .asciz "off", "Off", "agent", "Default agent"
 ai_builtin_end:
     .byte 0
     .zero AI_OPTS_SIZE          # room for the extensions (g_ai_opts holds at most AI_OPTS_SIZE)

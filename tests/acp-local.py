@@ -103,6 +103,24 @@ class LocalModelTest(LocalCase):
         self.assertIn('local: hello', self.command('print-agents'))
         self.assertEqual(self.leftovers(), [])              # the request's files are gone
 
+    def test_it_answers_a_request_with_no_thread(self):
+        # the default agent's requests (commit drafts, inline suggestions: acp_once.s) reach it too
+        self.local(self.serve(), more='[ai]\ndefault_agent = local\n')
+        self.command('acp-once 0 draft this')
+        deadline = time.monotonic() + 10
+        while ' state=3 ' not in self.command('print-acp-once 0'):
+            self.assertLess(time.monotonic(), deadline, self.command('print-acp-once 0'))
+            self.command('wait 50')
+        self.assertIn('text=You said: draft this (2 messages, model tiny)', self.command('print-acp-once 0'))
+        self.assertEqual([m['role'] for m in self.requests()[0]['body']['messages']], ['system', 'user'])
+        self.assertNotIn('draft this', self.command('print-agents'))     # no thread of it
+        self.command('acp-once 0 and again')                           # a second one: a session of its own again
+        deadline = time.monotonic() + 10
+        while 'and again' not in self.command('print-acp-once 0'):
+            self.assertLess(time.monotonic(), deadline, self.command('print-acp-once 0'))
+            self.command('wait 50')
+        self.assertIn('(2 messages', self.command('print-acp-once 0'))
+
     def test_the_thread_so_far_goes_with_each_prompt(self):
         self.local(self.serve())
         self.new()

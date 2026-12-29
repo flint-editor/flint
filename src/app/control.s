@@ -2557,6 +2557,7 @@ ctl_tables:
     .quad submitext_ctl         # Submit to Index (submitext.s)
     .quad ide_ctl               # Claude chat phase 5: the bridge for terminal claude (ide_server.s)
     .quad edmcp_ctl             # the editor's MCP server for ACP agents (edmcp.s)
+    .quad acp_once_ctl          # a request to the default agent with no thread (acp_once.s)
     .quad acp_changes_ctl       # the Agent changes tab's buttons (acp_changes.s)
     .quad clipdrop_ctl          # phase 4 tasks 4-5: the headless clipboard's kinds, drops (drop.s)
     .quad layout_ctl            # editor and terminal splits, selection and file history (edsplit.s)

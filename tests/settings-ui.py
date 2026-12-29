@@ -34,7 +34,7 @@ BOOLS = {
                'indent_guides word_wrap whitespace cursor_blink smooth_caret auto_pairs '
                'scroll_past_end vim_mode '
                # language features
-               'complete_replace complete_commit_characters lightbulb format_on_type format_on_paste '
+               'autocomplete complete_replace complete_commit_characters lightbulb format_on_type format_on_paste '
                # editor presentation
                'folding inline_complete color_swatches highlight_occurrences code_lens inlay_hints '
                'semantic_highlighting'),
@@ -42,6 +42,7 @@ BOOLS = {
     'agents': ('notify_end notify_waiting notify_background_only notify_badge notify_sound notify_bounce '
                'ctrl_enter_sends scroll_on_send timestamps focus_view '
                'attach_selection attach_open_file respect_gitignore autosave continue_after_restart'),
+    'ai': 'enabled inline_suggestions',
     'claude': 'ide',                    # the bridge for claude in flint's terminal
     'git': 'enabled', 'updates': 'check',
     'testing': 'gutter',
@@ -63,6 +64,7 @@ INTS = {
     ('debug', 'inline_values_lines'): (1, 500, 10),
     ('debug', 'frames_width'): (10, 80, 5),
     ('agents', 'idle_stop_minutes'): (0, 240, 5),
+    ('ai', 'suggest_delay'): (100, 5000, 50),
     ('agents', 'archive_after_days'): (0, 365, 1),      # phase 6: the session list's
 }
 # Steppers with steps of their own: (initial, direction, expected). The agents panel's size: 0
@@ -77,7 +79,8 @@ STRINGS = {
     ('files', 'code_actions_on_save'): 'source.organizeImports source.fixAll',
     ('terminal', 'shell'): 'missing shell café', ('terminal', 'font'): 'missing term café.ttf',
     ('debug', 'font'): 'missing debug café.ttf', ('debug', 'console_font'): 'missing console café.ttf',
-    ('git', 'commit_model'): 'model:café',
+    ('editor', 'complete_triggers'): '. :: café', ('editor', 'complete_language_triggers'): 'Rust: . ::, C++: . ->',
+    ('ai', 'default_agent'): 'agent café',
     ('remote', 'agent_binary'): '/opt/flint café/linux/flint',
     ('agents', 'font'): 'missing agents café.ttf',
     ('agents', 'terminal_command'): 'claude --model café',
@@ -94,7 +97,8 @@ CHOICES = {('editor', 'multi_cursor_paste'): ('spread', 'full'),
            ('git', 'merge_view'): ('inline', 'panes'),
            ('editor', 'semantic_underline'): ('solid', 'double', 'dotted', 'dashed', 'squiggly'),
            ('editor', 'bracket_style'): ('filled', 'box', 'underline'),
-           ('git', 'commit_ai'): ('off', 'claude', 'codex', 'ollama'),
+           ('git', 'commit_ai'): ('off', 'agent'),
+           ('ai', 'suggest'): ('pause', 'asked'),
            ('updates', 'extensions'): ('install', 'check', 'off'),
            ('extensions', 'secrets'): ('system', 'memory', 'file'),
            ('editor', 'preview_layout'): ('split', 'full'),
@@ -131,11 +135,12 @@ class SettingsUI(unittest.TestCase):
         if section:
             data.setdefault(section, {})[key] = str(value)
         self.follow = data['ui'].get('follow_system', 'true') == 'true'
+        self.ai_off = data.get('ai', {}).get('enabled', 'true') == 'false'
         self.config.write_text(''.join('[' + s + ']\n' + ''.join(
             k + ' = ' + v + '\n' for k, v in values.items()) for s, values in data.items()),
             encoding='utf-8')
 
-    def run_editor(self, actions, height=10100, width=1400):   # the whole page: every row (the merged lines' rows)
+    def run_editor(self, actions, height=10800, width=1400):   # the whole page: every row (the merged lines' rows)
         script = self.work / 'actions.rsc'
         script.write_text('\n'.join(['cmd settings', *actions, 'quit']) + '\n', encoding='utf-8')
         result = subprocess.run([str(EXE), self.work.as_posix(), '--headless', f'{width}x{height}',
@@ -151,6 +156,12 @@ class SettingsUI(unittest.TestCase):
         return config.get(section, key)
 
     def shown(self, section, key):
+        # [ai] enabled off: of everything AI only that switch is on the page
+        if getattr(self, 'ai_off', False) and (
+                section in ('agents', 'claude') or (section == 'ai' and key != 'enabled')
+                or (section, key) in (('ui', 'agents_panel'), ('ui', 'agents_width'), ('ui', 'agents_view'),
+                                      ('git', 'commit_ai'))):
+            return False
         return THEME_ROWS.get((section, key), self.follow) == self.follow
 
     def row_y(self, section, key):
@@ -185,20 +196,20 @@ class SettingsUI(unittest.TestCase):
                 self.configure(section, key, 'original')
                 y = self.compact_row_y(section, key)
                 self.run_editor([f'click {240 + BAR} {y}', f'key {MOD}+a', 'type ' + value,
-                                 'key Return'], width=480, height=16900)
+                                 'key Return'], width=480, height=18100)
                 self.assertEqual(self.value(section, key), value)
         for (section, key), choices in CHOICES.items():
             for index, value in enumerate(choices):
                 with self.subTest(setting=f'{section}.{key}', value=value):
                     self.configure()
                     y = self.compact_row_y(section, key) + index * 32
-                    self.run_editor([f'click {240 + BAR} {y}'], width=480, height=16900)
+                    self.run_editor([f'click {240 + BAR} {y}'], width=480, height=18100)
                     self.assertEqual(self.value(section, key), value)
 
     def test_inventory_requires_cases_for_every_setting(self):
         expected = {(s, k) for s, names in BOOLS.items() for k in names.split()}
         expected |= set(INTS) | set(STEPS) | set(STRINGS) | set(CHOICES)
-        expected |= set(THEME_ROWS) | {('ui', 'file_icons'), ('git', 'ai_setup'), ('updates', 'check_now'),
+        expected |= set(THEME_ROWS) | {('ui', 'file_icons'), ('updates', 'check_now'),
                                        ('updates', 'check_extensions')}
         self.assertEqual(expected, {(s, k) for s, k, _ in ROWS})
 
@@ -262,7 +273,8 @@ class SettingsUI(unittest.TestCase):
                   ('git', 'merge_view'): (60, 100),      # "Inline", "Three panes"
                   ('editor', 'semantic_underline'): (52, 62, 60, 66, 76),
                   ('editor', 'bracket_style'): (56, 42, 84),     # "Filled", "Box", "Underline"
-                  ('git', 'commit_ai'): (45, 92, 59, 116),
+                  ('git', 'commit_ai'): (45, 109),
+                  ('ai', 'suggest'): (108, 124),          # "After a pause", "Only when asked"         # "Off", "Default agent"
                   ('updates', 'extensions'): (67, 84, 45),
                   ('extensions', 'secrets'): (76, 70, 44),
                   ('editor', 'preview_layout'): (122, 154),      # "Beside the text", "In place of the text"
@@ -360,11 +372,6 @@ class SettingsUI(unittest.TestCase):
         self.assertNotEqual(top.read_bytes(), shot.read_bytes(), 'scroll never reached lower rows')
         self.assertEqual(top.read_bytes(), returned.read_bytes(), 'scroll never returned to top')
         self.assertIn('active=config ', output)
-
-    def test_local_model_button_with_provider_off(self):
-        self.configure()
-        output = self.run_editor([f'click {1000 + MID} {self.row_y("git", "ai_setup")}', 'print-ai'])
-        self.assertIn('AI commit messages are off.', output)
 
     def test_check_now_button_uses_local_release_fixture(self):
         self.configure()

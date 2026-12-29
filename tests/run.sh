@@ -180,6 +180,9 @@ suite python3 tests/ext-prompts.py
 sh tests/files.sh || fail=1
 sh tests/update.sh || fail=1
 python3 tests/commit-ai.py || fail=1
+python3 tests/acp-once.py || fail=1      # a request to the default agent with no thread
+python3 tests/ghost-ai.py || fail=1      # inline suggestions from the default agent
+python3 tests/ai-off.py || fail=1        # [ai] enabled = false
 sh tests/detach.sh || fail=1
 sh tests/blink.sh || fail=1
 suite python3 tests/field-blink.py
@@ -305,7 +308,7 @@ suite python3 tests/wasm-fuzz.py 1 2 --count 100
 # language features: the query engine, completion items, code actions, rename and formatting,
 # file diagnostics, the Results panel and hierarchies, the peek view, the hover card, selection
 # ranges, workspace symbols, document links
-for t in langfeat-query complete-items code-actions rename-format file-diagnostics results peek hover-query \
+for t in langfeat-query complete-items complete-triggers code-actions rename-format file-diagnostics results peek hover-query \
          selection-ranges workspace-symbols document-links definition-link; do
     suite python3 tests/$t.py
 done

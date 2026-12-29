@@ -63,7 +63,7 @@ class CommitWrap(unittest.TestCase):
         self.assertEqual(MESSAGE[position - 1], ' ')
 
     def test_resize_reflows_without_editing_the_message(self):
-        wide = self.marker_position(['key ctrl+Home', 'key Down'])
+        wide = self.marker_position(['resize 1400 700', 'key ctrl+Home', 'key Down'])
         narrow = self.marker_position(['resize 700 700', 'key ctrl+Home', 'key Down'])
         self.assertLess(narrow, wide)
         self.assertGreater(narrow, 0)

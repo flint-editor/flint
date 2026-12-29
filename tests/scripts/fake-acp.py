@@ -29,6 +29,8 @@ FAKE_ACP_OPTIONS=1 offers config options (mode ask/code/auto, model small/large,
 high) and takes session/set_config_option; FAKE_ACP_MODELS=1 offers "models" and takes session/set_model
 instead. FAKE_ACP_HTTP=1 says it takes http MCP servers. FAKE_ACP_COMMANDS=1 offers three slash commands
 (available_commands_update after session/new).
+FAKE_ACP_REPLY=TEXT answers every prompt with TEXT (after FAKE_ACP_DELAY seconds); FAKE_ACP_WORD=slow (or
+another word of the list above) makes every prompt that turn.
 FAKE_ACP_LOG names a file every message received is appended to (a line each). FAKE_ACP_LOAD=1 offers
 loadSession, FAKE_ACP_RESUME=1 sessionCapabilities.resume, FAKE_ACP_AUTH=1 answers session/new with -32000."""
 import json
@@ -105,7 +107,14 @@ def prompt(params):
     text = ''.join(block.get('text', '') for block in params['prompt'] if block.get('type') == 'text')
     last = params['prompt'][-1].get('text', '')
     word, _, rest = last.partition(' ')
-    if word == 'hello':
+    if os.environ.get('FAKE_ACP_WORD'):         # every prompt does this, whatever it says
+        word = os.environ['FAKE_ACP_WORD']
+    if os.environ.get('FAKE_ACP_REPLY') and not os.environ.get('FAKE_ACP_WORD'):
+        if os.environ.get('FAKE_ACP_DELAY'):
+            time.sleep(float(os.environ['FAKE_ACP_DELAY']))
+        say(os.environ['FAKE_ACP_REPLY'])
+        end()
+    elif word == 'hello':
         say('# Hello\n\nThis is **bold** and `code`.\n\n')
         say('- one\n- two\n\n```python\nprint("hi")\n```\n')
         end()

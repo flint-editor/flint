@@ -69,7 +69,7 @@ class Tooltips(unittest.TestCase):
     def start(self, tooltips=None, git=False, size='1280x800', ui=''):
         setting = ('' if tooltips is None else f'tooltips = {str(tooltips).lower()}\n') + ui
         # git: the Git tab without the explorer, and the AI button (Ollama is not asked)
-        git_setting = 'enabled = true\ncommit_ai = ollama\n' if git else 'enabled = false\n'
+        git_setting = 'enabled = true\ncommit_ai = agent\n' if git else 'enabled = false\n'
         if git:
             setting += 'sidebar = false\n'
         self.config.write_text('[files]\nrestore_session = false\nrestore_project = false\n'
@@ -237,9 +237,9 @@ class Tooltips(unittest.TestCase):
     def test_generate_beside_a_narrow_message(self):
         self.generate_tip(13, 535, 132)
 
-    def test_generate_under_a_message_it_would_crowd(self):
-        # with the largest interface font, beside the message it would leave it narrower than itself
-        self.generate_tip(24, 470, 187)
+    def test_generate_beside_the_message_at_the_largest_font(self):
+        # "Draft" is short: even with the largest interface font it leaves the message its width
+        self.generate_tip(24, 530, 132)
 
     def test_no_frames_while_shown_and_idle(self):
         self.start()

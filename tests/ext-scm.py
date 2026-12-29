@@ -1074,7 +1074,7 @@ class CommitMessage(Base):
         config = self.work / 'config/flint/config'
         config.write_text(config.read_text().replace('commit_ai = ext:flint-tests/writer\n', ''))
         exts = self.writer(body='x')
-        out = self.run_editor(['cmd settings', 'wait 200', 'type message ai', 'wait 200', f'click {812 + MID} 348',
+        out = self.run_editor(['cmd settings', 'wait 200', 'type message drafts', 'wait 200', f'click {812 + MID} 468',
                                'wait 200', 'print-scm-ext', 'print-ai'], exts=exts, drop_waits=True)
         self.assertIn('commit-provider=flint-tests/writer asked=0 quickdiff-pending=0', out)
         self.assertIn('An extension writes the messages.', out)
