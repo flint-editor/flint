@@ -178,9 +178,9 @@ class TerminalContextTest(TerminalCase):
         self.command('key shift+Down')                  # lines 2 to 4: the line the selection ends on counts
 
     def test_a_mention_of_the_selection_is_typed_at_the_prompt(self):
-        self.start(agents='terminal_command = cat\n')   # (cat shows what was typed and what was entered)
+        self.start(agents='terminal_command = echo up-$((1 + 1)); cat\n')   # (cat shows what was typed and what was entered)
         self.command('acp-pick terminal')
-        self.wait_screen('cat')
+        self.wait_screen('up-2')
         self.open_selected()
         self.command('cmd agents_insert_mention')
         out = self.wait_screen('@a.txt#L2-4')
@@ -191,9 +191,9 @@ class TerminalContextTest(TerminalCase):
         out = self.wait_screen('@a.txt#L2-4 explain\n@a.txt#L2-4 explain')
 
     def test_focus_from_the_editor_takes_the_selection(self):
-        self.start(agents='terminal_command = cat\n')
+        self.start(agents='terminal_command = echo up-$((1 + 1)); cat\n')
         self.command('acp-pick terminal')
-        self.wait_screen('cat')
+        self.wait_screen('up-2')
         self.open_selected()
         self.assertIn('focus=0', self.term())
         self.command('cmd agents_focus_input')
@@ -203,19 +203,20 @@ class TerminalContextTest(TerminalCase):
         self.assertIn('focus=0', self.term())
 
     def test_the_file_without_a_selection(self):
-        self.start(agents='terminal_command = cat\n')
+        self.start(agents='terminal_command = echo up-$((1 + 1)); cat\n')
         self.command('acp-pick terminal')
-        self.wait_screen('cat')
+        self.wait_screen('up-2')
         self.command(f'open {self.file}')
         self.command('cmd agents_insert_mention')
         out = self.wait_screen('@a.txt')
         self.assertNotIn('#L', out)
-        self.assertIn('cursor 2,7', out)                # with a blank after it
+        self.command('type next')                       # a blank after it: what is typed next is a word apart
+        self.wait_screen('@a.txt next')
 
     def test_add_to_chat(self):
-        self.start(agents='terminal_command = cat\n')
+        self.start(agents='terminal_command = echo up-$((1 + 1)); cat\n')
         self.command('acp-pick terminal')
-        self.wait_screen('cat')
+        self.wait_screen('up-2')
         self.command(f'open {self.file}')
         self.command('cmd agents_add_to_chat')
         self.wait_screen('@a.txt')
