@@ -12,7 +12,7 @@ key ctrl+s
 wait 20
 print-state
 cmd select_theme
-type nord
+type zenburn
 key Return
 key ctrl+a
 type everforest

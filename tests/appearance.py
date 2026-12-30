@@ -72,36 +72,36 @@ class Appearance(unittest.TestCase):
                               'print-appearance', 'appearance light', 'appearance unknown',
                               'print-appearance', 'appearance light', 'appearance light',
                               'print-appearance'],
-                             config='[ui]\ndark_theme = nord\nlight_theme = github-light\n')
+                             config='[ui]\ndark_theme = zenburn\nlight_theme = rouge-light\n')
         self.assertEqual([s['shown'] for s in states],
-                         ['github-light', 'nord', 'nord', 'github-light'])
+                         ['rouge-light', 'zenburn', 'zenburn', 'rouge-light'])
         # without follow_system the mode changes nothing
         states = self.states(['appearance light', 'print-appearance', 'appearance dark',
                               'print-appearance'],
-                             config='[ui]\nfollow_system = false\ntheme = dracula\n', system='dark')
-        self.assertEqual([s['shown'] for s in states], ['dracula', 'dracula'])
+                             config='[ui]\nfollow_system = false\ntheme = moonlight\n', system='dark')
+        self.assertEqual([s['shown'] for s in states], ['moonlight', 'moonlight'])
 
     def test_theme_list_saves_for_the_mode_in_use(self):
         for system, key in (('light', 'light_theme'), ('dark', 'dark_theme'), (None, 'dark_theme')):
             with self.subTest(system=system):
-                states = self.states(['cmd select_theme', 'type everforest', 'key Return',
+                states = self.states(['cmd select_theme', 'type chalk', 'key Return',
                                       'print-appearance'], system=system)
-                self.assertEqual(states[0]['shown'], 'everforest')
+                self.assertEqual(states[0]['shown'], 'chalk')
                 saved = self.saved()
-                self.assertEqual(saved[key], 'everforest')
+                self.assertEqual(saved[key], 'chalk')
                 self.assertEqual(saved['theme'], 'flint-dark')
                 self.assertEqual(saved['follow_system'], 'true')
                 other = 'dark_theme' if key == 'light_theme' else 'light_theme'
                 self.assertEqual(saved[other], 'flint-' + other.split('_')[0])
         # without follow_system, theme
-        self.states(['cmd select_theme', 'type everforest', 'key Return'],
+        self.states(['cmd select_theme', 'type chalk', 'key Return'],
                     config='[ui]\nfollow_system = false\n', system='light')
-        self.assertEqual(self.saved(), {'follow_system': 'false', 'theme': 'everforest',
+        self.assertEqual(self.saved(), {'follow_system': 'false', 'theme': 'chalk',
                                         'dark_theme': 'flint-dark', 'light_theme': 'flint-light'})
 
     def test_inactive_theme_choice_stays_after_confirmation_and_restart(self):
-        for system, slot, choice in (('light', 'dark_theme', 'nord'),
-                                      ('dark', 'light_theme', 'github-light')):
+        for system, slot, choice in (('light', 'dark_theme', 'zenburn'),
+                                      ('dark', 'light_theme', 'rouge-light')):
             with self.subTest(system=system):
                 states = self.states(['cmd settings', 'type ui.' + slot, 'click 800 348',
                                       'type ' + choice.replace('-', ' '), 'print-appearance', 'key Return',
@@ -122,7 +122,7 @@ class Appearance(unittest.TestCase):
 
     def test_cancelling_inactive_theme_keeps_system_following(self):
         states = self.states(['cmd settings', 'type ui.dark_theme', 'click 800 348',
-                              'type nord', 'print-appearance', 'key Escape', 'print-appearance',
+                              'type zenburn', 'print-appearance', 'key Escape', 'print-appearance',
                               'appearance dark', 'print-appearance'],
                              config='[ui]\nsidebar = false\nagents_panel = false\n', system='light')
         self.assertEqual([s['shown'] for s in states], ['flint-dark', 'flint-light', 'flint-dark'])
@@ -130,17 +130,17 @@ class Appearance(unittest.TestCase):
 
     def test_theme_list_preview_escape_and_a_system_change_while_open(self):
         # Escape shows the settings' theme again; a mode change while the list is open waits for it
-        states = self.states(['cmd select_theme', 'type github', 'key Down',
+        states = self.states(['cmd select_theme', 'type rouge', 'key Down',
                               'print-appearance', 'appearance light', 'print-appearance',
                               'key Escape', 'print-appearance'], system='dark')
-        self.assertEqual([s['shown'] for s in states], ['github-light', 'github-light', 'flint-light'])
+        self.assertEqual([s['shown'] for s in states], ['rouge-light', 'rouge-light', 'flint-light'])
         # Accepting after the system changed keeps the choice as a fixed theme, while still
         # saving the setting the list was opened for.
-        states = self.states(['cmd select_theme', 'appearance light', 'type nord', 'key Return',
+        states = self.states(['cmd select_theme', 'appearance light', 'type zenburn', 'key Return',
                               'print-appearance'], system='dark')
-        self.assertEqual((states[0]['shown'], states[0]['follow']), ('nord', '0'))
-        self.assertEqual(self.saved()['theme'], 'nord')
-        self.assertEqual(self.saved()['dark_theme'], 'nord')
+        self.assertEqual((states[0]['shown'], states[0]['follow']), ('zenburn', '0'))
+        self.assertEqual(self.saved()['theme'], 'zenburn')
+        self.assertEqual(self.saved()['dark_theme'], 'zenburn')
         self.assertEqual(self.saved()['light_theme'], 'flint-light')
 
     def test_toggle_light_dark_theme(self):
@@ -150,19 +150,19 @@ class Appearance(unittest.TestCase):
         self.assertIn('shown=flint-light', lines[-1])
         states = self.states(['cmd toggle_light_dark_theme', 'print-appearance',
                               'cmd toggle_light_dark_theme', 'print-appearance'],
-                             config='[ui]\nfollow_system = false\ntheme = nord\n'
-                                    'dark_theme = dracula\nlight_theme = github-light\n')
-        self.assertEqual([s['shown'] for s in states], ['github-light', 'dracula'])
-        self.assertEqual(self.saved()['theme'], 'dracula')
+                             config='[ui]\nfollow_system = false\ntheme = zenburn\n'
+                                    'dark_theme = moonlight\nlight_theme = rouge-light\n')
+        self.assertEqual([s['shown'] for s in states], ['rouge-light', 'moonlight'])
+        self.assertEqual(self.saved()['theme'], 'moonlight')
 
     def test_old_configs_keep_their_theme(self):
         # (theme, system) -> dark_theme, light_theme. The theme goes to its kind's setting and to
         # the one for the system's mode, so nothing changes on screen.
-        cases = {('nord', 'dark'): ('nord', 'flint-light'),
-                 ('nord', 'light'): ('nord', 'nord'),
-                 ('nord', None): ('nord', 'flint-light'),
-                 ('github-light', 'light'): ('flint-dark', 'github-light'),
-                 ('github-light', 'dark'): ('github-light', 'github-light'),
+        cases = {('zenburn', 'dark'): ('zenburn', 'flint-light'),
+                 ('zenburn', 'light'): ('zenburn', 'zenburn'),
+                 ('zenburn', None): ('zenburn', 'flint-light'),
+                 ('rouge-light', 'light'): ('flint-dark', 'rouge-light'),
+                 ('rouge-light', 'dark'): ('rouge-light', 'rouge-light'),
                  # the old default: the new defaults take over
                  ('flint-dark', 'light'): ('flint-dark', 'flint-light'),
                  # a theme flint does not have: the defaults
@@ -178,7 +178,7 @@ class Appearance(unittest.TestCase):
                     self.assertEqual(self.saved()['light_theme'], light)
         # A config that has the new keys is taken as it is
         state, = self.states(['print-appearance'], system='light',
-                             config='[ui]\ntheme = nord\nlight_theme = flint-light\n')
+                             config='[ui]\ntheme = zenburn\nlight_theme = flint-light\n')
         self.assertEqual((state['dark'], state['light'], state['shown']),
                          ('flint-dark', 'flint-light', 'flint-light'))
 
@@ -187,28 +187,28 @@ class Appearance(unittest.TestCase):
         # gets the old theme too, so the screen stays the same
         states = self.states(['print-appearance', 'appearance light', 'print-appearance',
                               'appearance dark', 'appearance light', 'print-appearance'],
-                             config='[ui]\ntheme = nord\n')
+                             config='[ui]\ntheme = zenburn\n')
         self.assertEqual([(s['system'], s['shown']) for s in states],
-                         [('unknown', 'nord'), ('light', 'nord'), ('light', 'nord')])
-        self.assertEqual((self.saved()['dark_theme'], self.saved()['light_theme']), ('nord', 'nord'))
+                         [('unknown', 'zenburn'), ('light', 'zenburn'), ('light', 'zenburn')])
+        self.assertEqual((self.saved()['dark_theme'], self.saved()['light_theme']), ('zenburn', 'zenburn'))
         # unless a theme was picked first
-        states = self.states(['cmd select_theme', 'type everforest', 'key Return', 'appearance light',
-                              'print-appearance'], config='[ui]\ntheme = nord\n')
+        states = self.states(['cmd select_theme', 'type chalk', 'key Return', 'appearance light',
+                              'print-appearance'], config='[ui]\ntheme = zenburn\n')
         self.assertEqual((states[0]['dark'], states[0]['light'], states[0]['shown']),
-                         ('everforest', 'flint-light', 'flint-light'))
+                         ('chalk', 'flint-light', 'flint-light'))
         # a light theme, the mode light after all: the dark mode's setting is as when light was known
         # at once
         state, = self.states(['appearance light', 'print-appearance'],
-                             config='[ui]\ntheme = github-light\n')
-        self.assertEqual(state['shown'], 'github-light')
+                             config='[ui]\ntheme = rouge-light\n')
+        self.assertEqual(state['shown'], 'rouge-light')
         self.assertEqual((self.saved()['dark_theme'], self.saved()['light_theme']),
-                         ('flint-dark', 'github-light'))
+                         ('flint-dark', 'rouge-light'))
 
     def test_escape_keeps_the_fallback_of_a_missing_theme(self):
-        states = self.states(['print-appearance', 'cmd select_theme', 'type github', 'key Down',
+        states = self.states(['print-appearance', 'cmd select_theme', 'type rouge', 'key Down',
                               'print-appearance', 'key Escape', 'print-appearance'],
                              config='[ui]\ndark_theme = nope\n')
-        self.assertEqual([s['shown'] for s in states], ['flint-dark', 'github-light', 'flint-dark'])
+        self.assertEqual([s['shown'] for s in states], ['flint-dark', 'rouge-light', 'flint-dark'])
 
     def test_unknown_theme_names_fall_back(self):
         state, = self.states(['print-appearance'], system='light',
@@ -224,7 +224,7 @@ class Appearance(unittest.TestCase):
 
     def test_leaving_the_theme_list_for_another_list(self):
         # a preview, or a change of the system's mode the open list held back, does not outlive it
-        for actions, shown in ((['type github', 'key Down'], 'flint-dark'),
+        for actions, shown in ((['type rouge', 'key Down'], 'flint-dark'),
                                (['appearance light'], 'flint-light')):
             with self.subTest(actions=actions):
                 state, = self.states(['cmd select_theme', *actions, 'cmd quick_open', 'key Escape',
@@ -240,34 +240,34 @@ class Appearance(unittest.TestCase):
     def test_old_config_edited_to_the_old_default(self):
         # written in while flint runs, flint-dark is picked, not the old default left in the file
         states = self.states(['print-appearance', *self.edit_config('[ui]', 'theme = flint-dark'),
-                              'print-appearance'], config='[ui]\ntheme = nord\n', system='dark')
-        self.assertEqual([s['shown'] for s in states], ['nord', 'flint-dark'])
+                              'print-appearance'], config='[ui]\ntheme = zenburn\n', system='dark')
+        self.assertEqual([s['shown'] for s in states], ['zenburn', 'flint-dark'])
 
     def test_follow_system_turned_off_in_the_file(self):
         # theme becomes the theme shown, as in Settings
         states = self.states(['print-appearance',
                               *self.edit_config('[ui]', 'follow_system = false', 'theme = flint-dark',
-                                                'light_theme = github-light'),
+                                                'light_theme = rouge-light'),
                               'print-appearance'],
-                             config='[ui]\nlight_theme = github-light\n', system='light')
-        self.assertEqual([s['shown'] for s in states], ['github-light', 'github-light'])
-        self.assertEqual(states[1]['theme'], 'github-light')
+                             config='[ui]\nlight_theme = rouge-light\n', system='light')
+        self.assertEqual([s['shown'] for s in states], ['rouge-light', 'rouge-light'])
+        self.assertEqual(states[1]['theme'], 'rouge-light')
         # unless theme was changed too
         states = self.states(['print-appearance',
-                              *self.edit_config('[ui]', 'follow_system = false', 'theme = nord'),
+                              *self.edit_config('[ui]', 'follow_system = false', 'theme = zenburn'),
                               'print-appearance'],
-                             config='[ui]\nlight_theme = github-light\n', system='light')
-        self.assertEqual([s['shown'] for s in states], ['github-light', 'nord'])
+                             config='[ui]\nlight_theme = rouge-light\n', system='light')
+        self.assertEqual([s['shown'] for s in states], ['rouge-light', 'zenburn'])
 
     def test_saving_the_config_applies_it(self):
         lines = ['cmd open_config', 'cmd select_all', 'key BackSpace']
-        for line in ('[ui]', 'follow_system = true', 'dark_theme = dracula',
-                     'light_theme = everforest', '[updates]', 'check = false'):
+        for line in ('[ui]', 'follow_system = true', 'dark_theme = moonlight',
+                     'light_theme = chalk', '[updates]', 'check = false'):
             lines += ['type ' + line, 'key Return']
         states = self.states(['print-appearance', *lines, 'cmd save', 'print-appearance',
                               'appearance dark', 'print-appearance'],
-                             config='[ui]\nfollow_system = false\ntheme = nord\n', system='light')
-        self.assertEqual([s['shown'] for s in states], ['nord', 'everforest', 'dracula'])
+                             config='[ui]\nfollow_system = false\ntheme = zenburn\n', system='light')
+        self.assertEqual([s['shown'] for s in states], ['zenburn', 'chalk', 'moonlight'])
         self.assertEqual(states[1]['follow'], '1')
 
 

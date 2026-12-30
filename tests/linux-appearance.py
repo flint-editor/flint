@@ -401,28 +401,28 @@ with tempfile.TemporaryDirectory(prefix='flint-appearance-') as directory:
             # a config from before dark_theme and light_theme keeps its theme, though XSETTINGS is
             # read only with the window, after the config
             config_text = config.read_text()
-            config.write_text(config_text.replace('[ui]\n', '[ui]\ntheme = nord\n', 1))
+            config.write_text(config_text.replace('[ui]\n', '[ui]\ntheme = zenburn\n', 1))
             xs.write_text('Net/ThemeName "Greybird"\n')
             manager = start(['xsettingsd', '-c', str(xs)])
             until(lambda: subprocess.run(['xprop', '-root', '_XSETTINGS_S0'], env=env,
                                          capture_output=True).returncode == 0, 'no manager')
             time.sleep(.5)
             flint = Flint(env)
-            flint.expect('light', 'nord', 'an old config with a light XSETTINGS theme')
+            flint.expect('light', 'zenburn', 'an old config with a light XSETTINGS theme')
             state = flint.state()
-            assert (state['dark'], state['light']) == ('nord', 'nord'), state
+            assert (state['dark'], state['light']) == ('zenburn', 'zenburn'), state
             flint.close()
             # also when a source XSETTINGS outranks answers before it: settings.ini's light theme,
             # then XSETTINGS' dark one with the window
-            config.write_text(config_text.replace('[ui]\n', '[ui]\ntheme = github-light\n', 1))
+            config.write_text(config_text.replace('[ui]\n', '[ui]\ntheme = white-sand\n', 1))
             settings_ini('gtk-theme-name=Adwaita\n')
             xs.write_text('Net/ThemeName "Greybird-dark"\n')
             manager.send_signal(signal.SIGHUP)
             time.sleep(.5)
             flint = Flint(env)
-            flint.expect('dark', 'github-light', 'an old config, settings.ini light, XSETTINGS dark')
+            flint.expect('dark', 'white-sand', 'an old config, settings.ini light, XSETTINGS dark')
             state = flint.state()
-            assert (state['dark'], state['light']) == ('github-light', 'github-light'), state
+            assert (state['dark'], state['light']) == ('white-sand', 'white-sand'), state
             flint.close()
             (gtk3 / 'settings.ini').unlink()
             stop(manager)
@@ -568,11 +568,11 @@ with tempfile.TemporaryDirectory(prefix='flint-appearance-') as directory:
             flint.close()
             # follow_system off: the system's changes no longer switch the theme
             config_text = config.read_text()
-            config.write_text(config_text.replace('[ui]\n', '[ui]\nfollow_system = false\ntheme = nord\n', 1))
+            config.write_text(config_text.replace('[ui]\n', '[ui]\nfollow_system = false\ntheme = zenburn\n', 1))
             flint = Flint(session)
-            flint.expect('light', 'nord', 'follow_system off')
+            flint.expect('light', 'zenburn', 'follow_system off')
             gsettings('color-scheme', 'prefer-dark')
-            flint.expect('dark', 'nord', 'follow_system off, the system changed')
+            flint.expect('dark', 'zenburn', 'follow_system off, the system changed')
             flint.close()
             config.write_text(config_text)
             stop(daemon)

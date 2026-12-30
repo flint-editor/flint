@@ -1,0 +1,65 @@
+name = Asuna Light
+kind = light
+
+bg              = #fcf9f9
+fg              = #4d4d4a
+panel_fg        = #4d4d4a
+accent          = #5d5e9d
+panel           = #f6f4f3
+hover           = #e2e0df
+active          = #cecdcb
+code_bg         = #eeeceb
+border          = #a4a3a2
+popup           = #eceae9
+selection       = #d0e3f1
+line_highlight  = #e6ecec
+muted           = #6f6e6d
+line_number     = #70706d
+cursor          = #a61d0d
+error           = #a65454
+warning         = #c38e2e
+success         = #469846
+git_added       = #838a52
+git_modified    = #988765
+git_deleted     = #9a6b6b
+highlight       = #e4e4ff
+highlight_write = #ffe4ff
+bracket_match   = #bed3e8
+
+[syntax]
+text        = #5e5e5a
+keyword     = #b26158
+type        = #5d5e9d
+function    = #5d5e9d
+string      = #8a6e36
+number      = #377c7c
+comment     = #8f8fa4
+constant    = #6c6c63
+operator    = #b26158
+punctuation = #5e5e5a
+preproc     = #5d5e9d
+builtin     = #5d5e9d
+variable    = #6c6c63
+attribute   = #b26158
+tag         = #5d5e9d
+heading     = #b26158
+escape      = #8a6e36
+link        = #377c7c
+
+[terminal]
+black          = #555555
+red            = #a65454
+green          = #3b803b
+yellow         = #916a22
+blue           = #6464af
+magenta        = #ae4aae
+cyan           = #377c7c
+white          = #656565
+bright_black   = #656565
+bright_red     = #b45757
+bright_green   = #3f7f47
+bright_yellow  = #897118
+bright_blue    = #476cd7
+bright_magenta = #a250a2
+bright_cyan    = #377c7c
+bright_white   = #5e5e5a

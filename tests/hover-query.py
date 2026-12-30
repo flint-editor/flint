@@ -18,7 +18,7 @@ class Hover(lang.Lang):
     def test_fenced_code_uses_the_hover_cards_own_surface(self):
         config = self.work / 'config/flint/config'
         config.write_text(config.read_text().replace('[ui]\n',
-                          '[ui]\nfollow_system = false\ntheme = turbo-pascal\n'))
+                          '[ui]\nfollow_system = false\ntheme = cobalt-2\n'))
         root = self.provider({'hello': 'hello 1 hover-query markdown',
                               'answers': {'hover-query': {'body': hover(0, 0, 0, 0,
                                   '```go\nfunc runCLI() int\n```\n\nRuns the command.')}}},

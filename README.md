@@ -57,7 +57,7 @@ Every version tag (`vX.Y.Z`) publishes a release, and installs update to the lat
   command palette, go to line, folding, bracket pairs, comment toggling, auto-indent, soft wrap, and an
   optional Vim mode (operators, text objects, counts, `.`, `:` commands).
 - **Syntax highlighting for ~125 languages** from plain-text grammar files you can add to.
-- **40 themes**, dark and light. A dark and a light theme follow the system's dark mode on macOS,
+- **65 themes**, dark and light. A dark and a light theme follow the system's dark mode on macOS,
   Windows and Linux.
 - **Built-in terminal:** 24-bit color, mouse, scrollback and full-screen programs; Cmd/Ctrl+click opens
   links and files. Opening another folder moves idle shells there.
@@ -140,8 +140,8 @@ py -3 tools/startup-stats-win.py --runs 20        # Windows
 | ![Terminal](docs/screenshots/terminal.png) Built-in terminal | ![Git](docs/screenshots/git.png) Git history and changes |
 | ![Diff](docs/screenshots/diff.png) Diffs | ![Command palette](docs/screenshots/palette.png) Command palette |
 | ![Quick open](docs/screenshots/quickopen.png) Fuzzy file finder | ![Search](docs/screenshots/search.png) Find in files |
-| ![Settings](docs/screenshots/settings.png) Settings | ![Tokyo Night](docs/screenshots/theme-tokyo-night.png) Tokyo Night |
-| ![Catppuccin Mocha](docs/screenshots/theme-catppuccin-mocha.png) Catppuccin Mocha | ![Gruvbox](docs/screenshots/theme-gruvbox-dark.png) Gruvbox |
+| ![Settings](docs/screenshots/settings.png) Settings | ![Night Owl](docs/screenshots/theme-night-owl.png) Night Owl |
+| ![Catppuccin](docs/screenshots/theme-catpuccin.png) Catppuccin | ![Gruvbox](docs/screenshots/theme-gruvbox.png) Gruvbox |
 
 [`tools/readme-shots.sh`](tools/readme-shots.sh) takes these headless from a fresh build.
 

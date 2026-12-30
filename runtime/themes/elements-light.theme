@@ -1,0 +1,65 @@
+name = Elements Light
+kind = light
+
+bg              = #ececec
+fg              = #565e70
+panel_fg        = #565e70
+accent          = #886fa9
+panel           = #e8e8e8
+hover           = #d9d9d9
+active          = #cac9c9
+code_bg         = #e2e2e2
+border          = #979ea9
+popup           = #e0e0e0
+selection       = #d5dbe7
+line_highlight  = #d7dee0
+muted           = #666b75
+line_number     = #a4a4a4
+cursor          = #404859
+error           = #c6637c
+warning         = #b16b16
+success         = #338485
+git_added       = #838a52
+git_modified    = #988765
+git_deleted     = #9a6b6b
+guide           = #c2cad9
+highlight_write = #ffe4ff
+bracket_match   = #d0c9d9
+
+[syntax]
+text        = #737272
+keyword     = #936178
+type        = #886fa9
+function    = #886fa9
+string      = #4f6f94
+number      = #ab5959
+comment     = #7e8aa2
+constant    = #936178
+operator    = #737272
+punctuation = #737272
+preproc     = #886fa9
+builtin     = #886fa9
+variable    = #737272
+attribute   = #b16b16
+tag         = #535e74
+heading     = #936178
+escape      = #4f6f94
+link        = #40857f
+
+[terminal]
+black          = #565e70
+red            = #a93b3b
+green          = #2d7576
+yellow         = #9a5d13
+blue           = #5454da
+magenta        = #ad33ad
+cyan           = #257955
+white          = #595959
+bright_black   = #656565
+bright_red     = #a93b3b
+bright_green   = #257955
+bright_yellow  = #8d6122
+bright_blue    = #1c5e7d
+bright_magenta = #905490
+bright_cyan    = #37745a
+bright_white   = #737272

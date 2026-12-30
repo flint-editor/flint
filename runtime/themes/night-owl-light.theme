@@ -1,0 +1,66 @@
+name = Night Owl Light
+kind = light
+
+bg              = #fbfbfb
+fg              = #5c6166
+panel_fg        = #5c6166
+accent          = #b77b79
+panel           = #f6f7f7
+hover           = #e6e7e8
+active          = #d5d7d8
+code_bg         = #eff0f1
+border          = #a4a5a8
+popup           = #eeeeef
+selection       = #cee1f0
+line_highlight  = #eff2ef
+muted           = #6f7275
+line_number     = #5c6166
+cursor          = #4fb4d8
+error           = #b77b79
+warning         = #df8618
+success         = #357b42
+git_added       = #838a52
+git_modified    = #988765
+git_deleted     = #9a6b6b
+guide           = #dedfe3
+highlight       = #e4e4ff
+highlight_write = #ffe4ff
+bracket_match   = #e8d7d7
+
+[syntax]
+text        = #787c81
+keyword     = #9b7cad
+type        = #9b7cad
+function    = #b77b79
+string      = #b77b79
+number      = #6a888f
+comment     = #939dbb
+constant    = #b77b79
+operator    = #9b7cad
+punctuation = #787c81
+preproc     = #b77b79
+builtin     = #6f83ab
+variable    = #787c81
+attribute   = #787c81
+tag         = #9b7cad
+heading     = #9b7cad
+escape      = #b77b79
+link        = #739b95
+
+[terminal]
+black          = #5c6166
+red            = #a75e5b
+green          = #357b42
+yellow         = #a36212
+blue           = #2876ba
+magenta        = #a44185
+cyan           = #5d777d
+white          = #595959
+bright_black   = #939dbb
+bright_red     = #a75e5b
+bright_green   = #357b42
+bright_yellow  = #a36212
+bright_blue    = #2876ba
+bright_magenta = #a44185
+bright_cyan    = #5d777d
+bright_white   = #787c81

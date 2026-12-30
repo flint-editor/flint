@@ -453,7 +453,37 @@ add_user_theme:
     jz 1b
     mov rbx, rax
     jmp 4f
-3:  lea rdi, [rip + g_themes]
+    # a built-in theme of this name: the file takes its place (one entry in the list, the file's)
+3:  sub rsp, 16
+    mov rdi, r13
+    call stem_dup
+    mov [rsp], rax
+    mov qword ptr [rsp + 8], 0
+31: mov rcx, [rsp + 8]
+    cmp rcx, [rip + g_themes + VEC_len]
+    jae 33f
+    imul rbx, rcx, TH_SIZE
+    add rbx, [rip + g_themes + VEC_ptr]
+    inc qword ptr [rsp + 8]
+    cmp qword ptr [rbx + TH_src], 0
+    je 31b
+    mov rdi, [rbx + TH_id]
+    mov rsi, [rsp]
+    call strcmp_eq
+    test eax, eax
+    jz 31b
+    mov qword ptr [rbx + TH_src], 0
+    mov qword ptr [rbx + TH_len], 0
+    mov rdi, r12
+    call strlen
+    mov rdi, r12
+    mov rsi, rax
+    call mem_dup
+    mov [rbx + TH_path], rax
+    add rsp, 16
+    jmp 4f
+33: add rsp, 16
+    lea rdi, [rip + g_themes]
     mov esi, TH_SIZE
     call vec_push
     mov rbx, rax
