@@ -3,7 +3,7 @@
 # scripts/ headless at 2560x1600 (2x), and writes site/img/NAME.webp (1600 px wide) and
 # NAME-800.webp. Needs docker and cwebp; the project shown is a clone of main.
 # usage: site/shots/take.sh   (IMAGE=... picks another Debian-based image)
-# THEME=elflord-dark site/shots/take.sh takes just that theme's gallery preview.
+# THEME=zenburn site/shots/take.sh takes just that theme's gallery preview.
 set -eu
 cd "$(dirname "$0")/../.."
 root=$PWD

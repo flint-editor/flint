@@ -1,0 +1,67 @@
+name = Bracket Light Pro
+kind = light
+
+bg              = #f8f8f8
+fg              = #535353
+panel_fg        = #535353
+accent          = #926998
+panel           = #f4f3f3
+hover           = #e4e3e3
+active          = #d4d2d2
+code_bg         = #edecec
+border          = #a5a4a4
+popup           = #ebebeb
+selection       = #abdffa
+line_highlight  = #e4e4e4
+muted           = #6d6d6d
+line_number     = #727070
+cursor          = #797575
+error           = #b64646
+warning         = #c28d22
+success         = #548554
+git_added       = #838a52
+git_modified    = #988765
+git_deleted     = #9a6b6b
+highlight       = #e4e4ff
+highlight_write = #ffe4ff
+inlay           = #5b5b5b
+inlay_bg        = #bcdaf7
+bracket_match   = #b6d4f1
+
+[syntax]
+text        = #797575
+keyword     = #587094
+type        = #926998
+function    = #926998
+string      = #9d7146
+number      = #788355
+comment     = #8c8c8c
+constant    = #797575
+operator    = #797575
+punctuation = #797575
+preproc     = #926998
+builtin     = #926998
+variable    = #797575
+attribute   = #587094
+tag         = #386ac3
+heading     = #587094
+escape      = #9d7146
+link        = #338583
+
+[terminal]
+black          = #5d5c5c
+red            = #b64646
+green          = #4e7c4e
+yellow         = #926a1a
+blue           = #5e5e98
+magenta        = #8d4d8d
+cyan           = #2e7d7d
+white          = #595959
+bright_black   = #656565
+bright_red     = #a45f5f
+bright_green   = #4b7d46
+bright_yellow  = #816f48
+bright_blue    = #5c6d9b
+bright_magenta = #9b579b
+bright_cyan    = #477979
+bright_white   = #797575

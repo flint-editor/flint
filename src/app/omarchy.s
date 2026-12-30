@@ -194,16 +194,10 @@ omarchy_id: .asciz "omarchy"
 .Llight_id: .asciz "flint-light"
 .Ldark_id: .asciz "flint-dark"
 .La_catppuccin: .asciz "catppuccin"
-.Lr_catppuccin: .asciz "catppuccin-mocha"
-.La_gruvbox: .asciz "gruvbox"
-.Lr_gruvbox: .asciz "gruvbox-dark"
-.La_rose_pine: .asciz "rose-pine"
-.Lr_rose_pine: .asciz "rose-pine-dawn"
+.Lr_catppuccin: .asciz "catpuccin"
 .p2align 3
 dirs: .quad .Lstate, .Lconfig, 0
 # Omarchy name -> flint theme, where they differ
 aliases:
     .quad .La_catppuccin, .Lr_catppuccin
-    .quad .La_gruvbox, .Lr_gruvbox
-    .quad .La_rose_pine, .Lr_rose_pine
     .quad 0

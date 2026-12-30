@@ -8,7 +8,7 @@ flint draws everything itself: it rasterizes TrueType fonts, icons and widgets i
 - Project menu in the title bar: open a folder or a file from anywhere on disk, or a recent folder, in this window or a new one
 - Image preview: PNG, JPEG, GIF, BMP, ICO, QOI, PNM and TGA open in a tab, with zoom and pan
 - Syntax highlighting for about 125 languages, defined in plain text grammar files
-- 40 color themes, dark and light, with a match for every Omarchy theme; add your own. A dark and a light theme switch with the system's dark mode on macOS, Windows and Linux, as in VS Code
+- 65 color themes, dark and light; add your own. A dark and a light theme switch with the system's dark mode on macOS, Windows and Linux, as in VS Code
 - Settings page and a readable config file, both applied while running
 - Agents panel: talk to any coding agent that speaks the Agent Client Protocol (ACP), named in the config file (see [Talk to an agent (ACP)](#talk-to-an-agent-acp)): replies drawn as Markdown, cards for the agent's permission requests, comments from the editor that go with your next message, and one diff of everything the agent changed. The panel lists the project's conversations and has a text size of its own.
 - Terminal panel: shells with 24-bit color, mouse, scrollback and full-screen programs; Cmd+click (Ctrl+click on Linux and Windows) opens links in the browser and files in a tab
@@ -1242,8 +1242,8 @@ Settings opens with its search field taking the keys: the page keeps the setting
 
 ```ini
 [ui]
-dark_theme = tokyo-night
-light_theme = github-light
+dark_theme = night-owl
+light_theme = vitesse-light
 scale = 1.25
 [editor]
 font_size = 15
@@ -1315,9 +1315,7 @@ flint reads the mode as VS Code does and switches as soon as the system does:
 
 When the system says nothing, the dark theme shows. A configuration from before 0.17.8 names one `theme`: it becomes the theme for its kind and for the mode the system is in, so the editor looks the same until you pick another.
 
-Choose **Turbo Pascal** in the theme picker for a blue editor with yellow text, white keywords and the DOS terminal palette. To select it in the configuration file, set `dark_theme = turbo-pascal` under `[ui]` (or `theme`, with `follow_system = false`).
-
-A theme is a `name.theme` file in `~/.config/flint/themes/`. Colors not given are derived from `bg`, `fg` and `accent`, so a theme can be three lines. See `runtime/themes/` for all keys. Extensions bring themes too (an extension with only themes, grammars or icon themes has no program and never runs); `theme`, `dark_theme` and `light_theme` name one by its file name, as a theme of your own.
+A theme is a `name.theme` file in `~/.config/flint/themes/`. One named as a built-in theme takes its place. Colors not given are derived from `bg`, `fg` and `accent`, so a theme can be three lines. See `runtime/themes/` for all keys. Extensions bring themes too (an extension with only themes, grammars or icon themes has no program and never runs); `theme`, `dark_theme` and `light_theme` name one by its file name, as a theme of your own.
 
 ```ini
 name = My Theme
@@ -1351,7 +1349,7 @@ or a theme's `OWNER/NAME/THEME`).
 
 The explorer's file icons use ten colors: `icon_red`, `icon_orange`, `icon_yellow`, `icon_green`, `icon_blue`, `icon_purple`, `icon_pink`, `icon_cyan`, `icon_grey` and `icon_white`. Those not given come from the terminal colors (orange and pink as mixes; blue, purple and cyan only when the theme gives them, as the derived ones are syntax colors, and a fixed blue, purple and cyan otherwise), muted text and panel text; a derived color is moved toward the text until it stands out on the panel by at least 3:1.
 
-On Omarchy the theme list starts with Follow Omarchy (`omarchy`): flint uses the theme Omarchy has set and switches with it. It is the default there, for both modes, until you pick another theme. For an Omarchy theme flint has no match for, add a flint theme with the same name; otherwise flint's own dark or light theme is used.
+On Omarchy the theme list starts with Follow Omarchy (`omarchy`): flint uses the theme Omarchy has set and switches with it. It is the default there, for both modes, until you pick another theme. An Omarchy theme is matched by name to a flint theme (Gruvbox, Everforest, Rose Pine, Catppuccin and others); for one flint has no match for, add a flint theme with the same name; otherwise flint's own dark or light theme is used.
 
 ### Languages
 

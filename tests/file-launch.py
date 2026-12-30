@@ -304,11 +304,11 @@ class FileLaunchReload(unittest.TestCase):
     def test_a_reloaded_config_keeps_the_panels_hidden(self):
         self.assertEqual(self.command('print-panels'), HIDDEN + '\n')
         self.config.write_text(CONFIG + '[ui]\nsidebar = true\nagents_panel = true\n'
-                               'dark_theme = nord\n', encoding='utf-8')
+                               'dark_theme = zenburn\n', encoding='utf-8')
         deadline = time.monotonic() + 10
-        while 'theme=nord' not in self.command('print-state') and time.monotonic() < deadline:
+        while 'theme=zenburn' not in self.command('print-state') and time.monotonic() < deadline:
             self.command('wait 50')
-        self.assertIn('theme=nord', self.command('print-state'))
+        self.assertIn('theme=zenburn', self.command('print-state'))
         self.assertEqual(self.command('print-panels'), HIDDEN + '\n')
 
 

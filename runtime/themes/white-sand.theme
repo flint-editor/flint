@@ -1,0 +1,67 @@
+name = White Sand
+kind = light
+
+bg              = #eee9e4
+fg              = #585858
+panel_fg        = #585858
+accent          = #b47d54
+panel           = #eae5e0
+hover           = #dbd6d2
+active          = #cbc7c4
+code_bg         = #e3dfda
+border          = #9e9791
+popup           = #e2ddd9
+selection       = #ded6cf
+line_highlight  = #e7ddd5
+muted           = #676665
+line_number     = #9d9d9d
+cursor          = #808080
+error           = #ff4d12
+warning         = #b7a462
+success         = #4a858c
+git_added       = #838a52
+git_modified    = #988765
+git_deleted     = #9a6b6b
+guide           = #e1d8cf
+highlight       = #d2dde5
+highlight_write = #e1d8cf
+inlay           = #697024
+bracket_match   = #decbbc
+
+[syntax]
+text        = #737373
+keyword     = #888655
+type        = #b47d54
+function    = #b47d54
+string      = #8f7284
+number      = #a9736d
+comment     = #9a9999
+constant    = #a9736d
+operator    = #737373
+punctuation = #737373
+preproc     = #b47d54
+builtin     = #b47d54
+variable    = #737373
+attribute   = #747a33
+tag         = #747a33
+heading     = #888655
+escape      = #8f7284
+link        = #8f5e81
+
+[terminal]
+black          = #726e6e
+red            = #a84e46
+green          = #3e6f75
+yellow         = #82632b
+blue           = #815976
+magenta        = #b6386d
+cyan           = #3e6f75
+white          = #656565
+bright_black   = #737373
+bright_red     = #a84e46
+bright_green   = #3e6f75
+bright_yellow  = #816227
+bright_blue    = #6060a0
+bright_magenta = #b6386d
+bright_cyan    = #3e6f75
+bright_white   = #737373

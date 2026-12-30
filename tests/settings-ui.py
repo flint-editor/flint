@@ -301,14 +301,14 @@ class SettingsUI(unittest.TestCase):
     def test_theme_button_preview_cancel_and_accept(self):
         self.configure('ui', 'follow_system', 'false')
         y = self.row_y('ui', 'theme')
-        output = self.run_editor([f'click {1000 + MID} {y}', 'type github', 'key Down', 'print-state',
+        output = self.run_editor([f'click {1000 + MID} {y}', 'type rouge', 'key Down', 'print-state',
                                   'key Escape', 'print-state', f'click {1000 + MID} {y}',
-                                  'type github light', 'key Return', 'print-state'])
+                                  'type rouge light', 'key Return', 'print-state'])
         states = [line for line in output.splitlines() if line.startswith('tabs=')]
-        self.assertIn('theme=github-light', states[0])
+        self.assertIn('theme=rouge-light', states[0])
         self.assertIn('theme=flint-dark', states[1])
-        self.assertIn('theme=github-light', states[2])
-        self.assertEqual(self.value('ui', 'theme'), 'github-light')
+        self.assertIn('theme=rouge-light', states[2])
+        self.assertEqual(self.value('ui', 'theme'), 'rouge-light')
 
     def test_file_icons_button_opens_the_icon_theme_list(self):
         y = self.row_y('ui', 'file_icons')
@@ -322,21 +322,21 @@ class SettingsUI(unittest.TestCase):
         self.configure()
         self.env['FLINT_APPEARANCE'] = 'dark'
         y = self.row_y('ui', 'light_theme')
-        output = self.run_editor([f'click {1000 + MID} {y}', 'print-state', 'type github', 'key Down',
+        output = self.run_editor([f'click {1000 + MID} {y}', 'print-state', 'type rouge', 'key Down',
                                   'print-state', 'key Return', 'print-state'])
         states = [line for line in output.splitlines() if line.startswith('tabs=')]
         self.assertIn('theme=flint-light', states[0])
-        self.assertIn('theme=github-light', states[1])
-        self.assertIn('theme=github-light', states[2])
-        self.assertEqual(self.value('ui', 'light_theme'), 'github-light')
+        self.assertIn('theme=rouge-light', states[1])
+        self.assertIn('theme=rouge-light', states[2])
+        self.assertEqual(self.value('ui', 'light_theme'), 'rouge-light')
         self.assertEqual(self.value('ui', 'dark_theme'), 'flint-dark')
-        self.assertEqual(self.value('ui', 'theme'), 'github-light')
+        self.assertEqual(self.value('ui', 'theme'), 'rouge-light')
         self.assertEqual(self.value('ui', 'follow_system'), 'false')
         self.configure()
-        output = self.run_editor([f'click {1000 + MID} {self.row_y("ui", "dark_theme")}', 'type nord',
+        output = self.run_editor([f'click {1000 + MID} {self.row_y("ui", "dark_theme")}', 'type zenburn',
                                   'key Return', 'print-state'])
-        self.assertIn('theme=nord', output)
-        self.assertEqual(self.value('ui', 'dark_theme'), 'nord')
+        self.assertIn('theme=zenburn', output)
+        self.assertEqual(self.value('ui', 'dark_theme'), 'zenburn')
         self.assertEqual(self.value('ui', 'light_theme'), 'flint-light')
 
     def test_follow_off_keeps_the_theme_shown(self):
@@ -349,10 +349,10 @@ class SettingsUI(unittest.TestCase):
         self.assertEqual(self.value('ui', 'theme'), 'flint-light')
         # the Theme row is back where the dark mode's theme was
         self.follow = False
-        output = self.run_editor([f'click {1000 + MID} {self.row_y("ui", "theme")}', 'type nord',
+        output = self.run_editor([f'click {1000 + MID} {self.row_y("ui", "theme")}', 'type zenburn',
                                   'key Return', 'print-state'])
-        self.assertIn('theme=nord', output)
-        self.assertEqual(self.value('ui', 'theme'), 'nord')
+        self.assertIn('theme=zenburn', output)
+        self.assertEqual(self.value('ui', 'theme'), 'zenburn')
 
     def test_open_settings_file_button(self):
         self.configure()

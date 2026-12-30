@@ -1,0 +1,66 @@
+name = Carbon Light Pro
+kind = light
+
+bg             = #fafafa
+fg             = #2f3f50
+panel_fg       = #2f3f50
+accent         = #af828d
+panel          = #f5f6f6
+hover          = #e3e6e7
+active         = #d2d6d8
+code_bg        = #eeeff0
+border         = #aba799
+popup          = #ecedee
+selection      = #d0e3f1
+line_highlight = #e6ecec
+muted          = #626e7a
+line_number    = #93a1a1
+cursor         = #2aa198
+error          = #dc322f
+warning        = #b58900
+success        = #4b7e68
+git_added      = #838a52
+git_modified   = #988765
+git_deleted    = #9a6b6b
+guide          = #eee8d5
+inlay          = #93a1a1
+inlay_bg       = #eee8d5
+bracket_match  = #99ccbb
+
+[syntax]
+text        = #6d7c81
+keyword     = #8c7a94
+type        = #af828d
+function    = #af828d
+string      = #9a8171
+number      = #9a8171
+comment     = #93a1a1
+constant    = #af828d
+operator    = #6d7c81
+punctuation = #6d7c81
+preproc     = #9a8171
+builtin     = #af828d
+variable    = #6d7c81
+attribute   = #6d7c81
+tag         = #af828d
+heading     = #8c7a94
+escape      = #9a8171
+link        = #4b7e68
+
+[terminal]
+black          = #657b83
+red            = #916968
+green          = #497b65
+yellow         = #916e00
+blue           = #5e729b
+magenta        = #98637c
+cyan           = #517979
+white          = #93a1a1
+bright_black   = #586e75
+bright_red     = #916968
+bright_green   = #497b65
+bright_yellow  = #916e00
+bright_blue    = #5e729b
+bright_magenta = #98637c
+bright_cyan    = #517979
+bright_white   = #fafafa
