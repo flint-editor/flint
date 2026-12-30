@@ -45,7 +45,7 @@ class Keys(contribhost.Contrib):
         self.assertTrue(out[0].startswith(prefix), out)
         self.assertTrue(4800 <= int(out[0][len(prefix):]) <= 5000, out)   # a busy machine takes some ms
         self.assertEqual(out[1], 'chord=none')
-        self.assertIn('  GitHub Dark', out)
+        self.assertIn('  Atomic', out)
 
     def test_escape_unbound_and_timeout(self):
         out = self.run_editor(drop_waits=True, actions=[
@@ -182,7 +182,7 @@ class Keys(contribhost.Contrib):
         out = self.run_editor(drop_waits=True, actions=[
             'cmd keyboard_shortcuts', 'type color theme', 'print-palette', 'key Return', 'print-palette'])
         self.assertIn(CTRL + 'K ' + CTRL + 'T  Select Color Theme', '\n'.join(out))
-        self.assertIn('  GitHub Dark', out)
+        self.assertIn('  Atomic', out)
 
 
 if __name__ == '__main__':

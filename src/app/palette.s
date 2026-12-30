@@ -4687,9 +4687,14 @@ rs_flip:
 2:  ret
 
 FN palette_changed
+    # (the theme list opens on the theme in use and keeps it; once a name is typed the choice is
+    #  its best match, as in the other lists: with it kept, "Aura" then Enter could pick the
+    #  second row, Ayu Mirage)
     cmp dword ptr [rip + pal_mode], PM_THEMES
+    jne 0f
+    cmp qword ptr [rip + pal_tf + TF_sb + SB_len], 0
     je 1f
-    mov dword ptr [rip + pal_sel], 0
+0:  mov dword ptr [rip + pal_sel], 0
     mov dword ptr [rip + pal_scroll], 0
 1:  # '>' switches files -> commands
     cmp dword ptr [rip + pal_mode], PM_FILES

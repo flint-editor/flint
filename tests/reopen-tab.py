@@ -311,7 +311,7 @@ class ReopenClosedTab(unittest.TestCase):
         self.command('key ctrl+k')
         self.command('key ctrl+t')
         self.assertEqual(self.state()['focus'], '1')
-        self.assertIn('Dracula', self.command('print-palette'))
+        self.assertIn('Atomic', self.command('print-palette'))
 
     @unittest.skipIf(shutil.which('git') is None, 'git is not installed')
     def test_git_history_and_diff_views_come_back(self):
