@@ -1026,6 +1026,13 @@ FN semtok_line
 4:  movzx r8d, byte ptr [rdi + STK_cls]
     cmp r8d, STK_KEEP
     je 6f
+    # a name inside a string keeps the string's color: gopls marks the last part of an import's
+    # path ("net/url") as a namespace, and one string was then drawn in two colors
+    cmp r8d, C_TYPE
+    jne 41f
+    cmp byte ptr [r13 + rax], C_STRING
+    je 6f
+41:
     mov r9, [rip + ov_buf + SB_ptr]
     mov r10, rax
 5:  cmp r10, rdx
