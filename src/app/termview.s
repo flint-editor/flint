@@ -685,13 +685,13 @@ FN term_tick
     mov qword ptr [rip + out_due], 0
     mov dword ptr [rip + g_dirty], 1
 0:  cmp qword ptr [rip + badge_due], 0
-    je 01f
+    je 3f
     call time_ms
     cmp rax, [rip + badge_due]
-    jb 01f
+    jb 3f
     mov qword ptr [rip + badge_due], 0      # (the frame that draws the badge sets it again)
     mov dword ptr [rip + g_dirty], 1
-01: call programs_tick
+3:  call programs_tick
     pop rbx
     ret
 
