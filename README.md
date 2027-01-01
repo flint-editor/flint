@@ -112,8 +112,8 @@ Inside the editor, from the performance workloads in [`tests/stress.py`](tests/s
 | Scrollbar drag through 600,000 lines | 441 ms |
 | Open and close the palette and Settings | 38 ms (average of 100) |
 
-Next to other editors (their figures are published by [px0.ai/benchmarks](https://px0.ai/benchmarks/),
-measured on Linux, 8-core x86-64, 32 GB; not re-measured here, so compare orders of magnitude):
+Next to other editors (their figures are published ranges for default setups on Linux, 8-core x86-64,
+32 GB; not re-measured here, so compare orders of magnitude):
 
 | Editor | Built on | Memory | Opens in |
 | --- | --- | --- | --- |
