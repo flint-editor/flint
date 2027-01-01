@@ -1,14 +1,14 @@
 name = Flint Light
 kind = light
 
-bg             = #fbfbfc
+bg             = #f3f3f4
 fg             = #2a2e37
 accent         = #4f6bed
-panel          = #f1f2f5
-border         = #dfe1e6
-selection      = #d6ddfb
-line_highlight = #f2f3f6
-line_number    = #a4a9b4
+panel          = #e9eaed
+border         = #d8dadf
+selection      = #cfd6f3
+line_highlight = #eaebee
+line_number    = #9fa4ae
 cursor         = #4f6bed
 error          = #d1383d
 warning        = #b87100

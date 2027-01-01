@@ -1703,7 +1703,7 @@ FN x_open_window
     mov word ptr [rsp + 22], 1      # InputOutput
     mov dword ptr [rsp + 24], 0     # CopyFromParent visual
     mov dword ptr [rsp + 28], 0x0802    # CWBackPixel | CWEventMask
-    mov dword ptr [rsp + 32], 0x001c1e24
+    mov dword ptr [rsp + 32], 0x0026282e
     mov dword ptr [rsp + 36], EVMASK
     lea rdi, [rsp]
     mov esi, 40
