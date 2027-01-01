@@ -1023,7 +1023,10 @@ FN places_panel_tabs_width
     test r13d, r13d
     jz 9f
     M r12d, MI_12               # the separator
-    xor ebx, ebx
+    cmp dword ptr [rip + cfg_tab_cards], 0
+    je 0f
+    xor r12d, r12d              # ([ui] tab_cards: the tabs' own edges part them, places_panel_tabs)
+0:  xor ebx, ebx
 1:  cmp ebx, r13d
     jae 9f
     lea rax, [rip + pt_order]
@@ -1042,8 +1045,11 @@ FN places_panel_tabs_width
     add r12d, eax
     jmp 1b
 9:  xor eax, eax                # none shown: no separator either
+    cmp dword ptr [rip + cfg_tab_cards], 0
+    jne 91f
     cmp r12d, [rip + g_mt + 4*MI_12]
     cmove r12d, eax
+91:
     mov eax, r12d
     EPILOGUE
 
@@ -1083,6 +1089,10 @@ FN places_panel_tabs
     jz 93b
     cmp dword ptr [rsp + 16], 0
     je 1f
+    # [ui] tab_cards: a session's tab ends in its own line or its card's edge, and a second line
+    # a gap after it read as a doubled one
+    cmp dword ptr [rip + cfg_tab_cards], 0
+    jne 1f
     mov edi, [rsp]              # the separator
     add edi, [rip + g_mt + 4*MI_6]
     mov esi, [rsp + 12]

@@ -31,6 +31,7 @@ F TS_tap, SB_SIZE       # finished lines for its tap (term.s), then TS_tapfn
 F TS_tapfn, 8           # fn(cookie, TERM, line, len) for each finished line, or 0
 F TS_tapcookie, 8
 F TS_run, 8             # a shell opened while the strip listed the Run entry's tabs: it stays with them
+F TS_out_at, 8          # time_ms of its program's last output (run_badge: a silent task says it is running)
 ENDSTRUCT TS_SIZE
 .equ TSF_RUNNING, 1             # started and not yet ended
 .equ TSF_EOF, 2                 # its terminal reached the end of its output
@@ -43,6 +44,8 @@ ENDSTRUCT TS_SIZE
 .equ TSF_AGENT, 256             # a terminal thread's shell (the agents panel's, term_agent_*): TS_cookie is its thread
 .equ ID_TASCROLL, 0x600c        # a terminal thread's scrollbar
 .equ STOP_MS, 2000              # Ctrl+C, then the group is killed
+.equ BADGE_QUIET_MS, 1500       # a running task silent this long shows its badge (run_badge)
+.equ BADGE_TURN_MS, 250         # and the badge draws again this often: its spinner and its seconds
 .equ FINISH_MS, 300             # Windows: the pseudoconsole's last output after the program exits
 
 .equ ID_TSPLIT, 0x6000
@@ -113,6 +116,7 @@ env_noted: .long 0              # a tab said the login environment could not be 
 msg: .zero SB_SIZE              # a footer or message for a program's tab
 .p2align 3
 out_frame: .quad 0              # time_ms of the last frame output asked for
+badge_due: .quad 0              # time_ms a task's running badge draws again, 0 none shown (run_badge)
 out_due: .quad 0                # time_ms of the next, held back while output keeps coming (0: none)
 link_on: .long 0                # the link under the pointer: 1 a URL, 2 a file (link_find)
 link_line: .long 0              # a file's :LINE:COL, 0 when not given
@@ -417,6 +421,8 @@ on_pty:
     mov rdx, rax
     call term_feed
     call tap_drain
+    call time_ms
+    mov [rbx + TS_out_at], rax
     dec r13d
     jnz 2b
 3:  call send_replies
@@ -678,9 +684,114 @@ FN term_tick
     mov [rip + out_frame], rax
     mov qword ptr [rip + out_due], 0
     mov dword ptr [rip + g_dirty], 1
-0:  call programs_tick
+0:  cmp qword ptr [rip + badge_due], 0
+    je 01f
+    call time_ms
+    cmp rax, [rip + badge_due]
+    jb 01f
+    mov qword ptr [rip + badge_due], 0      # (the frame that draws the badge sets it again)
+    mov dword ptr [rip + g_dirty], 1
+01: call programs_tick
     pop rbx
     ret
+
+# run_badge(x, y, w of the grid): rbx's task is running and has printed nothing for BADGE_QUIET_MS:
+#   a badge in the view's top right corner, a spinner and "Running 12 s", so a silent program is
+#   seen to be at work and for how long. Output hides it again.
+run_badge:
+    PROLOGUE 48
+    mov [rsp], edi
+    mov [rsp + 4], esi
+    mov [rsp + 8], edx
+    cmp dword ptr [rbx + TS_kind], TK_TASK
+    jne 9f
+    test dword ptr [rbx + TS_flags], TSF_RUNNING
+    jz 9f
+    call time_ms
+    mov r12, rax
+    lea rcx, [rax + BADGE_TURN_MS]
+    mov [rip + badge_due], rcx
+    mov rcx, r12
+    sub rcx, [rbx + TS_out_at]
+    cmp rcx, BADGE_QUIET_MS
+    jl 9f
+    lea rdi, [rip + msg]
+    call sb_clear
+    lea rdi, [rip + msg]
+    lea rsi, [rip + .Lbadge_running]
+    call sb_push_cstr
+    mov rax, r12
+    sub rax, [rbx + TS_t0]
+    xor edx, edx
+    mov ecx, 1000
+    div rcx
+    xor edx, edx
+    mov ecx, 60
+    div rcx
+    mov r13, rdx                # seconds past the minutes
+    test rax, rax
+    jz 1f
+    lea rdi, [rip + msg]
+    mov rsi, rax
+    call sb_push_u64
+    lea rdi, [rip + msg]
+    lea rsi, [rip + .Lbadge_m]
+    call sb_push_cstr
+1:  lea rdi, [rip + msg]
+    mov rsi, r13
+    call sb_push_u64
+    lea rdi, [rip + msg]
+    lea rsi, [rip + .Lbadge_s]
+    call sb_push_cstr
+    lea rdi, [rip + g_face_small]
+    mov rsi, [rip + msg + SB_ptr]
+    mov rdx, [rip + msg + SB_len]
+    call text_width
+    mov r14d, eax               # the text's width
+    mov r15d, eax
+    add r15d, [rip + g_mt + 4*MI_48]    # the badge's: an edge, the spinner, the text, an edge
+    mov eax, [rsp]
+    add eax, [rsp + 8]
+    sub eax, r15d
+    sub eax, [rip + g_mt + 4*MI_20]     # clear of the scrollbar
+    cmp eax, [rsp]
+    jl 9f
+    mov [rsp + 12], eax         # its x
+    mov eax, [rsp + 4]
+    add eax, [rip + g_mt + 4*MI_8]
+    mov [rsp + 16], eax         # its y
+    mov edi, [rsp + 12]
+    mov esi, [rsp + 16]
+    mov edx, r15d
+    M ecx, MI_24
+    M r8d, MI_RADIUS
+    call theme_button_rule
+    mov r9d, eax
+    COLOR eax, T_POPUP
+    push rax
+    push rax
+    call gfx_frame
+    add rsp, 16
+    mov edi, [rsp + 12]
+    add edi, [rip + g_mt + 4*MI_12]
+    mov esi, [rsp + 16]
+    M edx, MI_24
+    call notify_spinner
+    mov eax, r14d
+    push rax
+    COLOR eax, T_FG
+    push rax
+    lea rdi, [rip + g_face_small]
+    mov esi, [rsp + 16 + 12]
+    add esi, [rip + g_mt + 4*MI_12]
+    add esi, [rip + g_mt + 4*MI_24]
+    mov edx, [rsp + 16 + 16]
+    M ecx, MI_24
+    mov r8, [rip + msg + SB_ptr]
+    mov r9, [rip + msg + SB_len]
+    call ui_text_v_fit
+    add rsp, 16
+9:  EPILOGUE
 
 # ---------------- programs: task and extension terminals ----------------
 # A program other than the user's shell runs in a tab of its own (term_run): a task, a terminal an
@@ -1008,6 +1119,48 @@ session_spawn:
 .Lss_started:
     mov [rbx + TS_pid], r15d
     mov [rbx + TS_fd], r12d
+    # a task's tab starts with what it runs, dim ("$ pnpm nx build"): a program that prints nothing
+    # for a while is then not an empty tab. A shell's "-c COMMAND" shows the command alone.
+    cmp dword ptr [rbx + TS_kind], TK_TASK
+    jne 29f
+    lea rdi, [rip + msg]
+    call sb_clear
+    call msg_line
+    lea rdi, [rip + msg]
+    lea rsi, [rip + .Lhead_open]
+    call sb_push_cstr
+    mov r13, [rsp + PGM_argv]
+    mov rax, [r13 + 8]
+    test rax, rax
+    jz 21f
+    cmp word ptr [rax], 0x632d  # "-c"
+    jne 21f
+    cmp byte ptr [rax + 2], 0
+    jne 21f
+    mov rsi, [r13 + 16]
+    test rsi, rsi
+    jz 21f
+    lea rdi, [rip + msg]
+    call sb_push_cstr
+    jmp 24f
+21: xor r14d, r14d
+22: cmp qword ptr [r13 + r14*8], 0
+    je 24f
+    test r14, r14
+    jz 23f
+    lea rdi, [rip + msg]
+    mov esi, ' '
+    call sb_push_byte
+23: lea rdi, [rip + msg]
+    mov rsi, [r13 + r14*8]
+    call sb_push_cstr
+    inc r14
+    jmp 22b
+24: lea rdi, [rip + msg]
+    lea rsi, [rip + .Lhead_close]
+    call sb_push_cstr
+    call msg_feed
+29:
     mov edi, r12d
     mov esi, POLLIN
     lea rdx, [rip + on_pty]
@@ -1027,6 +1180,7 @@ session_spawn:
     call time_ms
     mov [rbx + TS_t0], rax
     mov [rbx + TS_t1], rax
+    mov [rbx + TS_out_at], rax
     jmp .Lss_free
 .Lss_remote:
     # a remote window (vfs.s): the program runs on the host, found on the host's PATH, in the host's
@@ -3685,6 +3839,10 @@ FN term_panel_draw
     mov [rip + g_grid_task], eax
     call draw_grid
     call gfx_clip_pop
+    mov edi, [rsp + 16]
+    mov esi, [rsp + 20]
+    mov edx, [rsp + 24]
+    call run_badge
     # scrollbar over the scrollback
     mov eax, [r12 + TM_sblen]
     add eax, [r12 + TM_rows]
@@ -4689,7 +4847,7 @@ cell_colors:
     jz 2f
     mov edi, eax
     mov esi, r13d
-    mov edx, 100
+    mov edx, 64                 # a quarter toward the ground: dim, and still read (0.39 was lost on a light theme)
     call color_mix
 2:  # a background of its own (pnpm's black on red badge)
     COLOR ecx, T_BG
@@ -6441,6 +6599,11 @@ rep_cell: .long -1
 .Lenv_note: .asciz "\033[0;2mflint could not read your login shell's environment: programs get flint's own\033[0m\r\n"
 .Lfoot_open: .asciz "\033[0;2m\342\224\200\342\224\200 "
 .Lfoot_stopped: .asciz "stopped"
+.Lhead_open: .asciz "\033[0;2m$ "
+.Lhead_close: .asciz "\033[0m\r\n"
+.Lbadge_running: .asciz "Running "
+.Lbadge_m: .asciz " m "
+.Lbadge_s: .asciz " s"
 .Lfoot_code: .asciz " exited with code "
 .Lfoot_after: .asciz " after "
 .Lfoot_s: .asciz " s"
