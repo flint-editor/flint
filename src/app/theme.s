@@ -324,6 +324,61 @@ theme_derive_into:
     COPY T_AGENT_INPUT, T_PROMPT_BG
     EPILOGUE
 
+# theme_card() -> eax: the ground of a card on a page (the settings' rows). A dark theme's panel is
+#   often the page's own shade, and a card then had no surface of its own: there it is the page a
+#   step toward the text. A light theme's panel is already a shade off the page. Keeps every
+#   register but rax.
+FN theme_card
+    mov eax, [rip + g_theme + 4*T_PANEL]
+    cmp dword ptr [rip + g_theme_dark], 0
+    je 9f
+    mov eax, 14
+    jmp theme_step
+9:  ret
+
+# theme_button_rule() -> eax: the frame of a button on a popup, nearly halfway from the popup's
+#   surface to the text (T_RULE, a quarter of the way, is a separator: as a button's only edge it
+#   was lost on a light popup). Keeps every register but rax.
+FN theme_button_rule
+    push rdi
+    push rsi
+    push rdx
+    push rcx
+    push r8
+    push r9
+    push r10
+    push r11
+    mov edi, [rip + g_theme + 4*T_POPUP]
+    mov esi, [rip + g_theme + 4*T_FG]
+    mov edx, 120
+    call color_mix
+    jmp theme_step_out
+
+# theme_step(eax t) -> eax: the page mixed t/255 of the way toward the text
+theme_step:
+    push rdi
+    push rsi
+    push rdx
+    push rcx
+    push r8
+    push r9
+    push r10
+    push r11
+    mov edi, [rip + g_theme + 4*T_BG]
+    mov esi, [rip + g_theme + 4*T_FG]
+    mov edx, eax
+    call color_mix
+theme_step_out:
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rcx
+    pop rdx
+    pop rsi
+    pop rdi
+    ret
+
 # luma(argb) -> eax: 54 r^2 + 183 g^2 + 18 b^2, relative luminance with squares for the curve
 luma:
     mov eax, edi

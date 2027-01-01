@@ -6562,7 +6562,8 @@ FN dialog_draw
     COLOR r9d, T_ACCENT
     COLOR eax, T_ACCENT
     jmp 2f
-1:  COLOR r9d, T_RULE          # (the popup's own rule colour: the theme's border is faint on a popup)
+1:  call theme_button_rule     # (its own edge: the theme's border and the popup's rule are both faint here)
+    mov r9d, eax
     COLOR eax, T_POPUP
     test dword ptr [rsp + 20], UB_HOVER
     jz 2f

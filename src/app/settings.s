@@ -865,7 +865,7 @@ FN settings_draw
     mov ecx, r13d
     M r8d, MI_RADIUS
     COLOR r9d, T_BORDER
-    COLOR eax, T_PANEL
+    call theme_card             # (a step lighter than the page in a dark theme)
     push rax
     push rax
     call gfx_frame
