@@ -119,6 +119,15 @@ class Semantic(pres.Base):
         out = self.run_p(self.start() + ['print-classes 2'])
         self.assertEqual([l for l in out if l.startswith('fx ')], ['fx 5-5=1', 'fx 7-7=1'])
 
+    def test_a_name_inside_a_string_keeps_the_strings_color(self):
+        # gopls marks the last part of an import's path as a namespace: the string stays one color
+        self.steps({'ready': [['semantic-legend L2 {LEN}', 'namespace variable\n']]},
+                   hello='hello 1 semantic-tokens')
+        self.answer('r1 L2 full 2\n3 14 2 0 0 0 5 1 0 0')      # in "{}", then y
+        out = self.run_p(self.start() + ['print-classes 4'])
+        self.assertIn('14-17=4', self.classes(out, 4))                # the string, whole (C_STRING)
+        self.assertIn('20-20=2', self.classes(out, 4))                # y, outside it (C_TYPE)
+
     def test_a_column_past_32_bits_keeps_the_next_tokens_lines(self):
         # the first token's column is past any line (left out); the second is still a line below it
         self.answer('r1 L1 full 2\n1 4294967296 1 1 0 1 8 1 1 0')

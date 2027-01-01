@@ -1,14 +1,14 @@
 name = Flint Dark
 kind = dark
 
-bg             = #1c1e24
+bg             = #26282e
 fg             = #d5d8df
 accent         = #8aa4ff
-panel          = #17191e
-border         = #101216
-selection      = #2f3a5c
-line_highlight = #22252c
-line_number    = #4c5260
+panel          = #212328
+border         = #1b1d20
+selection      = #384363
+line_highlight = #2c2f35
+line_number    = #545a67
 cursor         = #8aa4ff
 error          = #ff7b86
 warning        = #f2c46f
