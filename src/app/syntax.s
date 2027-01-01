@@ -83,6 +83,95 @@ word_hash:
     jmp 1b
 3:  ret
 
+# pkg_before_type() -> eax C_TYPE or C_TEXT: the word at tk_i..tk_b of the line r12 (r13 long, grammar
+#   rbx) is a package before its type in a declaration: lowercase, then a dot and a capital, and
+#   before it "]" ("[]types.Config"), ") " (a result), or a name and blanks ("c types.Config",
+#   "c *types.Config"). A keyword before it ("return c.Name") or an operator leaves it text: that is
+#   a value's field. A language server's tokens say the same of every package; this is for a file
+#   it does not answer for.
+pkg_before_type:
+    push r14
+    mov rcx, [rip + tk_b]
+    lea rax, [rcx + 1]
+    cmp rax, r13
+    jae 9f
+    cmp byte ptr [r12 + rcx], '.'
+    jne 9f
+    movzx eax, byte ptr [r12 + rcx + 1]
+    sub eax, 'A'
+    cmp eax, 25
+    ja 9f
+    mov rcx, [rip + tk_i]
+    movzx eax, byte ptr [r12 + rcx]
+    sub eax, 'a'
+    cmp eax, 25
+    ja 9f
+    test rcx, rcx
+    jz 9f
+    dec rcx
+    movzx eax, byte ptr [r12 + rcx]
+    cmp eax, ']'
+    je 8f
+    cmp eax, '*'
+    jne 1f
+    test rcx, rcx
+    jz 9f
+    dec rcx
+    movzx eax, byte ptr [r12 + rcx]
+    cmp eax, ']'
+    je 8f
+1:  cmp eax, ' '
+    je 2f
+    cmp eax, 9
+    jne 9f
+2:  test rcx, rcx
+    jz 9f
+    dec rcx
+    movzx eax, byte ptr [r12 + rcx]
+    cmp eax, ' '
+    je 2b
+    cmp eax, 9
+    je 2b
+    cmp eax, ')'
+    je 8f
+    # the word that ends at rcx: a name, and none of the grammar's words
+    lea r14, [rcx + 1]          # its end
+3:  movzx eax, byte ptr [r12 + rcx]
+    cmp eax, '_'
+    je 4f
+    cmp eax, 0x80
+    jae 4f
+    mov edx, eax
+    sub edx, '0'
+    cmp edx, 9
+    jbe 4f
+    or eax, 0x20
+    sub eax, 'a'
+    cmp eax, 25
+    ja 5f
+4:  test rcx, rcx
+    jz 6f
+    dec rcx
+    jmp 3b
+5:  inc rcx
+6:  cmp rcx, r14
+    jae 9f                      # no word there
+    cmp qword ptr [rbx + GR_wcap], 0
+    je 8f
+    mov rdi, rbx
+    lea rsi, [r12 + rcx]
+    mov rdx, r14
+    sub rdx, rcx
+    call gr_word_slot
+    cmp qword ptr [rax + W_ptr], 0
+    jne 9f
+8:  mov eax, C_TYPE
+    pop r14
+    ret
+9:  mov eax, C_TEXT
+    pop r14
+    ret
+
 # gr_word_slot(gr, ptr, len) -> rax slot ptr (W entry: empty or matching)
 gr_word_slot:
     PROLOGUE
@@ -1534,6 +1623,9 @@ FN tokenize
 152:mov eax, C_TYPE
     jmp .Ltk_wmark
 16: mov eax, C_TEXT
+    test qword ptr [rbx + GR_flags], GF_NAMEFIRST
+    jz .Ltk_wmark
+    call pkg_before_type        # Go: the package of a declaration's type draws as the type
 .Ltk_wmark:
     mov rsi, [rip + tk_i]
     mov rdx, [rip + tk_b]

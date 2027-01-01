@@ -5609,12 +5609,14 @@ tw_can:
 8:  xor eax, eax
 9:  ret
 
-# tw_color(icon) -> eax its color: the text's, Stop red (as the Sublime Debugger's bar)
+# tw_color(icon) -> eax its color: the text's, Stop red (as the Sublime Debugger's bar): the
+#   terminal's red, which a theme tunes to its own palette (the error red is a diagnostic's, and
+#   glared among a calm theme's icons)
 tw_color:
     COLOR eax, T_FG
     cmp edi, IC_DBG_STOP2
     jne 1f
-    COLOR eax, T_ERROR
+    COLOR eax, T_TERM + 1
 1:  ret
 
 # tw_on(condition) -> eax 1 when a button of that condition looks pressed: what it switches is on
@@ -7553,7 +7555,7 @@ rw_parts:                       # icon, color (theme slot), command, tooltip
     .quad cmd_debug_run, .Lrw_run
     .long IC_DBG_BUG, T_FG
     .quad rw_debug, .Lrw_debug
-    .long IC_DBG_STOP2, T_ERROR
+    .long IC_DBG_STOP2, T_TERM + 1  # (the terminal's red, as tw_color)
     .quad rw_stop, .Lrw_stop
     .long IC_MORE, T_FG
     .quad rw_more, .Lrw_more

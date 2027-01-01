@@ -72,6 +72,7 @@ class ProjectTasks(unittest.TestCase):
         text = '\n'.join(out)
         self.assertIn('term=1 kind=task owner=flint/project task=build state=exited code=0', text)
         self.assertIn('building', text)
+        self.assertIn('$ echo building', text)      # the tab starts with what it runs
         self.assertIn('flint/project ' + self.proj.as_posix(), out)
         saved = (self.work / 'config/flint/extensions.ini').read_text(encoding='utf-8')
         self.assertIn('[flint/project]\nallow_run = ' + self.proj.as_posix(), saved)

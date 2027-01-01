@@ -132,6 +132,21 @@ class EditorMatrix(unittest.TestCase):
         selected = next(line[2:] for line in output.splitlines() if line.startswith('> '))
         self.assertIn('active=' + selected + ' ', output)
 
+    def test_go_package_before_a_type_draws_as_the_type(self):
+        # with no language server: "c types.Config", "*types.Plan", "[]types.Item" and a field's
+        # type take the type's class (2); a value's field ("return c.Name") stays text (0)
+        source = self.work / 'a.go'
+        source.write_text('package main\n\nfunc (c types.Config) Run(b *types.Plan) {\n\treturn c.Name\n}\n\n'
+                          'type T struct {\n\tAddr types.Addr\n\tList []types.Item\n}\n', encoding='utf-8')
+        out = self.run_editor(['print-classes %d' % n for n in (3, 4, 8, 9)], path=source).splitlines()
+        rows = {l.split()[1]: l.split()[2:] for l in out if l.startswith('classes ')}
+        self.assertIn('9-13=2', rows['3'])      # types in "c types.Config"
+        self.assertIn('30-34=2', rows['3'])     # types in "b *types.Plan"
+        self.assertIn('10-10=9', rows['4'])     # the dot after c in "return c.Name"
+        self.assertIn('8-9=0', rows['4'])       # and c itself: text
+        self.assertIn('7-11=2', rows['8'])      # Addr types.Addr
+        self.assertIn('9-13=2', rows['9'])      # List []types.Item
+
     def test_narrow_zoomed_settings_fields_stay_inside_column(self):
         shot = self.shot_path('settings-narrow-field')
         self.run_editor(['cmd settings', 'move 320 320', 'scroll 1200',
